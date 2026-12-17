@@ -1,0 +1,50 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  pull_request:
+    paths-ignore: ["**.md"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  code:
+    name: Code
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: src/go.mod
+          cache: false # there are no dependencies to cache
+      - run: sudo apt-get update && sudo apt-get install -y nftables fdisk shellcheck
+      - name: Formatting
+        run: test -z "$(gofmt -l src)" || { gofmt -d src; exit 1; }
+      - run: go vet ./...
+        working-directory: src
+      # As root, so the firewall rules are checked by the real nft.
+      - run: sudo env "PATH=$PATH" go test -race ./...
+        working-directory: src
+      - name: Web page
+        run: for f in src/web/*.js; do node --check "$f"; done
+      - name: Scripts
+        run: shellcheck -S warning scripts/*.sh
+
+  boot:
+    name: Build and boot
+    needs: code
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y debian-archive-keyring qemu-system-x86 qemu-utils ovmf
+      - run: sudo chmod 666 /dev/kvm
+      - run: scripts/build.sh
+      - run: scripts/boot-test.sh

@@ -1,0 +1,393 @@
+package main
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"sync"
+	"syscall"
+	"time"
+	"unicode/utf8"
+)
+
+//go:embed web
+var webFiles embed.FS
+
+type App struct {
+	cfg     Config
+	store   *Store
+	auth    *Auth
+	mgr     *Manager
+	stats   *Sampler
+	setupMu sync.Mutex
+	addonMu sync.Mutex // one add-on change at a time
+}
+
+func runDaemon(cfg Config) error {
+	if err := os.MkdirAll(cfg.RunDir, 0o700); err != nil {
+		return err
+	}
+	st, err := openStore(cfg.statePath())
+	if err != nil {
+		return err
+	}
+	a := &App{cfg: cfg, store: st, auth: newAuth(), mgr: newManager(cfg, st), stats: &Sampler{}}
+	if err := a.mgr.refreshFirewall(); err != nil {
+		log.Print(err) // the web page must still come up, so it can be fixed
+	}
+
+	// The attached screen talks to this socket, which only root can open.
+	os.Remove(cfg.socketPath())
+	sock, err := net.Listen("unix", cfg.socketPath())
+	if err != nil {
+		return err
+	}
+	if err := os.Chmod(cfg.socketPath(), 0o600); err != nil {
+		return err
+	}
+	ln, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		return err
+	}
+	web := &http.Server{Handler: a.routes(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
+	local := &http.Server{Handler: a.consoleRoutes(), ReadHeaderTimeout: 10 * time.Second}
+	fail := make(chan error, 2)
+	go func() { fail <- web.Serve(ln) }()
+	go func() { fail <- local.Serve(sock) }()
+	log.Printf("BasaltOS %s: web UI on %s", version, ln.Addr())
+	if cfg.Dev && st.view().Admin == nil {
+		log.Printf("setup code: %s", a.auth.code())
+	}
+
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer cancel()
+	go a.mgr.startWanted()
+	go a.mgr.pollPlayers(ctx)
+	go a.stats.run(ctx, a.mgr)
+	go a.mgr.guardFirewall(ctx)
+	select {
+	case err = <-fail:
+	case <-ctx.Done():
+		log.Print("stopping game servers")
+	}
+	a.mgr.stopAll()
+	web.Close()
+	local.Close()
+	return err
+}
+
+// ---- Helpers -------------------------------------------------------------
+
+func reply(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func replyErr(w http.ResponseWriter, code int, err error) {
+	reply(w, code, map[string]string{"error": err.Error()})
+}
+
+func done(w http.ResponseWriter, err error) {
+	if err != nil {
+		replyErr(w, http.StatusConflict, err)
+		return
+	}
+	reply(w, 200, map[string]bool{"ok": true})
+}
+
+func readBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	return readBodyUpTo(w, r, v, 64<<10)
+}
+
+func readBodyUpTo(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(v); err != nil {
+		replyErr(w, 400, errors.New("That request could not be read."))
+		return false
+	}
+	return true
+}
+
+func (a *App) protect(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !a.auth.signedIn(r) {
+			replyErr(w, 401, errors.New("Sign in to continue."))
+			return
+		}
+		h(w, r)
+	}
+}
+
+// ---- Web UI and API ------------------------------------------------------
+
+func (a *App) routes() http.Handler {
+	mux := http.NewServeMux()
+	static, _ := fs.Sub(webFiles, "web")
+	mux.Handle("GET /", http.FileServerFS(static))
+
+	mux.HandleFunc("GET /api/session", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, map[string]bool{"needsSetup": a.store.view().Admin == nil, "signedIn": a.auth.signedIn(r)})
+	})
+	mux.HandleFunc("POST /api/setup", a.setup)
+	mux.HandleFunc("POST /api/login", a.login)
+	mux.HandleFunc("POST /api/logout", func(w http.ResponseWriter, r *http.Request) {
+		a.auth.signOut(w, r)
+		done(w, nil)
+	})
+
+	mux.HandleFunc("GET /api/overview", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, map[string]any{"system": a.system(), "servers": a.mgr.views()})
+	}))
+	mux.HandleFunc("GET /api/versions/{kind}", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		p, ok := providers[r.PathValue("kind")]
+		if !ok {
+			replyErr(w, 404, errors.New("Unknown server type."))
+			return
+		}
+		l, err := p.Versions(r.Context())
+		if err != nil {
+			replyErr(w, 502, err)
+			return
+		}
+		reply(w, 200, l)
+	}))
+	mux.HandleFunc("POST /api/servers", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req CreateRequest
+		if !readBody(w, r, &req) {
+			return
+		}
+		id, err := a.mgr.create(r.Context(), req)
+		if err != nil {
+			replyErr(w, 400, err)
+			return
+		}
+		reply(w, 201, map[string]string{"id": id})
+	}))
+	mux.HandleFunc("POST /api/servers/{id}/start", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		done(w, a.mgr.start(r.PathValue("id")))
+	}))
+	mux.HandleFunc("POST /api/servers/{id}/stop", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		done(w, a.mgr.stop(r.PathValue("id"), false))
+	}))
+	mux.HandleFunc("POST /api/servers/{id}/restart", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		if err := a.mgr.stop(id, true); err != nil {
+			done(w, err)
+			return
+		}
+		done(w, a.mgr.start(id))
+	}))
+	mux.HandleFunc("POST /api/servers/{id}/command", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Line string }
+		if readBody(w, r, &req) {
+			done(w, a.mgr.command(r.PathValue("id"), req.Line))
+		}
+	}))
+	mux.HandleFunc("DELETE /api/servers/{id}", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Name string }
+		if !readBody(w, r, &req) {
+			return
+		}
+		s := a.store.server(r.PathValue("id"))
+		if s == nil || req.Name != s.Name {
+			replyErr(w, 400, errors.New("Type the server's exact name to delete it."))
+			return
+		}
+		done(w, a.mgr.remove(s.ID))
+	}))
+	mux.HandleFunc("GET /api/servers/{id}/console", a.protect(a.console))
+	mux.HandleFunc("POST /api/system/{action}", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		done(w, a.power(r.PathValue("action")))
+	}))
+
+	a.moreRoutes(mux)
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		// Another website cannot add this header without our permission, so
+		// requiring it stops a hostile page from using your signed-in browser.
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get("X-Basalt") != "1" {
+			replyErr(w, 403, errors.New("Request blocked."))
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func (a *App) setup(w http.ResponseWriter, r *http.Request) {
+	var req struct{ Code, Password string }
+	if !readBody(w, r, &req) {
+		return
+	}
+	a.setupMu.Lock()
+	defer a.setupMu.Unlock()
+	if a.store.view().Admin != nil {
+		replyErr(w, 409, errors.New("This machine is already set up. Sign in instead."))
+		return
+	}
+	ok, err := a.auth.attempt(r, func() bool { return a.auth.codeMatches(req.Code) })
+	if err != nil {
+		replyErr(w, 429, err)
+		return
+	}
+	if !ok {
+		replyErr(w, 403, errors.New("That code does not match the one on the machine's screen."))
+		return
+	}
+	if n := utf8.RuneCountInString(req.Password); n < minPasswordLen || n > 200 {
+		replyErr(w, 400, errors.New("Use a password of at least 10 characters."))
+		return
+	}
+	h, err := hashPassword(req.Password)
+	if err == nil {
+		err = a.store.update(func(s *Settings) { s.Admin = h })
+	}
+	if err != nil {
+		replyErr(w, 500, err)
+		return
+	}
+	a.auth.signIn(w)
+	done(w, nil)
+}
+
+func (a *App) login(w http.ResponseWriter, r *http.Request) {
+	var req struct{ Password string }
+	if !readBody(w, r, &req) {
+		return
+	}
+	admin := a.store.view().Admin
+	if admin == nil {
+		replyErr(w, 409, errors.New("This machine is not set up yet."))
+		return
+	}
+	ok, err := a.auth.attempt(r, func() bool { return len(req.Password) <= 1000 && admin.matches(req.Password) })
+	if err != nil {
+		replyErr(w, 429, err)
+		return
+	}
+	if !ok {
+		replyErr(w, 403, errors.New("That password is not right."))
+		return
+	}
+	a.auth.signIn(w)
+	done(w, nil)
+}
+
+// console streams a server's output to the browser as it happens.
+func (a *App) console(w http.ResponseWriter, r *http.Request) {
+	l := a.mgr.get(r.PathValue("id"))
+	if l == nil {
+		replyErr(w, 404, errors.New("That server no longer exists."))
+		return
+	}
+	rc := http.NewResponseController(w)
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	backlog, ch := l.subscribe()
+	defer l.unsubscribe(ch)
+	if backlog == nil {
+		backlog = []string{}
+	}
+	send := func(event string, v any) bool {
+		b, _ := json.Marshal(v)
+		_, err := w.Write([]byte("event: " + event + "\ndata: " + string(b) + "\n\n"))
+		return err == nil && rc.Flush() == nil
+	}
+	if !send("backlog", backlog) {
+		return
+	}
+	tick := time.NewTicker(20 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case line, ok := <-ch:
+			if !ok || !send("line", line) {
+				return
+			}
+		case <-tick.C:
+			if !a.auth.signedIn(r) || !send("ping", nil) {
+				return
+			}
+		case <-r.Context().Done():
+			return
+		}
+	}
+}
+
+// power saves every world before the machine goes down.
+func (a *App) power(action string) error {
+	if action != "reboot" && action != "poweroff" {
+		return errors.New("Unknown action.")
+	}
+	if a.cfg.Dev {
+		return errors.New("Not available in dev mode.")
+	}
+	go func() {
+		a.mgr.stopAll()
+		if out, err := exec.Command("systemctl", action).CombinedOutput(); err != nil {
+			log.Printf("%s: %v %s", action, err, out)
+		}
+	}()
+	return nil
+}
+
+// ---- The attached screen's socket ----------------------------------------
+
+type ConsoleStatus struct {
+	System    SystemView   `json:"system"`
+	Servers   []ServerView `json:"servers"`
+	SetupCode string       `json:"setupCode"`
+	Screen    string       `json:"screen"` // whose console to show, if any
+	Lines     []string     `json:"lines"`
+}
+
+func (a *App) consoleRoutes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) {
+		s := ConsoleStatus{System: a.system(), Servers: a.mgr.views()}
+		if l := a.mgr.get(a.store.view().Screen); l != nil {
+			s.Screen, s.Lines = l.id, l.tail(200)
+		}
+		if a.store.view().Admin == nil {
+			s.SetupCode = a.auth.code()
+		}
+		reply(w, 200, s)
+	})
+	mux.HandleFunc("POST /reset-password", func(w http.ResponseWriter, r *http.Request) {
+		a.setupMu.Lock()
+		defer a.setupMu.Unlock()
+		a.auth.reset()
+		done(w, a.store.update(func(s *Settings) { s.Admin = nil }))
+	})
+	// Remembered, so a monitor left on the console shows it after a reboot.
+	mux.HandleFunc("POST /screen", func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Server string }
+		if readBody(w, r, &req) {
+			done(w, a.store.update(func(s *Settings) { s.Screen = req.Server }))
+		}
+	})
+	mux.HandleFunc("POST /power/{action}", func(w http.ResponseWriter, r *http.Request) {
+		done(w, a.power(r.PathValue("action")))
+	})
+	return mux
+}
+
+func consoleClient(cfg Config) *http.Client {
+	return &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", filepath.Clean(cfg.socketPath()))
+		}}}
+}

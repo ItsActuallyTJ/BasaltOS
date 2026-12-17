@@ -1,0 +1,7 @@
+build/
+.tools/
+mkosi.tools
+mkosi.tools.manifest
+mkosi.local.conf
+src/dev-data/
+src/basalt

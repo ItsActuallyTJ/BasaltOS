@@ -1,0 +1,8 @@
+NAME="BasaltOS"
+PRETTY_NAME="BasaltOS @VERSION@ (prototype)"
+ID=basaltos
+ID_LIKE=debian
+VERSION_ID="@VERSION@"
+IMAGE_ID=basaltos
+IMAGE_VERSION=@VERSION@
+ANSI_COLOR="0;33"

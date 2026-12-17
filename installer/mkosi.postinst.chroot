@@ -1,0 +1,3 @@
+#!/bin/sh
+set -eu
+systemctl mask getty@.service systemd-firstboot.service systemd-networkd.service systemd-resolved.service 2>/dev/null

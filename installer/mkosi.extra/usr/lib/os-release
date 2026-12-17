@@ -1,0 +1,5 @@
+NAME="BasaltOS"
+PRETTY_NAME="BasaltOS installer"
+ID=basaltos
+ID_LIKE=debian
+IMAGE_ID=basaltos-installer

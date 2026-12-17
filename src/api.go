@@ -1,0 +1,244 @@
+package main
+
+import (
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"path"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// withServer wraps a handler that works on one existing, installed server.
+func (a *App) withServer(h func(http.ResponseWriter, *http.Request, *ServerConfig)) http.HandlerFunc {
+	return a.protect(func(w http.ResponseWriter, r *http.Request) {
+		s := a.store.server(r.PathValue("id"))
+		if s == nil {
+			replyErr(w, 404, errors.New("That server no longer exists."))
+			return
+		}
+		if !s.Installed {
+			replyErr(w, 409, errors.New("This server has not finished installing."))
+			return
+		}
+		h(w, r, s)
+	})
+}
+
+// withFiles also opens its folder and checks the path in the address.
+func (a *App) withFiles(h func(http.ResponseWriter, *http.Request, *ServerConfig, *ServerFiles, string)) http.HandlerFunc {
+	return a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		p, err := cleanPath(r.URL.Query().Get("path"))
+		if err != nil {
+			replyErr(w, 400, err)
+			return
+		}
+		f, err := openFiles(a.cfg, s.ID)
+		if err != nil {
+			replyErr(w, 404, err)
+			return
+		}
+		defer f.Close()
+		h(w, r, s, f, p)
+	})
+}
+
+func (a *App) moreRoutes(mux *http.ServeMux) {
+	// ---- Machine
+	mux.HandleFunc("GET /api/machine", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		hist, cores, load := a.stats.machine()
+		reply(w, 200, map[string]any{"system": a.system(), "hardware": hardware(a.mgr), "history": hist, "cores": cores, "load": load,
+			"every": int(sampleEvery / time.Second)})
+	}))
+
+	// ---- One server's numbers and settings
+	mux.HandleFunc("GET /api/servers/{id}/performance", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		l := a.mgr.get(s.ID)
+		if l == nil {
+			replyErr(w, 404, errors.New("That server no longer exists."))
+			return
+		}
+		reply(w, 200, map[string]any{"history": a.stats.server(s.ID), "tick": l.askTick(s.Version), "tickSupported": supportsTick(s.Version),
+			"limitMB": memoryLimit(s.MemoryMB), "folderMB": a.mgr.folderSize(s.ID) >> 20, "every": int(sampleEvery / time.Second)})
+	}))
+	mux.HandleFunc("PUT /api/servers/{id}/settings", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct{ Port, MemoryMB int }
+		if readBody(w, r, &req) {
+			done(w, a.mgr.configure(s.ID, req.Port, req.MemoryMB))
+		}
+	}))
+	mux.HandleFunc("GET /api/servers/{id}/listening", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		out := []Listener{}
+		if pid := a.mgr.pids()[s.ID]; pid != 0 {
+			for _, l := range listeners(pid) {
+				if l.Port != s.Port && !handled(s.Ports, l) {
+					out = append(out, l)
+				}
+			}
+		}
+		reply(w, 200, out)
+	}))
+	mux.HandleFunc("PUT /api/servers/{id}/ports", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		rules := []PortRule{}
+		if readBody(w, r, &rules) {
+			done(w, a.mgr.setPorts(s.ID, rules))
+		}
+	}))
+
+	// ---- Plugins and mods
+	mux.HandleFunc("GET /api/servers/{id}/addons", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		l, err := a.mgr.addons(s)
+		if err != nil {
+			replyErr(w, 409, err)
+			return
+		}
+		reply(w, 200, l)
+	}))
+	mux.HandleFunc("GET /api/servers/{id}/addons/search", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		l, err := a.mgr.searchAddons(r.Context(), s, strings.TrimSpace(r.URL.Query().Get("q")))
+		if err != nil {
+			replyErr(w, 502, err)
+			return
+		}
+		reply(w, 200, l)
+	}))
+	mux.HandleFunc("POST /api/servers/{id}/addons/install", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct{ Project string }
+		if !readBody(w, r, &req) {
+			return
+		}
+		a.addonMu.Lock()
+		defer a.addonMu.Unlock()
+		files, err := a.mgr.installAddon(r.Context(), a.store.server(s.ID), req.Project)
+		if err != nil {
+			replyErr(w, 409, err)
+			return
+		}
+		reply(w, 200, map[string]any{"installed": files})
+	}))
+	mux.HandleFunc("POST /api/servers/{id}/addons/upload", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		t, err := a.mgr.tempFile()
+		if err != nil {
+			replyErr(w, 500, err)
+			return
+		}
+		defer t.Close()
+		if _, err := io.Copy(t, &spaceGuard{r: http.MaxBytesReader(w, r.Body, 512<<20), dir: a.cfg.DataDir}); err != nil {
+			replyErr(w, 400, errors.New("The upload did not finish: "+err.Error()))
+			return
+		}
+		a.addonMu.Lock()
+		defer a.addonMu.Unlock()
+		done(w, a.mgr.addAddon(a.store.server(s.ID), r.URL.Query().Get("name"), t, ""))
+	}))
+	mux.HandleFunc("POST /api/servers/{id}/addons/{action}", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct{ File string }
+		if readBody(w, r, &req) {
+			a.addonMu.Lock()
+			defer a.addonMu.Unlock()
+			done(w, a.mgr.changeAddon(s, req.File, r.PathValue("action")))
+		}
+	}))
+
+	// ---- Files
+	mux.HandleFunc("GET /api/servers/{id}/files", a.withFiles(func(w http.ResponseWriter, r *http.Request, s *ServerConfig, f *ServerFiles, p string) {
+		l, err := f.list(p)
+		if err != nil {
+			replyErr(w, 404, err)
+			return
+		}
+		reply(w, 200, l)
+	}))
+	mux.HandleFunc("GET /api/servers/{id}/files/text", a.withFiles(func(w http.ResponseWriter, r *http.Request, s *ServerConfig, f *ServerFiles, p string) {
+		text, mod, err := f.readText(p)
+		if err != nil {
+			replyErr(w, 409, err)
+			return
+		}
+		reply(w, 200, map[string]any{"text": text, "modified": mod, "managed": managed(p)})
+	}))
+	mux.HandleFunc("PUT /api/servers/{id}/files/text", a.withFiles(func(w http.ResponseWriter, r *http.Request, s *ServerConfig, f *ServerFiles, p string) {
+		var req struct {
+			Text     string
+			Modified int64
+		}
+		if !readBodyUpTo(w, r, &req, 8*maxEditSize) { // JSON can need several bytes per character
+			return
+		}
+		mod, err := f.writeText(p, req.Text, req.Modified)
+		if err != nil {
+			replyErr(w, 409, err)
+			return
+		}
+		a.mgr.needsRestart(s.ID)
+		reply(w, 200, map[string]int64{"modified": mod})
+	}))
+	mux.HandleFunc("GET /api/servers/{id}/files/download", a.withFiles(func(w http.ResponseWriter, r *http.Request, s *ServerConfig, f *ServerFiles, p string) {
+		h, i, err := f.openRegular(p)
+		if err != nil {
+			replyErr(w, 404, err)
+			return
+		}
+		defer h.Close()
+		// Always a download, never a page: a plugin could have written HTML.
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(p)}))
+		w.Header().Set("Content-Length", strconv.FormatInt(i.Size(), 10))
+		_, _ = io.CopyN(w, h, i.Size())
+	}))
+	mux.HandleFunc("PUT /api/servers/{id}/files/upload", a.withFiles(func(w http.ResponseWriter, r *http.Request, s *ServerConfig, f *ServerFiles, p string) {
+		if managed(p) {
+			done(w, errManaged)
+			return
+		}
+		if _, err := f.root.Lstat(p); err == nil && r.URL.Query().Get("replace") != "1" {
+			replyErr(w, 412, errors.New(path.Base(p)+" is already there."))
+			return
+		}
+		err := f.save(p, http.MaxBytesReader(w, r.Body, maxUploadSize), maxUploadSize)
+		if err == nil {
+			a.mgr.needsRestart(s.ID)
+		}
+		done(w, err)
+	}))
+	mux.HandleFunc("POST /api/servers/{id}/files/folder", a.withFiles(func(w http.ResponseWriter, r *http.Request, s *ServerConfig, f *ServerFiles, p string) {
+		done(w, f.mkdir(p))
+	}))
+	mux.HandleFunc("POST /api/servers/{id}/files/rename", a.withFiles(func(w http.ResponseWriter, r *http.Request, s *ServerConfig, f *ServerFiles, p string) {
+		var req struct{ To string }
+		if !readBody(w, r, &req) {
+			return
+		}
+		to, err := cleanPath(req.To)
+		if err == nil {
+			err = f.rename(p, to)
+		}
+		done(w, err)
+	}))
+	mux.HandleFunc("DELETE /api/servers/{id}/files", a.withFiles(func(w http.ResponseWriter, r *http.Request, s *ServerConfig, f *ServerFiles, p string) {
+		done(w, f.remove(p))
+	}))
+}
+
+// handled reports whether a port is already open, or reached by a redirect.
+func handled(rules []PortRule, l Listener) bool {
+	for _, r := range rules {
+		for _, p := range r.protos() {
+			if p == l.Proto && r.To == l.Port {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (a *App) system() SystemView {
+	v := systemView(a.cfg)
+	v.FirewallDown = a.mgr.firewallDown.Load()
+	if h, _, _ := a.stats.machine(); len(h.CPU) > 0 {
+		v.CPUPercent = int(h.CPU[len(h.CPU)-1] + .5)
+	}
+	return v
+}

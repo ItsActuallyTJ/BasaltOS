@@ -1,0 +1,86 @@
+# BasaltOS
+
+An appliance OS for running Minecraft servers, in the spirit of TrueNAS: boot
+it, open the web page, never see Linux. Debian 13 underneath, built with mkosi.
+"BasaltOS" is a placeholder name. README.md explains the parts and the layout.
+
+## Commands
+
+Use the quickest one that covers the change.
+
+| Change | Check |
+|---|---|
+| Go or web code | `cd src && gofmt -l . && go vet ./... && go test ./...` |
+| Try it by hand | `cd src && BASALT_DEV=1 go run . daemon` (http://localhost:8080, setup code in the terminal) |
+| Anything in the image | `scripts/build.sh && scripts/boot-test.sh` |
+| Look around inside | `scripts/build.sh --dev && scripts/run-vm.sh --dev` (root shell) |
+| Installer | `scripts/build.sh --iso`, then boot the ISO in a VM, both as USB stick and as CD |
+
+- `scripts/build.sh` uses sudo. Ask before running it.
+- `scripts/run-vm.sh --fresh` deletes the worlds in the VM. Use `--update`.
+- Never write to a real disk or USB stick. No `dd`, `sfdisk` or `mkfs` on
+  anything under `/dev`. The person does that.
+- Starting a game server means accepting the Minecraft EULA. Ask first.
+
+## Rules that keep it safe
+
+- **Go standard library only.** No modules, no npm, no build step for the web.
+  The image build runs without any network access.
+- **The control service runs as root, and a server's folder is hostile.** A
+  plugin can plant links or pipes there at any moment. Reach it only through
+  `ServerFiles` in `files.go` (`os.Root`), never with plain `os` calls. The one
+  exception is `prepareFolder`, before the game account owns the folder.
+- **Game servers stay locked in.** They run from the sandboxed unit in
+  `serverCommand`. Don't loosen it to make a plugin work.
+- **Never ship Mojang, Paper or Fabric files.** Boxes download them from the
+  source after the person accepts the EULA. Only HTTPS, and check the published
+  checksum wherever there is one.
+- **Ports are closed by default.** Anything that opens one goes through
+  `firewallRules`.
+- **The worlds partition is sacred.** Updates rewrite partitions 1 and 2 only,
+  and their size can't change without breaking updates of existing machines.
+- **Settings are read by newer versions.** Add fields to `Settings`, don't
+  rename or remove them.
+- New API routes go behind `a.protect`, `a.withServer` or `a.withFiles`, and
+  into the sign-in tests. Every route that changes something needs the
+  `X-Basalt` header, which the shared handler checks.
+- In the web page, put text in with `h()` and `setText`, never `innerHTML`.
+
+## Traps we already fell into
+
+- The image is much smaller than your PC. Rules using protocol *names* passed
+  `nft` here and failed there, because it has no `/etc/protocols`. Check inside
+  the image.
+- Debian's `nftables.service` wipes all rules at boot. It is masked on purpose.
+- Java packages don't install unless `/usr/share/man/man1` exists, hence
+  `mkosi.skeleton`.
+- `mkosi.conf` and `installer/mkosi.conf` share a package cache, so they need
+  the same `Repositories=`. Otherwise the second build fails.
+- Without KVM, Java crashes at random inside QEMU. That is the emulator, not us.
+- In a VM with private networking, 10.0.2.15 and `basalt.local` can never be
+  reached. `run-vm.sh` tells the VM which address to show.
+- The ISO's boot files must sit inside its file system. Appended as a separate
+  partition they work from USB but not from a CD.
+- Dependencies in a systemd unit can't be cleared with a drop-in file.
+
+## Style
+
+- Comments say why, not what. Plain words, short sentences.
+- Text for people is plain and specific: what happened, and what to do next.
+  No jargon such as "daemon" or "unit" in the web page or on the screen.
+- The look is documented by `src/web/style.css`: pale fog, dark basalt, lichen
+  yellow, and the column bed as the one decorative element. Keep it quiet.
+- Nothing may look like an official Minecraft product.
+
+## Releasing
+
+Set `ImageVersion=` in `mkosi.conf`, merge, then push a tag such as `v0.4.0`.
+GitHub builds the ISO and drafts a release. Test that ISO on a real PC before
+publishing it.
+
+## Next
+
+Backups, in this order: to a second disk or USB drive, restore, then any
+S3-compatible storage with the person's *own* keys. Never storage that the
+project pays for. Off by default, encrypted before upload, and capped at 9 GB
+by default to stay inside the usual free tiers.

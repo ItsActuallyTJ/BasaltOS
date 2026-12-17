@@ -1,0 +1,385 @@
+"use strict";
+
+// ---- Small helpers --------------------------------------------------------
+
+const app = document.getElementById("app");
+
+// h("p.hint", {title: "x"}, "text", node) builds an element. Text always goes
+// in as text, never as HTML, because server names and logs are untrusted.
+function h(spec, props, ...kids) {
+  const [tag, ...classes] = spec.split(".");
+  const el = document.createElement(tag || "div");
+  if (classes.length) el.className = classes.join(" ");
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k in el && k !== "list") el[k] = v;
+    else if (v !== false && v != null) el.setAttribute(k, v);
+  }
+  el.append(...kids.flat().filter(k => k != null && k !== false));
+  return el;
+}
+
+function setText(el, text) { if (el.textContent !== String(text)) el.textContent = text; }
+
+async function api(method, path, body) {
+  let res;
+  try {
+    res = await fetch("/api" + path, {
+      method,
+      headers: { "X-Basalt": "1", "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new Error("Can't reach the machine. Check that it is on and connected.");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) { route(); throw new Error("Sign in to continue."); }
+  if (!res.ok) throw new Error(data.error || "Something went wrong (" + res.status + ").");
+  return data;
+}
+
+let toastTimer;
+function toast(text) {
+  const t = document.getElementById("toast");
+  t.textContent = text;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.textContent = ""; }, 6000);
+}
+
+const gb = mb => mb < 1024 ? mb + " MB" : (mb / 1024).toFixed(1) + " GB";
+const kinds = { paper: "Paper", fabric: "Fabric", vanilla: "Vanilla" };
+
+function duration(s) {
+  if (s < 60) return "under a minute";
+  const d = Math.floor(s / 86400), hr = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  if (d) return d + " d " + hr + " h";
+  return hr ? hr + " h " + m + " min" : m + " min";
+}
+
+function joinAddress(port) {
+  const host = location.hostname;
+  return port === 25565 ? host : host + ":" + port;
+}
+
+function stateText(s) {
+  if (s.status === "running" && s.players) return s.players.online + " of " + s.players.max + " playing";
+  if (s.status === "installing") return "Downloading " + s.progress + "%";
+  return { running: "Running", starting: "Starting", stopping: "Saving and stopping", stopped: "Stopped", crashed: "Crashed", failed: "Not installed" }[s.status];
+}
+
+// ---- The column bed -------------------------------------------------------
+
+const SVG = "http://www.w3.org/2000/svg";
+const groupColors = [["#2f8f94", "#0f6a70", "#0a4d52"], ["#d9b43a", "#ad8714", "#84650a"], ["#8fa36a", "#69804a", "#4f6335"], ["#b8836a", "#925f48", "#714633"]];
+const rockColors = ["#5d686c", "#3f494d", "#2e3538"];
+const freeColors = ["#c3cdcf", "#aebabc", "#9dabae"];
+
+// One column is an equal share of memory. Stopped memory lies flat; whatever
+// a running server holds stands up out of the bed.
+function bed(slots) {
+  const W = 1000, n = slots.length, w = W / (n + .5), r = w / Math.sqrt(3) * .62, floor = 150;
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("class", "bed");
+  svg.setAttribute("viewBox", `0 0 ${W} ${floor}`);
+  svg.setAttribute("aria-hidden", "true");
+  const poly = (pts, fill) => {
+    const p = document.createElementNS(SVG, "path");
+    p.setAttribute("d", "M" + pts.map(q => q.map(v => v.toFixed(1)).join(" ")).join("L") + "Z");
+    p.setAttribute("fill", fill);
+    return p;
+  };
+  for (const row of [0, 1]) { // back row first, so the front row overlaps it
+    slots.forEach((slot, i) => {
+      const jitter = ((i * 37 + row * 53) % 11) / 11;
+      const x = i * w + w / 2 + (row ? w / 2 : 0);
+      const y = floor - (slot.up ? 62 + jitter * 42 : 20 + jitter * 14) - (row ? 0 : 16);
+      const [top, left, right] = slot.colors, hw = w / 2 + .3;
+      const g = document.createElementNS(SVG, "g");
+      g.setAttribute("class", "col");
+      if (slot.go) { g.dataset.go = slot.go; g.addEventListener("click", () => { location.hash = slot.go; }); }
+      g.append(
+        poly([[x - hw, y + r / 2], [x, y + r], [x, floor], [x - hw, floor]], left),
+        poly([[x, y + r], [x + hw, y + r / 2], [x + hw, floor], [x, floor]], right),
+        poly([[x - hw, y - r / 2], [x, y - r], [x + hw, y - r / 2], [x + hw, y + r / 2], [x, y + r], [x - hw, y + r / 2]], top));
+      svg.append(g);
+    });
+  }
+  return svg;
+}
+
+function memorySlots(sys, servers) {
+  const n = innerWidth < 700 ? 20 : 40, per = sys.memTotalMB / n;
+  const slots = [], key = [];
+  const fill = (mb, slot) => { for (let i = Math.max(1, Math.round(mb / per)); i > 0 && slots.length < n; i--) slots.push(slot); };
+  fill(sys.reserveMB, { colors: rockColors });
+  key.push([rockColors[1], "BasaltOS " + gb(sys.reserveMB)]);
+  let used = sys.reserveMB, c = 0;
+  for (const s of servers) if (s.reservedMB) {
+    const colors = groupColors[c++ % groupColors.length];
+    fill(s.reservedMB, { colors, up: true, go: "#/server/" + s.id });
+    key.push([colors[1], s.name + " " + gb(s.reservedMB)]);
+    used += s.reservedMB;
+  }
+  while (slots.length < n) slots.push({ colors: freeColors });
+  key.push([freeColors[1], "Free " + gb(Math.max(0, sys.memTotalMB - used))]);
+  return { slots, key };
+}
+
+// ---- Pages ----------------------------------------------------------------
+
+let leave = () => {};      // cleans up the page being left
+// A page with unsaved work replaces this with a question.
+let mayLeave = async () => true;
+let visit = 0;             // so a slow answer cannot draw over a newer page
+
+async function route() {
+  if (!await mayLeave()) return;
+  leave();
+  leave = () => {};
+  const me = ++visit;
+  let s;
+  try { s = await (await fetch("/api/session")).json(); }
+  catch {
+    if (me !== visit) return;
+    app.replaceChildren(h("main", {}, h("h1", {}, "Can't reach the machine"), h("p", {}, "It may be restarting. This page will keep trying.")));
+    const t = setTimeout(route, 3000);
+    leave = () => clearTimeout(t);
+    return;
+  }
+  if (me !== visit) return;
+  if (s.needsSetup) return setupPage();
+  if (!s.signedIn) return loginPage();
+  const [, page, id, tab, ...rest] = location.hash.split("/");
+  if (page === "new") return createPage();
+  if (page === "system") return systemPage();
+  if (page === "server" && id) return serverPage(id, tab || "console", rest.map(decodeURIComponent).join("/"));
+  homePage();
+}
+
+// poll calls fn now and every 2 seconds until the page is left.
+function poll(fn) {
+  let on = true, t;
+  const before = leave;
+  leave = () => { on = false; clearTimeout(t); before(); };
+  (async function loop() {
+    try { const o = await api("GET", "/overview"); if (on) fn(o); } catch (e) { if (on) fn(null, e); }
+    if (on) t = setTimeout(loop, 2000);
+  })();
+}
+
+function gate(title, intro, fields, button, submit) {
+  const err = h("p.error", { role: "alert", hidden: true });
+  const go = h("button.primary", { type: "submit" }, button);
+  const form = h("form", {
+    onsubmit: async e => {
+      e.preventDefault();
+      err.hidden = true;
+      go.disabled = true;
+      try { await submit(); route(); } catch (x) { err.textContent = x.message; err.hidden = false; }
+      go.disabled = false;
+    },
+  }, h("h1", {}, title), intro && h("p", {}, intro), ...fields, err, h("div", {}, go));
+  const n = innerWidth < 700 ? 18 : 40;
+  const slots = Array.from({ length: n }, (_, i) => ({ colors: i % 9 === 4 ? groupColors[1] : rockColors, up: i % 9 === 4 || i % 7 === 2 }));
+  app.replaceChildren(h("div.gate", {}, form, bed(slots)));
+  form.querySelector("input:not([hidden])").focus();
+}
+
+// Hidden user name, so password managers know what to save.
+const userField = () => h("input", { name: "username", value: "admin", autocomplete: "username", hidden: true });
+
+function setupPage() {
+  document.title = "Set up BasaltOS";
+  const code = h("input.code", { required: true, autocomplete: "off", spellcheck: false, maxLength: 12 });
+  const pw = h("input", { type: "password", required: true, minLength: 10, autocomplete: "new-password" });
+  const again = h("input", { type: "password", required: true, autocomplete: "new-password" });
+  gate("Set up this machine", "The setup code is on the screen attached to it. That proves the machine is yours.", [
+    userField(),
+    h("label", {}, h("span", {}, "Setup code"), code),
+    h("label", {}, h("span", {}, "New password"), pw, h("p.hint", {}, "At least 10 characters. You'll use it to sign in here.")),
+    h("label", {}, h("span", {}, "Repeat the password"), again),
+  ], "Finish setup", async () => {
+    if (pw.value !== again.value) throw new Error("The two passwords don't match.");
+    await api("POST", "/setup", { code: code.value, password: pw.value });
+  });
+}
+
+function loginPage() {
+  document.title = "Sign in to BasaltOS";
+  const pw = h("input", { type: "password", required: true, autocomplete: "current-password" });
+  gate("Sign in", null, [userField(), h("label", {}, h("span", {}, "Password"), pw,
+    h("p.hint", {}, "Forgot it? Press P on the machine's own keyboard to reset it."))],
+    "Sign in", () => api("POST", "/login", { password: pw.value }));
+}
+
+function shell(title, ...content) {
+  document.title = title + " on BasaltOS";
+  app.replaceChildren(
+    h("header.top", {},
+      h("a.brand", { href: "#/" }, h("img", { src: "icon.svg", alt: "" }), "BasaltOS"),
+      h("nav", {}, h("a", { href: "#/" }, "Servers"), h("a", { href: "#/system" }, "System")),
+      h("button.quiet", { onclick: async () => { await api("POST", "/logout"); route(); } }, "Sign out")),
+    h("main", {}, ...content));
+}
+
+// ask is confirmBox for when the answer is needed on the spot.
+function ask(title, text, action) {
+  return new Promise(done => {
+    let yes = false;
+    confirmBox(title, text, action, false, async () => { yes = true; }).addEventListener("close", () => done(yes));
+  });
+}
+
+// askText asks for one line of text, and keeps the box open if run fails.
+function askText(title, label, value, action, run) {
+  const box = confirmBox(title, "", action, false, () => run(input.value.trim()));
+  const input = h("input", { value, required: true, autocomplete: "off", spellcheck: false, maxLength: 200 });
+  box.querySelector("p").replaceWith(h("label", {}, h("span", {}, label), input));
+  input.focus();
+  const dot = value.lastIndexOf(".");
+  input.setSelectionRange(0, dot > 0 ? dot : value.length);
+}
+
+function confirmBox(title, text, action, typeName, run) {
+  const err = h("p.error", { role: "alert", hidden: true });
+  const name = h("input", { autocomplete: "off", spellcheck: false });
+  const go = h(typeName ? "button.danger" : "button.primary", { type: "submit", disabled: !!typeName }, action);
+  name.addEventListener("input", () => { go.disabled = name.value !== typeName; });
+  const box = h("dialog", { onclose: () => box.remove() }, h("form", {
+    onsubmit: async e => {
+      e.preventDefault();
+      go.disabled = true;
+      try { await run(); box.close(); } catch (x) { err.textContent = x.message; err.hidden = false; go.disabled = false; }
+    },
+  }, h("h2", {}, title), h("p", {}, text),
+    typeName && h("label", {}, h("span", {}, "Type " + typeName + " to confirm"), name), err,
+    h("div.row", {}, go, h("button", { type: "button", onclick: () => box.close() }, "Cancel"))));
+  document.body.append(box);
+  box.showModal();
+  return box;
+}
+
+function homePage() {
+  const bedBox = h("div"), key = h("div.bed-key"), facts = h("dl.facts"), list = h("div"), err = h("p.error", { role: "alert" });
+  const add = h("a.button.primary", { href: "#/new", hidden: true }, "New server");
+  shell("Servers", h("h1", {}, "Memory"), err, bedBox, key, facts, h("div.listhead", {}, h("h2", {}, "Servers"), add), list);
+  let drawn = "", listed = "";
+  poll((o, e) => {
+    setText(err, e ? e.message : o.system.firewallDown ? "The firewall is not working, so ports that plugins open can be reached by anyone on your network. Restart the machine, and report this if it comes back." : "");
+    if (!o) return;
+    const { system: sys, servers } = o;
+    const sig = JSON.stringify([innerWidth < 700, sys.memTotalMB, servers.map(s => [s.id, s.name, s.reservedMB])]);
+    if (sig !== drawn) {
+      drawn = sig;
+      const m = memorySlots(sys, servers);
+      bedBox.replaceChildren(bed(m.slots));
+      key.replaceChildren(...m.key.map(([c, t]) => { const i = h("i"); i.style.background = c; return h("span", {}, i, t); }));
+    }
+    const fact = (k, v) => h("div", {}, h("dt", {}, k), h("dd", {}, v));
+    facts.replaceChildren(fact("Processor", sys.cpuPercent + "% of " + sys.cores + (sys.cores === 1 ? " core" : " cores")),
+      fact("Storage", gb(sys.diskFreeMB) + " free of " + gb(sys.diskTotalMB)), fact("On for", duration(sys.uptimeSeconds)),
+      h("div", {}, h("a", { href: "#/system" }, "More about this machine")));
+    add.hidden = !servers.length;
+    const ls = JSON.stringify(servers.map(s => [s.id, s.name, stateText(s), s.message]));
+    if (ls === listed) return; // leave the list alone so focus and clicks survive
+    listed = ls;
+    if (!servers.length) {
+      list.replaceChildren(h("div.empty", {}, h("p", {}, "No servers yet. Pick a version and how much memory it gets, and BasaltOS downloads and starts it for you."),
+        h("a.button.primary", { href: "#/new" }, "Create your first server")));
+      return;
+    }
+    list.replaceChildren(h("ul.servers", {}, servers.map(s => h("li", {}, h("a", { href: "#/server/" + s.id },
+      h("span", {}, h("b", {}, s.name), " ", h("span.kind", {}, kinds[s.kind] + " " + s.version)),
+      h("span.state." + s.status, {}, stateText(s)),
+      h("span.where", {}, s.status === "running" ? joinAddress(s.port) : ""),
+      s.message && h("span.msg", {}, s.message))))));
+  });
+}
+
+async function createPage() {
+  const me = visit;
+  let sys;
+  try { sys = (await api("GET", "/overview")).system; } catch (e) { toast(e.message); return; }
+  if (me !== visit) return;
+  const name = h("input", { required: true, maxLength: 40, autocomplete: "off", placeholder: "Friday survival" });
+  const ver = h("select", { required: true });
+  const verHint = h("p.hint", {});
+  const start = Math.min(sys.maxHeapMB, Math.max(sys.minHeapMB, Math.min(4096, Math.floor(sys.maxHeapMB / 2 / 256) * 256)));
+  const mem = h("input", { type: "range", min: sys.minHeapMB, max: sys.maxHeapMB, step: 256, value: start });
+  const memText = h("span", {});
+  const showMem = () => setText(memText, "Memory: " + gb(+mem.value));
+  mem.addEventListener("input", showMem);
+  showMem();
+  const eula = h("input", { type: "checkbox", required: true });
+  const err = h("p.error", { role: "alert", hidden: true });
+  const go = h("button.primary", { type: "submit" }, "Create server");
+  const port = h("input.short", { type: "number", min: 1024, max: 65535, placeholder: "Automatic" });
+
+  let kind = "paper", versions = [];
+  const explain = () => {
+    const v = versions.find(x => x.id === ver.value);
+    setText(verHint, v && ["alpha", "beta"].includes(v.channel)
+      ? "Paper only has " + v.channel + " builds for " + v.id + " so far. Keep backups, or pick a stable version." : "");
+  };
+  ver.addEventListener("change", explain);
+  const loadVersions = async () => {
+    const want = kind;
+    ver.disabled = go.disabled = true;
+    ver.replaceChildren(h("option", {}, "Loading versions..."));
+    try {
+      const list = await api("GET", "/versions/" + want);
+      if (want !== kind) return;
+      versions = list;
+      ver.replaceChildren(...list.map(v => h("option", { value: v.id, selected: v.default },
+        v.id + (["alpha", "beta"].includes(v.channel) ? " (" + v.channel + ")" : ""))));
+      ver.disabled = go.disabled = false;
+      explain();
+    } catch (e) {
+      if (want !== kind) return;
+      ver.replaceChildren(h("option", {}, "Versions unavailable"));
+      setText(verHint, "Couldn't load the version list: " + e.message);
+    }
+  };
+  const choice = (id, title, text) => h("label.choice", {}, h("input", { type: "radio", name: "kind", checked: id === kind,
+    onchange: () => { kind = id; loadVersions(); } }), h("span", {}, h("b", {}, title), h("span.hint", {}, text)));
+
+  shell("New server", h("a.back", { href: "#/" }, "Back to servers"), h("h1", {}, "New server"), h("form.page", {
+    onsubmit: async e => {
+      e.preventDefault();
+      err.hidden = true;
+      go.disabled = true;
+      try {
+        const r = await api("POST", "/servers", { name: name.value, kind, version: ver.value, memoryMB: +mem.value, port: +port.value, eula: eula.checked });
+        location.hash = "#/server/" + r.id;
+      } catch (x) { err.textContent = x.message; err.hidden = false; go.disabled = false; }
+    },
+  },
+    h("label", {}, h("span", {}, "Name"), name),
+    h("fieldset", {}, h("legend", {}, "Server type"),
+      choice("paper", "Paper", "Faster than vanilla and runs plugins. Right for most servers."),
+      choice("fabric", "Fabric", "Runs Fabric mods. Players usually need matching mods."),
+      choice("vanilla", "Vanilla", "The unmodified server, straight from Mojang.")),
+    h("label", {}, h("span", {}, "Minecraft version"), ver, verHint),
+    h("label", {}, memText, mem, h("p.hint", {}, "Held for this server while it runs, plus some extra for Java itself. 2 to 4 GB suits a few friends.")),
+    h("label", {}, h("span", {}, "Port"), port, h("p.hint", {}, "Leave empty for the next free one, starting at 25565. Players can leave 25565 out of the address.")),
+    h("label.check", {}, eula, h("span.hint", {}, "I have read and accept the ",
+      h("a", { href: "https://aka.ms/MinecraftEULA", target: "_blank", rel: "noopener" }, "Minecraft End User License Agreement"), ".")),
+    err, h("div.row", {}, go, h("a.button", { href: "#/" }, "Cancel"))));
+  name.focus();
+  loadVersions();
+}
+
+// The page is plain HTTP on your own network, where browsers switch off the
+// modern clipboard call, so fall back to the older one.
+async function copyText(el) {
+  try { await navigator.clipboard.writeText(el.textContent); }
+  catch {
+    getSelection().selectAllChildren(el);
+    if (!document.execCommand("copy")) { toast("Select the address and copy it by hand."); return; }
+    getSelection().removeAllRanges();
+  }
+  toast("Address copied");
+}
+
+addEventListener("hashchange", route);
+route();

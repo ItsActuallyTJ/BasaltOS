@@ -1,0 +1,146 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+)
+
+// Settings is everything BasaltOS remembers apart from the worlds themselves.
+// One file, so exporting and restoring a box can later be a single download.
+type Settings struct {
+	Schema  int             `json:"schema"`
+	Admin   *PasswordHash   `json:"admin,omitempty"`
+	Servers []*ServerConfig `json:"servers"`
+	// Screen is the server whose console the attached monitor shows, if any.
+	Screen string `json:"screen,omitempty"`
+}
+
+type ServerConfig struct {
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Kind         string            `json:"kind"` // paper, fabric, vanilla
+	Version      string            `json:"version"`
+	Build        string            `json:"build"`
+	Channel      string            `json:"channel"`
+	Port         int               `json:"port"`
+	MemoryMB     int               `json:"memoryMB"` // Java heap
+	Java         int               `json:"java"`     // minimum major version
+	Flags        []string          `json:"flags,omitempty"`
+	WantRunning  bool              `json:"wantRunning"` // start again after a reboot
+	Installed    bool              `json:"installed"`
+	Ports        []PortRule        `json:"ports,omitempty"`
+	Addons       map[string]string `json:"addons,omitempty"` // jar file to Modrinth project
+	EulaAccepted time.Time         `json:"eulaAccepted"`
+	Created      time.Time         `json:"created"`
+}
+
+type Store struct {
+	mu   sync.Mutex
+	path string
+	s    Settings
+}
+
+func openStore(path string) (*Store, error) {
+	st := &Store{path: path, s: Settings{Schema: 1}}
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return st, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	// Refuse to start on a damaged file rather than silently forgetting the
+	// admin password, which would reopen first-time setup.
+	if err := json.Unmarshal(b, &st.s); err != nil {
+		return nil, errors.New("settings file is damaged: " + path + ": " + err.Error())
+	}
+	return st, nil
+}
+
+// update changes the settings and saves them before returning. If saving
+// fails, the in-memory copy goes back to what is on disk.
+func (st *Store) update(fn func(*Settings)) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	before, err := json.Marshal(st.s)
+	if err != nil {
+		return err
+	}
+	fn(&st.s)
+	b, err := json.MarshalIndent(st.s, "", "  ")
+	if err == nil {
+		err = writeFileAtomic(st.path, b, 0o600)
+	}
+	if err != nil {
+		var old Settings
+		_ = json.Unmarshal(before, &old)
+		st.s = old
+	}
+	return err
+}
+
+// view returns a deep copy, so callers can read it without holding the lock.
+func (st *Store) view() Settings {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	b, _ := json.Marshal(st.s)
+	var c Settings
+	_ = json.Unmarshal(b, &c)
+	return c
+}
+
+func (st *Store) server(id string) *ServerConfig {
+	v := st.view()
+	for _, s := range v.Servers {
+		if s.ID == id {
+			return s
+		}
+	}
+	return nil
+}
+
+func (st *Store) updateServer(id string, fn func(*ServerConfig)) error {
+	return st.update(func(s *Settings) {
+		for _, c := range s.Servers {
+			if c.ID == id {
+				fn(c)
+			}
+		}
+	})
+}
+
+func writeFileAtomic(path string, b []byte, mode os.FileMode) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".tmp-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if err = f.Chmod(mode); err == nil {
+		if _, err = f.Write(b); err == nil {
+			err = f.Sync()
+		}
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(f.Name(), path); err != nil {
+		return err
+	}
+	if d, err := os.Open(dir); err == nil {
+		_ = d.Sync()
+		d.Close()
+	}
+	return nil
+}

@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+# The version is set in one place: ImageVersion= in mkosi.conf.
+sed -i "s/@VERSION@/$IMAGE_VERSION/" /usr/lib/os-release
+ln -sf ../run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+# No login prompts: the status screen owns the display. First-boot questions
+# are answered by the image, and setup happens in the browser.
+systemctl mask getty@.service systemd-firstboot.service
+# Debian's own firewall service would wipe our rules and let everything in.
+systemctl mask nftables.service

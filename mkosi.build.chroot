@@ -1,0 +1,8 @@
+#!/bin/sh
+# Compiles the control service. It has no third-party dependencies, so the
+# build needs no network access.
+set -eu
+cd "$SRCDIR/src"
+export GOCACHE="${BUILDDIR:-/tmp}/go-cache" GOTOOLCHAIN=local GOFLAGS=-mod=mod CGO_ENABLED=0
+go test -short ./...
+go build -trimpath -ldflags "-s -w -X main.version=$IMAGE_VERSION" -o "$DESTDIR/usr/bin/basalt" .

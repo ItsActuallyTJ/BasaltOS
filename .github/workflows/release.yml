@@ -1,0 +1,31 @@
+name: Release
+
+# Push a tag like v0.4.0 to build the installer and attach it to a draft
+# release, which stays hidden until you publish it. The ISO goes to the release
+# and not to the workflow's own storage, where it would exceed the free limit.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  iso:
+    name: Installer ISO
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check that the tag matches the version
+        run: |
+          version=$(sed -n 's/^ImageVersion=//p' mkosi.conf)
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "::error::The tag is $GITHUB_REF_NAME but mkosi.conf says $version"; exit 1; }
+      - run: sudo apt-get update && sudo apt-get install -y debian-archive-keyring qemu-system-x86 qemu-utils ovmf xorriso mtools dosfstools zstd
+      - run: sudo chmod 666 /dev/kvm
+      - run: scripts/build.sh --iso
+      - run: scripts/boot-test.sh
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes --title "BasaltOS ${GITHUB_REF_NAME#v}" build/*-installer.iso build/*-installer.iso.sha256

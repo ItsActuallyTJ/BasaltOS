@@ -1,0 +1,15 @@
+[Unit]
+Description=Worlds and settings
+After=systemd-repart.service systemd-fsck@dev-disk-by\x2dpartlabel-basalt\x2ddata.service
+Wants=systemd-fsck@dev-disk-by\x2dpartlabel-basalt\x2ddata.service
+# Fill the partition if the disk turned out bigger than last time.
+Wants=systemd-growfs@data.service
+
+[Mount]
+What=/dev/disk/by-partlabel/basalt-data
+Where=/data
+Type=ext4
+Options=nosuid,nodev,noatime
+
+[Install]
+WantedBy=local-fs.target

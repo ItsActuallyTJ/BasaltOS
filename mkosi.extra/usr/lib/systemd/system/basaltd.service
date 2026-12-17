@@ -1,0 +1,29 @@
+[Unit]
+Description=BasaltOS control service
+# Never start on an empty folder: without the data partition, first-time
+# setup would open again and the worlds would seem to be gone.
+RequiresMountsFor=/data
+BindsTo=data.mount
+After=data.mount network.target dbus.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/basalt daemon
+Restart=always
+RestartSec=2
+RuntimeDirectory=basalt
+# In a virtual machine, the address that works from the computer running it.
+ImportCredential=basalt.address
+RuntimeDirectoryMode=0700
+KillMode=mixed
+TimeoutStopSec=150
+OOMScoreAdjust=-900
+ProtectSystem=strict
+ReadWritePaths=/data
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

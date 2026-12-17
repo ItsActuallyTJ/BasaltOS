@@ -1,0 +1,21 @@
+[Unit]
+Description=BasaltOS status screen
+After=systemd-vconsole-setup.service
+Conflicts=getty@tty1.service
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/basalt console
+Restart=always
+RestartSec=1
+Environment=TERM=linux
+StandardInput=tty
+StandardOutput=tty
+StandardError=journal
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+
+[Install]
+WantedBy=multi-user.target
