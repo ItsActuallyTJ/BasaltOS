@@ -1,4 +1,4 @@
-# BasaltOS (placeholder name)
+# BasaltOS
 
 A small operating system that does one job: run Minecraft servers. You boot a
 PC from it, open a web page from another computer, pick a version, and play.
