@@ -30,7 +30,7 @@ On Ubuntu 24.04 or Debian 13, with virtualization turned on in the BIOS:
 
 ```sh
 sudo apt install qemu-system-x86 qemu-utils ovmf debian-archive-keyring git python3
-git clone https://github.com/ItsActuallyTJ/basaltos && cd basaltos
+git clone https://github.com/ItsActuallyTJ/BasaltOS && cd BasaltOS
 scripts/build.sh      # a few minutes, downloads about 1 GB the first time
 scripts/run-vm.sh
 ```
@@ -61,7 +61,7 @@ a bridged network adapter.
 
 ```sh
 sudo apt install debian-archive-keyring git python3 xorriso mtools dosfstools zstd
-git clone https://github.com/ItsActuallyTJ/basaltos && cd basaltos
+git clone https://github.com/ItsActuallyTJ/BasaltOS && cd BasaltOS
 scripts/build.sh --iso
 ```
 
@@ -104,7 +104,7 @@ for Claude Code, but worth reading for anyone, especially the part about safety.
 By contributing you agree to license your work under the GPL-3.0.
 
 **Found a security problem?** Please don't open a public issue. Use
-[private reporting](https://github.com/ItsActuallyTJ/basaltos/security/advisories/new).
+[private reporting](https://github.com/ItsActuallyTJ/BasaltOS/security/advisories/new).
 
 ## Releases
 

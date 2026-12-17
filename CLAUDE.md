@@ -60,6 +60,8 @@ Use the quickest one that covers the change.
 - Without KVM, Java crashes at random inside QEMU. That is the emulator, not us.
 - In a VM with private networking, 10.0.2.15 and `basalt.local` can never be
   reached. `run-vm.sh` tells the VM which address to show.
+- On WSL, `/etc/resolv.conf` is a link that mkosi's sandbox can't follow, so every
+  download fails to find its server. `build.sh` hands it the real file.
 - The ISO's boot files must sit inside its file system. Appended as a separate
   partition they work from USB but not from a CD.
 - Dependencies in a systemd unit can't be cleared with a drop-in file.

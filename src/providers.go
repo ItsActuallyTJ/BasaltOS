@@ -23,7 +23,7 @@ import (
 
 // PaperMC asks API users to identify themselves with a way to reach them.
 // If you publish your own version, put your project's address here.
-var userAgent = "BasaltOS/" + version + " (+https://github.com/ItsActuallyTJ/basaltos)"
+var userAgent = "BasaltOS/" + version + " (+https://github.com/ItsActuallyTJ/BasaltOS)"
 
 // A Provider knows where one kind of server software comes from. BasaltOS
 // never ships game files: each box downloads them from the official source.
