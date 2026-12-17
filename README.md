@@ -152,11 +152,17 @@ system with a root shell. Never release a dev image: the shell has no password.
 ## Before a public release
 
 - Choose a name and check that it is free
-- Add a `LICENSE` file. Until then nobody else may legally reuse the code
 - Put your project's address in `userAgent` in `src/providers.go`. PaperMC
   asks API users to identify themselves
 - An image contains Debian packages, many under the GPL, so publishing one
   means offering their source too
+
+## License
+
+Copyright (C) 2026 ItsActuallyTJ and contributors. BasaltOS is free software
+under the [GNU General Public License, version 3](LICENSE): use, study, share
+and change it, and if you pass on a changed version, share its source too. It
+comes with no warranty.
 
 The fonts in `src/web/fonts` (B612 and Red Hat Mono) use the SIL Open Font
 License. This project is not an official Minecraft product and is not approved
