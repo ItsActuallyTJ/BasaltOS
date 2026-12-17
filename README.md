@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ItsActuallyTJ/basaltos/actions/workflows/test.yml"><img src="https://github.com/ItsActuallyTJ/basaltos/actions/workflows/test.yml/badge.svg?branch=main" alt="Tests"></a>
+  <a href="https://github.com/ItsActuallyTJ/BasaltOS/actions/workflows/test.yml"><img src="https://github.com/ItsActuallyTJ/BasaltOS/actions/workflows/test.yml/badge.svg?branch=main" alt="Tests"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-0f6a70" alt="License: GPL-3.0"></a>
 </p>
 
@@ -87,7 +87,7 @@ copy of the game.
 - [ ] Whitelist, operators and bans without typing commands
 - [ ] Discord alerts when a server crashes or the disk fills up
 
-Missing something? [Open an issue](https://github.com/ItsActuallyTJ/basaltos/issues).
+Missing something? [Open an issue](https://github.com/ItsActuallyTJ/BasaltOS/issues).
 
 ## Contributing
 

@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 MKOSI_VERSION=v27.1
-args=() iso=0
+args=() shared=() iso=0
 case "${1:-}" in
   "") ;;
   --iso) iso=1 ;;
@@ -31,10 +31,20 @@ fi
 sudo=()
 [[ $EUID == 0 ]] || sudo=(sudo)
 mkdir -p build/packages
-"${sudo[@]}" "$mkosi" "${args[@]}" --force build
+
+# On WSL the DNS settings are a link to a file in /mnt/wsl. mkosi copies the link
+# into its sandbox but not the file, so no download can find its server. Add the
+# file. The build tools are an image of their own, with a separate option.
+dns=$(readlink -f /etc/resolv.conf || true)
+case $dns in
+  "" | /etc/resolv.conf | /run/systemd/resolve/*) ;; # mkosi handles these
+  *) [[ ! -f $dns ]] || shared+=(--sandbox-tree "$dns:$dns" --tools-tree-sandbox-tree "$dns:$dns") ;;
+esac
+
+"${sudo[@]}" "$mkosi" "${args[@]}" "${shared[@]}" --force build
 if [[ $iso == 1 ]]; then
   version=$(sed -n 's/^ImageVersion=//p' mkosi.conf)
-  "${sudo[@]}" "$mkosi" --directory installer --image-version "$version" --force build
+  "${sudo[@]}" "$mkosi" --directory installer "${shared[@]}" --image-version "$version" --force build
 fi
 [[ $EUID == 0 ]] || sudo chown "$(id -u):$(id -g)" build build/basaltos* build/installer* 2>/dev/null || true
 echo
