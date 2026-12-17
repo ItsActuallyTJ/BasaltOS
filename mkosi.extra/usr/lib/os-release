@@ -1,5 +1,5 @@
 NAME="BasaltOS"
-PRETTY_NAME="BasaltOS @VERSION@ (prototype)"
+PRETTY_NAME="BasaltOS @VERSION@"
 ID=basaltos
 ID_LIKE=debian
 VERSION_ID="@VERSION@"

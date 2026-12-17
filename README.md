@@ -1,169 +1,104 @@
-# BasaltOS
+<p align="center">
+  <img src="docs/images/banner.png" alt="BasaltOS" width="100%">
+</p>
 
-A small operating system that does one job: run Minecraft servers. You boot a
-PC from it, open a web page from another computer, pick a version, and play.
-There is no desktop and no login prompt.
+<p align="center">
+  <b>Turn a spare PC into a Minecraft server you run from your browser.</b>
+</p>
 
-This is prototype 0.3. It works, but **don't keep a world you care about on it
-yet**: there are no backups, and updating is still done by hand.
+<p align="center">
+  <a href="https://github.com/ItsActuallyTJ/basaltos/actions/workflows/test.yml"><img src="https://github.com/ItsActuallyTJ/basaltos/actions/workflows/test.yml/badge.svg?branch=main" alt="Tests"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-0f6a70" alt="License: GPL-3.0"></a>
+</p>
 
-## Try it in a virtual machine
+BasaltOS is a free, open source operating system that does one thing: run
+Minecraft servers. Install it from a USB stick, open its web page on any
+computer in the house, and pick a version. There's no Linux to learn and no
+hosting bill.
 
-On Ubuntu 24.04 or Debian 13:
+![The BasaltOS web page, showing how running servers share the machine's memory](docs/images/home.png)
 
-```sh
-sudo apt install qemu-system-x86 qemu-utils ovmf debian-archive-keyring git python3
-scripts/build.sh        # a few minutes the first time, downloads about 1 GB
-scripts/run-vm.sh
-```
+> [!WARNING]
+> BasaltOS is new, and backups aren't built in yet. Keep your own copy of any
+> world you'd be sad to lose.
 
-1. The VM's window shows the status screen with a setup code.
-2. Open <http://localhost:8080>, type the code and choose a password.
-3. Create a server. When it says "Running", add `localhost` in Minecraft.
+## Features
 
-If you have the ready-made `basaltos.qcow2.xz`, unpack it with `unxz`, put it in
-a folder named `build` here and skip the first script. The VM needs UEFI. In VirtualBox or Hyper-V, convert the image with
-`qemu-img convert`, enlarge the disk, and turn Secure Boot off.
+- **Servers in a minute.** Choose Paper, Fabric or vanilla, a version and how
+  much memory it gets. BasaltOS downloads it, picks the right Java and starts it.
+- **Plugins and mods.** Search Modrinth and install with one click, including
+  anything a plugin depends on. Or upload your own `.jar`.
+- **Your files, in the browser.** Edit configs, upload worlds, download anything.
+- **Locked down from the start.** Each server sees only its own files, and every
+  port stays closed until you open it.
+- **Know what's going on.** Live console, players online, tick speed, processor,
+  memory and network.
+- **Looks after itself.** Worlds are saved before the machine shuts down, and
+  your servers come back when it starts.
 
-You need hardware virtualization (KVM). Without it the script still works, but
-QEMU has to imitate a CPU: everything is very slow, and Java can crash at
-random in ways it does not on a real one.
-
-The VM writes to its own copy of the image. After a new build or download,
-`scripts/run-vm.sh --update` installs it in the VM and keeps the worlds, while
-`--fresh` starts over and deletes them.
-
-### Addresses and ports in the VM
-
-By default the VM sits on a private network inside QEMU. Its own address
-(10.0.2.15) and `basalt.local` can't be reached from there, not even from the
-computer running it, so the VM's screen shows `localhost:8080` instead. Ports
-25565 to 25569 are passed on. For a plugin with a port of its own, open it on
-the server's Settings page *and* pass it on:
-
-```sh
-VM_PORTS="8123 24454/udp" scripts/run-vm.sh
-```
-
-On a real PC none of this applies. To get the same in a VM, connect it to a
-network bridge with `VM_BRIDGE=br0`. It then gets an address from your router,
-and `http://basalt.local` works. (QEMU also needs `allow br0` in
-`/etc/qemu/bridge.conf`.)
-
-## Install it on a real PC
-
-You need a 64-bit PC from about 2012 or later with UEFI, 4 GB of memory or
-more, a disk of at least 12 GB that may be **erased**, an Ethernet cable, and a
-USB stick of 1 GB or more.
-
-1. Get the ISO. Build it with
-   `sudo apt install xorriso mtools dosfstools zstd && scripts/build.sh --iso`,
-   which leaves `build/basaltos-VERSION-installer.iso`.
-2. Write it to the stick with balenaEtcher, or with Rufus in "DD image" mode.
-   On Linux: `sudo dd if=build/basaltos-VERSION-installer.iso of=/dev/sdX bs=4M
-   conv=fsync status=progress`. Check `sdX` with `lsblk` first: the wrong one
-   erases another disk.
-3. In the PC's BIOS, turn **Secure Boot off**. If it later finds no disk, change
-   the storage mode from RAID or Intel RST to AHCI.
-4. Start the PC from the stick, choose the disk, and type `erase` to confirm.
-
-The same stick works for any number of PCs. On one that already has BasaltOS it
-offers to **update and keep the worlds**.
-
-## What it does
-
-- **Servers:** Paper, Fabric and vanilla, with a port and memory of your choice
-- **Plugins and mods:** search and install from Modrinth, with whatever they
-  depend on, or upload a `.jar`. Turn them off without deleting them
-- **Files:** browse, edit, upload, download, rename and delete
-- **Ports:** everything is closed except the web page and the game. Open extra
-  ports per server, or redirect one. Ports that a plugin opens are detected
-- **Performance:** tick speed, processor, memory, network and disk over the last
-  ten minutes, plus the hardware inside the box
-- **The attached screen:** press `C` to switch between the status and a live
-  server console. It remembers which, also after a restart
-
-## How it fits together
-
-```
-monitor  ──  basalt console ──┐ private socket, root only
-                              │
-browser  ──  web UI (port 80) ┴─ basalt daemon ── Paper / Fabric / vanilla
-                                      │           one locked-down unit each
-                                    /data         worlds and settings
-```
-
-| Where | What |
+| Plugins | The PC's own screen |
 |---|---|
-| `src/` | The control service: one Go program, standard library only |
-| `src/web/` | The web page: plain HTML, CSS and JavaScript, no build step |
-| `mkosi.conf` | What goes in the image: Debian 13, Java 21 and 25 |
-| `mkosi.extra/` | Our own files on top of Debian: services, network, branding |
-| `mkosi.repart/` | Disk layout of the image |
-| `installer/` | The small system on the USB stick. Its program is `src/install.go` |
-| `mkosi.profiles/dev/` | Adds a root shell for working on the system |
+| ![Installing plugins from the web page](docs/images/plugins.png) | ![The status screen, with the address to open and a setup code](docs/images/screen.png) |
 
-Design choices worth keeping:
+## Install
 
-- **Game files are never included.** Each box downloads them from PaperMC,
-  Fabric or Mojang after you accept the Minecraft EULA. Paper and vanilla
-  downloads are checked against their published checksums. Fabric doesn't
-  publish one for its launcher, so that download relies on HTTPS.
-- **Servers can't touch the system.** Each one runs as an account with no
-  privileges, with a memory cap, and sees only its own folder.
-- **The control service never trusts a server's folder.** A plugin could put
-  links there to trick it, so all file access goes through Go's `os.Root`.
-- **Closed by default.** The firewall is rebuilt from the settings, and checked
-  every 15 seconds.
-- **Memory is promised, not shared.** A server that doesn't fit won't start.
-- **Worlds live on their own partition**, so the system can be replaced later.
+**You need** a 64-bit PC with UEFI (most made since 2012), 4 GB of memory, a
+12 GB disk you can erase, and an Ethernet cable. Wi-Fi isn't supported.
 
-## Working on it
+1. **Get the installer.** The first download isn't out yet. Until then,
+   [build the ISO](CONTRIBUTING.md#build-the-installer) on Ubuntu or Debian, which
+   takes about five minutes.
+2. **Write it to a USB stick** with [balenaEtcher](https://etcher.balena.io), or
+   with Rufus in DD image mode.
+3. **Turn off Secure Boot** in the PC's BIOS, then start it from the stick.
+4. **Choose a disk.** Everything on it is erased, so the installer makes you
+   confirm.
+5. **Open the address on the PC's screen** from another computer, and type in the
+   setup code next to it.
 
-Run the control service on your own PC, without any VM:
+To update later, start from a newer stick and choose **Update**. It replaces the
+system and keeps your worlds.
 
-```sh
-cd src
-BASALT_DEV=1 go run . daemon      # http://localhost:8080, code in the terminal
-BASALT_DEV=1 go run . console     # the status screen, in a second terminal
-go test ./...
-```
+Just curious? [Try it in a virtual machine](CONTRIBUTING.md#try-it-in-a-virtual-machine) first.
 
-This needs Go 1.24 and the Java your server version asks for. In dev mode
-servers run as you, without the sandbox.
+## Questions
 
-`scripts/boot-test.sh` starts the built image in a throwaway VM and checks that
-it comes up. GitHub runs all tests on every change, and `CLAUDE.md` holds the
-design rules, for people as much as for Claude.
+**Can friends outside my home join?**
+Yes, as with any home server: forward port 25565 on your router to the BasaltOS
+machine. Don't forward port 80, which is the web page you manage it from.
 
-`scripts/build.sh --dev` and `scripts/run-vm.sh --dev` give you the whole
-system with a root shell. Never release a dev image: the shell has no password.
+**How is this different from a panel on Linux?**
+Panels such as Pterodactyl and Crafty are good, and more flexible. You also
+install, update and secure the Linux underneath. BasaltOS is for people who want
+a machine that only does this, and would rather not see the Linux part.
 
-## Not done yet
+**Does it work with Forge, NeoForge or Bedrock?**
+Not yet. Java Edition 1.18 and newer, on Paper, Fabric or vanilla.
 
-- System files are not locked, and there are no updates from the web page
-- No backups or settings export
-- Plugins are not updated automatically: install again to get a newer version
-- UEFI only, with Secure Boot off. No disks with 4K sectors, and no RAID
-- Wired network only, and not yet tested on many real PCs
-- The web page uses plain HTTP. Keep port 80 off the internet
-- Minecraft 1.18 and newer only. No Purpur, Forge or NeoForge
+**Does it come with Minecraft?**
+No. Your machine downloads the server from Mojang, PaperMC or Fabric after you
+accept the [Minecraft EULA](https://aka.ms/MinecraftEULA). Players need their own
+copy of the game.
 
-## Before a public release
+## What's next
 
-- Choose a name and check that it is free
-- Put your project's address in `userAgent` in `src/providers.go`. PaperMC
-  asks API users to identify themselves
-- An image contains Debian packages, many under the GPL, so publishing one
-  means offering their source too
+- [ ] Backups to a second disk, a USB drive or your own cloud storage
+- [ ] Updates from the web page
+- [ ] Whitelist, operators and bans without typing commands
+- [ ] Discord alerts when a server crashes or the disk fills up
+
+Missing something? [Open an issue](https://github.com/ItsActuallyTJ/basaltos/issues).
+
+## Contributing
+
+Bug reports and pull requests are welcome, and so is simply telling us which PC
+you got it running on. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build
+and test it.
 
 ## License
 
-Copyright (C) 2026 ItsActuallyTJ and contributors. BasaltOS is free software
-under the [GNU General Public License, version 3](LICENSE): use, study, share
-and change it, and if you pass on a changed version, share its source too. It
-comes with no warranty.
+[GPL-3.0](LICENSE). The bundled fonts, B612 and Red Hat Mono, use the SIL Open
+Font License.
 
-The fonts in `src/web/fonts` (B612 and Red Hat Mono) use the SIL Open Font
-License. This project is not an official Minecraft product and is not approved
-by or associated with Mojang or Microsoft.
+BasaltOS is not an official Minecraft product. It is not approved by or
+associated with Mojang or Microsoft.

@@ -2,7 +2,8 @@
 
 An appliance OS for running Minecraft servers, in the spirit of TrueNAS: boot
 it, open the web page, never see Linux. Debian 13 underneath, built with mkosi.
-"BasaltOS" is a placeholder name. README.md explains the parts and the layout.
+README.md is for people deciding whether to use it, so keep internals out of it.
+CONTRIBUTING.md covers building, testing and how the parts fit together.
 
 ## Commands
 
