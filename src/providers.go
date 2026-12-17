@@ -21,9 +21,9 @@ import (
 	"time"
 )
 
-// PaperMC asks API users to identify themselves with a contact address.
-// Put your project's URL here before you publish a release.
-var userAgent = "basaltos-prototype/" + version + " (+https://example.invalid/set-your-project-url)"
+// PaperMC asks API users to identify themselves with a way to reach them.
+// If you publish your own version, put your project's address here.
+var userAgent = "BasaltOS/" + version + " (+https://github.com/ItsActuallyTJ/basaltos)"
 
 // A Provider knows where one kind of server software comes from. BasaltOS
 // never ships game files: each box downloads them from the official source.

@@ -1,0 +1,115 @@
+# Contributing
+
+Thanks for helping out. Small fixes can go straight to a pull request. For
+anything bigger, open an issue first so we can agree on the approach.
+
+- [Work on the web page or the service](#work-on-the-web-page-or-the-service)
+- [Try it in a virtual machine](#try-it-in-a-virtual-machine)
+- [Build the installer](#build-the-installer)
+- [How it fits together](#how-it-fits-together)
+- [Pull requests](#pull-requests)
+- [Releases](#releases)
+
+## Work on the web page or the service
+
+This needs only Go 1.24, and no virtual machine:
+
+```sh
+cd src
+BASALT_DEV=1 go run . daemon      # http://localhost:8080, setup code in the terminal
+BASALT_DEV=1 go run . console     # the PC's status screen, in a second terminal
+go test ./...
+```
+
+To start a game server this way you also need the Java version it asks for.
+Servers then run as you, without the isolation they get on a real machine.
+
+## Try it in a virtual machine
+
+On Ubuntu 24.04 or Debian 13, with virtualization turned on in the BIOS:
+
+```sh
+sudo apt install qemu-system-x86 qemu-utils ovmf debian-archive-keyring git python3
+git clone https://github.com/ItsActuallyTJ/basaltos && cd basaltos
+scripts/build.sh      # a few minutes, downloads about 1 GB the first time
+scripts/run-vm.sh
+```
+
+Open <http://localhost:8080> and type in the setup code from the VM's window. In
+Minecraft, the server address is `localhost`.
+
+| Command | What it does |
+|---|---|
+| `scripts/run-vm.sh` | Starts the VM again where you left it |
+| `scripts/run-vm.sh --update` | Installs your newest build in it and keeps the worlds |
+| `scripts/run-vm.sh --fresh` | Starts over, deleting the worlds in it |
+| `scripts/build.sh --dev`, then `scripts/run-vm.sh --dev` | A version with a root shell in your terminal. Never share this one, it has no password |
+| `scripts/boot-test.sh` | Checks that your build starts, in a throwaway VM |
+
+**Ports.** The VM passes on 25565 to 25569. If a plugin needs its own, open it on
+the server's Settings page and pass it on too:
+`VM_PORTS="8123 24454/udp" scripts/run-vm.sh`.
+
+**Addresses.** The VM sits on a private network, so only `localhost` reaches it.
+To give it a real address and `basalt.local`, connect it to a network bridge with
+`VM_BRIDGE=br0`, and put `allow br0` in `/etc/qemu/bridge.conf`.
+
+**VirtualBox and others.** Use the installer ISO with EFI on, Secure Boot off and
+a bridged network adapter.
+
+## Build the installer
+
+```sh
+sudo apt install debian-archive-keyring git python3 xorriso mtools dosfstools zstd
+git clone https://github.com/ItsActuallyTJ/basaltos && cd basaltos
+scripts/build.sh --iso
+```
+
+The result is `build/basaltos-VERSION-installer.iso`. It starts from a USB stick
+or as a CD.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  Browser -- web page --> Service
+  Screen[PC's own screen] -- private socket --> Service
+  Service[Control service] --> A[Server] & B[Server]
+  A & B --> Data[(Worlds partition)]
+  Service --> Data
+```
+
+The base is Debian 13, put together with [mkosi](https://github.com/systemd/mkosi).
+On top runs one Go program that serves the web page, manages the game servers and
+draws the status screen.
+
+| Path | Contents |
+|---|---|
+| `src/` | The program, using only Go's standard library |
+| `src/web/` | The web page: plain HTML, CSS and JavaScript, no build step |
+| `mkosi.conf`, `mkosi.*/` | What goes into the system, and its disk layout |
+| `installer/` | The small system on the USB stick |
+| `scripts/` | Building, testing and the virtual machine |
+
+[CLAUDE.md](CLAUDE.md) lists the design rules and the traps to avoid. It's written
+for Claude Code, but worth reading for anyone, especially the part about safety.
+
+## Pull requests
+
+- Run `gofmt`, `go vet` and `go test` in `src/`. GitHub also builds the whole
+  system and starts it.
+- Add a test for anything that touches files, ports, sign-in or the installer.
+- Say what you changed and how you tried it. For the web page, add a screenshot.
+
+By contributing you agree to license your work under the GPL-3.0.
+
+**Found a security problem?** Please don't open a public issue. Use
+[private reporting](https://github.com/ItsActuallyTJ/basaltos/security/advisories/new).
+
+## Releases
+
+1. Set `ImageVersion=` in `mkosi.conf` and merge it.
+2. Push a tag such as `v0.4.0`. GitHub builds the ISO and drafts a release.
+3. Install that ISO on a real PC before publishing.
+4. The ISO contains Debian packages under the GPL and other licenses. Make their
+   source available along with it.
