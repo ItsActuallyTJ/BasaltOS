@@ -50,7 +50,17 @@ type screen struct {
 	noteEnd time.Time
 	lastOK  time.Time
 	last    ConsoleStatus
+	esc     bool    // an Esc came in, and might start an arrow key
+	csi     bool    // inside an arrow key's sequence
+	wifi    *wifiUI // the Wi-Fi screen, while it is open
 }
+
+// Keys that arrive as more than one byte.
+const (
+	keyEsc = 1000 + iota
+	keyUp
+	keyDown
+)
 
 func ioctl(fd, req uintptr, arg unsafe.Pointer) error {
 	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, fd, req, uintptr(arg)); e != 0 {
@@ -118,6 +128,11 @@ func runConsole(cfg Config) error {
 		wait := 2 * time.Second
 		if s.last.Screen != "" {
 			wait = 400 * time.Millisecond // close enough to live
+		} else if s.wifi != nil {
+			wait = time.Second
+		}
+		if s.esc {
+			wait = 60 * time.Millisecond
 		}
 		tick := time.After(wait)
 		select {
@@ -130,13 +145,51 @@ func runConsole(cfg Config) error {
 			if k == 3 && cfg.Dev { // Ctrl-C, when trying it on a normal PC
 				return nil
 			}
-			s.key(k)
+			s.input(k)
 		case <-tick:
+			if s.esc {
+				s.esc = false
+				s.key(keyEsc)
+			}
 		}
 	}
 }
 
-func (s *screen) key(k byte) {
+// input turns bytes into keys. An arrow key arrives as Esc [ A, so a lone
+// Esc only counts once nothing follows it straight away.
+func (s *screen) input(b byte) {
+	switch {
+	case s.csi:
+		if b >= 0x40 && b <= 0x7e {
+			s.csi = false
+			switch b {
+			case 'A':
+				s.key(keyUp)
+			case 'B':
+				s.key(keyDown)
+			}
+		}
+		return
+	case s.esc:
+		s.esc = false
+		if b == '[' || b == 'O' {
+			s.csi = true
+			return
+		}
+		s.key(keyEsc)
+	}
+	if b == 0x1b {
+		s.esc = true
+		return
+	}
+	s.key(int(b))
+}
+
+func (s *screen) key(k int) {
+	if s.wifi != nil {
+		s.wifiKey(k)
+		return
+	}
 	if s.mode != "" {
 		action := s.mode
 		s.mode = ""
@@ -152,6 +205,12 @@ func (s *screen) key(k byte) {
 		s.mode = "poweroff"
 	case 'p', 'P':
 		s.mode = "reset-password"
+	case 'w', 'W':
+		if s.last.System.Wifi && s.last.Screen == "" {
+			s.wifi = &wifiUI{stage: "list"}
+		} else if !s.last.System.Wifi {
+			s.note, s.noteEnd = "No Wi-Fi adapter was found on this machine.", time.Now().Add(6*time.Second)
+		}
 	case 'c', 'C':
 		if s.last.Screen != "" {
 			s.show("")
@@ -235,6 +294,10 @@ func (s *screen) draw() {
 		s.note = ""
 	}
 	s.last = st
+	if s.wifi != nil && err == nil {
+		s.drawWifi(cols, rows)
+		return
+	}
 	if err == nil && st.Screen != "" {
 		fmt.Print(renderConsole(st, cols, rows, s.mode, s.note))
 		return
@@ -261,11 +324,14 @@ func render(st ConsoleStatus, err error, cols, rows int, mode, note string) stri
 		} else {
 			add(cWhite + "Starting up..." + cReset)
 		}
-		return frame(out, menu(mode, note), margin, cols, rows)
+		return frame(out, menu(mode, note, false), margin, cols, rows)
 	}
 	sys := st.System
 
-	if len(sys.Addresses) == 0 {
+	if len(sys.Addresses) == 0 && sys.Wifi {
+		add(cRed + "No network. Press W to join Wi-Fi, or plug in an Ethernet cable." + cReset)
+		add(cDim + "The address to open will appear here." + cReset)
+	} else if len(sys.Addresses) == 0 {
 		add(cRed + "No network. Plug in an Ethernet cable." + cReset)
 		add(cDim + "The address to open will appear here." + cReset)
 	} else {
@@ -317,7 +383,7 @@ func render(st ConsoleStatus, err error, cols, rows int, mode, note string) stri
 		}
 		add(serverLine(v, sys, cols-len(margin)*2))
 	}
-	return frame(out, menu(mode, note), margin, cols, rows)
+	return frame(out, menu(mode, note, sys.Wifi), margin, cols, rows)
 }
 
 // renderConsole fills the screen with one server's output.
@@ -356,7 +422,7 @@ func renderConsole(st ConsoleStatus, cols, rows int, mode, note string) string {
 	for _, l := range lines[max(0, len(lines)-room):] {
 		out = append(out, margin+l)
 	}
-	keys := menu(mode, note)
+	keys := menu(mode, note, false)
 	if mode == "" && note == "" {
 		keys = cWhite + "C" + cReset + " Back to status"
 		if len(st.Servers) > 1 {
@@ -405,7 +471,7 @@ func joinAddress(ip string, port int) string {
 	return fmt.Sprintf("%s:%d", ip, port)
 }
 
-func menu(mode, note string) string {
+func menu(mode, note string, wifi bool) string {
 	ask := map[string]string{
 		"reboot":         "Restart this machine? Players will be disconnected.",
 		"poweroff":       "Shut down this machine? Players will be disconnected.",
@@ -418,6 +484,9 @@ func menu(mode, note string) string {
 		return cGold + note + cReset
 	}
 	k := func(key, label string) string { return cWhite + key + cReset + " " + label }
+	if wifi { // a little tighter, to fit 80 columns
+		return k("W", "Wi-Fi") + "   " + k("C", "Show console") + "   " + k("R", "Restart") + "   " + k("S", "Shut down") + "   " + k("P", "Reset web password")
+	}
 	return k("C", "Show console") + "    " + k("R", "Restart") + "    " + k("S", "Shut down") + "    " + k("P", "Reset web password")
 }
 

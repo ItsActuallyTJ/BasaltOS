@@ -28,6 +28,7 @@ type App struct {
 	auth    *Auth
 	mgr     *Manager
 	stats   *Sampler
+	wifi    *Wifi
 	setupMu sync.Mutex
 	addonMu sync.Mutex // one add-on change at a time
 }
@@ -40,7 +41,7 @@ func runDaemon(cfg Config) error {
 	if err != nil {
 		return err
 	}
-	a := &App{cfg: cfg, store: st, auth: newAuth(), mgr: newManager(cfg, st), stats: &Sampler{}}
+	a := &App{cfg: cfg, store: st, auth: newAuth(), mgr: newManager(cfg, st), stats: &Sampler{}, wifi: newWifi(cfg)}
 	if err := a.mgr.refreshFirewall(); err != nil {
 		log.Print(err) // the web page must still come up, so it can be fixed
 	}
@@ -382,6 +383,12 @@ func (a *App) consoleRoutes() http.Handler {
 	mux.HandleFunc("POST /power/{action}", func(w http.ResponseWriter, r *http.Request) {
 		done(w, a.power(r.PathValue("action")))
 	})
+	// Joining Wi-Fi from the machine's own keyboard is how a box with no
+	// cable gets online at all, so the web page can be reached.
+	mux.HandleFunc("GET /wifi", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, a.wifi.status(true))
+	})
+	mux.HandleFunc("POST /wifi/join", a.wifiJoin)
 	return mux
 }
 

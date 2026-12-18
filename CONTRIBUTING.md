@@ -54,6 +54,11 @@ the server's Settings page and pass it on too:
 To give it a real address and `basalt.local`, connect it to a network bridge with
 `VM_BRIDGE=br0`, and put `allow br0` in `/etc/qemu/bridge.conf`.
 
+**Wi-Fi.** A VM has no Wi-Fi adapter, so the dev version brings a pretend one.
+In its root shell, `fake-wifi BasaltTest "correct horse"` starts a simulated
+router with that name and password, which the status screen and the System page
+can then join. Run it again after each restart.
+
 **VirtualBox and others.** Use the installer ISO with EFI on, Secure Boot off and
 a bridged network adapter.
 

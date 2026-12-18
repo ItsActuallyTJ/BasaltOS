@@ -48,6 +48,7 @@ type Network struct {
 	Name      string   `json:"name"`
 	Up        bool     `json:"up"`
 	Speed     int      `json:"speed"` // Mbit/s
+	Wireless  bool     `json:"wireless"`
 	MAC       string   `json:"mac"`
 	Addresses []string `json:"addresses"`
 }
@@ -136,6 +137,8 @@ func hardware(m *Manager) Hardware {
 			continue
 		}
 		n := Network{Name: i.Name, MAC: i.HardwareAddr.String(), Up: readLine("/sys/class/net", i.Name, "carrier") == "1", Addresses: []string{}}
+		_, err := os.Stat(filepath.Join("/sys/class/net", i.Name, "wireless"))
+		n.Wireless = err == nil
 		if s, _ := strconv.Atoi(readLine("/sys/class/net", i.Name, "speed")); s > 0 {
 			n.Speed = s
 		}
