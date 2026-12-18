@@ -17,6 +17,7 @@ type SystemView struct {
 	Address       string   `json:"address"` // set when Addresses do not work from outside
 	BehindNAT     bool     `json:"behindNAT"`
 	FirewallDown  bool     `json:"firewallDown"`
+	Wifi          bool     `json:"wifi"` // has a Wi-Fi adapter
 	UptimeSeconds int      `json:"uptimeSeconds"`
 	CPUPercent    int      `json:"cpuPercent"`
 	Cores         int      `json:"cores"`
@@ -89,6 +90,7 @@ func systemView(cfg Config) SystemView {
 		MemTotalMB: mem["MemTotal"], MemUsedMB: mem["MemTotal"] - mem["MemAvailable"], ReserveMB: systemReserve,
 		MinHeapMB: minMemoryMB, MaxHeapMB: maxHeapMB(mem["MemTotal"] - systemReserve)}
 	v.Address = shownAddress()
+	v.Wifi = !cfg.Dev && hasWifi()
 	v.BehindNAT = v.Address == "" && behindNAT(v.Addresses)
 	if b, err := os.ReadFile("/proc/uptime"); err == nil {
 		f, _, _ := strings.Cut(string(b), ".")

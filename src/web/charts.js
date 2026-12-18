@@ -104,7 +104,8 @@ function systemPage() {
     power("reboot", "Restart machine", "Every world is saved first. Players are disconnected, and servers that are running come back by themselves."),
     power("poweroff", "Shut down machine", "Every world is saved first. You'll need to press the power button to turn it on again."))), err, h("div.charts", {}, cpu, mem, net, disk),
     h("section", {}, h("h2", {}, "Processor threads"), cores),
-    h("div.columns", {}, h("section", {}, h("h2", {}, "Hardware"), hard), h("section", {}, h("h2", {}, "BasaltOS"), soft, h("h2", {}, "Network"), where)));
+    h("div.columns", {}, h("section", {}, h("h2", {}, "Hardware"), hard), h("section", {}, h("h2", {}, "BasaltOS"), soft, h("h2", {}, "Network"), where)),
+    h("section.wifi", {}, h("h2", {}, "Wi-Fi"), wifiSection()));
   let drawn = "";
   pollPath("/machine", 2, (m, e) => {
     setText(err, e ? e.message : "");
@@ -139,7 +140,7 @@ function systemPage() {
     ]));
     where.replaceChildren(factTable([
       ["This page", s.address ? "http://" + s.address : location.origin],
-      ...w.networks.map(n => [n.name, [...(n.up ? n.addresses : ["Not connected"]), [n.speed && (n.speed >= 1000 ? n.speed / 1000 + " Gbit/s" : n.speed + " Mbit/s"), n.mac].filter(Boolean).join(", ")]]),
+      ...w.networks.map(n => [n.wireless ? n.name + " (Wi-Fi)" : n.name, [...(n.up ? n.addresses : ["Not connected"]), [n.speed && (n.speed >= 1000 ? n.speed / 1000 + " Gbit/s" : n.speed + " Mbit/s"), n.mac].filter(Boolean).join(", ")]]),
       ["Name", s.address || s.behindNAT ? "" : s.hostname + ".local"],
     ]));
   });

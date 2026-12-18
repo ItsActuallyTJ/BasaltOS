@@ -1,0 +1,39 @@
+#!/bin/sh
+# A pretend Wi-Fi router inside the dev VM, for trying Wi-Fi without an
+# adapter. Two simulated radios share the same air; the second one is moved
+# into its own network namespace, out of iwd's sight, and acts as the router.
+#   fake-wifi [name] [password]       a WPA2/WPA3 network
+#   fake-wifi [name] ""               an open network
+set -eu
+name=${1:-BasaltTest}
+pass=${2-correct horse}
+modprobe mac80211_hwsim radios=2
+sleep 2
+phy=$(ls /sys/class/ieee80211 | sort | tail -n 1)
+ip netns add router 2>/dev/null || true
+iw phy "$phy" set netns name router
+dev=$(ip netns exec router ls /sys/class/net | grep -v '^lo$' | head -n 1)
+ip netns exec router ip addr add 10.42.0.1/24 dev "$dev"
+ip netns exec router ip link set "$dev" up
+
+conf=/run/fake-wifi.conf
+{
+  echo "interface=$dev"
+  echo "driver=nl80211"
+  echo "ssid=$name"
+  echo "hw_mode=g"
+  echo "channel=6"
+  if [ -n "$pass" ]; then
+    echo "wpa=2"
+    echo "wpa_key_mgmt=WPA-PSK SAE"
+    echo "ieee80211w=1"
+    echo "rsn_pairwise=CCMP"
+    echo "wpa_passphrase=$pass"
+  fi
+} > "$conf"
+ip netns exec router hostapd -B "$conf"
+
+touch /run/fake-wifi.leases
+printf 'start 10.42.0.10\nend 10.42.0.50\ninterface %s\noption subnet 255.255.255.0\noption router 10.42.0.1\nlease_file /run/fake-wifi.leases\n' "$dev" > /run/fake-wifi-dhcp.conf
+ip netns exec router busybox udhcpd /run/fake-wifi-dhcp.conf
+echo "Router up: $name${pass:+, password: $pass}"

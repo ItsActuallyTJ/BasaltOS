@@ -169,6 +169,16 @@ dl.table { margin-top: .5rem; border-top: 2px solid var(--rock); }
 dl.table > div { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: 1rem; padding: .5rem 0; border-bottom: 1px solid var(--line); }
 dl.table dt { color: var(--rock-mid); }
 dl.table dd { overflow-wrap: anywhere; }
+.wifi { max-width: 46rem; }
+.wifi > div > p:first-child { margin-top: .5rem; }
+.wifi h3 { font-size: 1rem; margin: 1.8rem 0 .5rem; }
+.wifi .rows { margin-top: .8rem; }
+.wifi .grow .hint { margin-left: .7rem; }
+.wifibar { margin-top: .8rem; }
+.bars { display: inline-flex; align-items: end; gap: 2px; height: 1rem; }
+.bars i { width: .3rem; background: var(--line); }
+.bars i:nth-child(1) { height: 25%; } .bars i:nth-child(2) { height: 50%; } .bars i:nth-child(3) { height: 75%; } .bars i:nth-child(4) { height: 100%; }
+.bars i.on { background: var(--tide); }
 .big { font-size: 1.6rem; font-weight: 700; margin-top: .3rem; }
 .big.good { color: var(--moss); } .big.fair { color: var(--lichen-deep); } .big.bad { color: var(--rust); }
 

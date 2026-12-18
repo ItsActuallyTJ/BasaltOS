@@ -33,6 +33,8 @@ hosting bill.
   port stays closed until you open it.
 - **Know what's going on.** Live console, players online, tick speed, processor,
   memory and network.
+- **Cable or Wi-Fi.** Join Wi-Fi from the PC's own keyboard, and change networks
+  later from the web page.
 - **Looks after itself.** Worlds are saved before the machine shuts down, and
   your servers come back when it starts.
 
@@ -43,7 +45,7 @@ hosting bill.
 ## Install
 
 **You need** a 64-bit PC with UEFI (most made since 2012), 4 GB of memory, a
-12 GB disk you can erase, and an Ethernet cable. Wi-Fi isn't supported.
+12 GB disk you can erase, and an Ethernet cable or Wi-Fi.
 
 1. **Get the installer.** The first download isn't out yet. Until then,
    [build the ISO](CONTRIBUTING.md#build-the-installer) on Ubuntu or Debian, which
@@ -54,7 +56,8 @@ hosting bill.
 4. **Choose a disk.** Everything on it is erased, so the installer makes you
    confirm.
 5. **Open the address on the PC's screen** from another computer, and type in the
-   setup code next to it.
+   setup code next to it. No cable? Press **W** on the PC's keyboard to join
+   Wi-Fi first.
 
 To update later, start from a newer stick and choose **Update**. It replaces the
 system and keeps your worlds.

@@ -36,6 +36,9 @@ Use the quickest one that covers the change.
 - **Never ship Mojang, Paper or Fabric files.** Boxes download them from the
   source after the person accepts the EULA. Only HTTPS, and check the published
   checksum wherever there is one.
+- **Wi-Fi passwords stay private.** iwd keeps the networks it knows in
+  `/data/system/wifi`, bound to `/var/lib/iwd`, so updates keep them. Files there
+  are 0600, and passwords are checked before they reach a file iwd reads.
 - **Ports are closed by default.** Anything that opens one goes through
   `firewallRules`.
 - **The worlds partition is sacred.** Updates rewrite partitions 1 and 2 only,

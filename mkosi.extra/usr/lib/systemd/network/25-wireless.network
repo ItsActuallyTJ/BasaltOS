@@ -1,0 +1,16 @@
+[Match]
+Type=wlan
+WLANInterfaceType=station
+
+[Network]
+DHCP=yes
+MulticastDNS=yes
+# Brief drops while Wi-Fi roams shouldn't cost the address.
+IgnoreCarrierLoss=5s
+
+# With a cable plugged in too, traffic takes the cable.
+[DHCPv4]
+RouteMetric=2048
+
+[IPv6AcceptRA]
+RouteMetric=2048

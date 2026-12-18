@@ -87,6 +87,18 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 		}
 	}))
 
+	// ---- Wi-Fi
+	mux.HandleFunc("GET /api/wifi", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, a.wifi.status(true))
+	}))
+	mux.HandleFunc("POST /api/wifi/join", a.protect(a.wifiJoin))
+	mux.HandleFunc("POST /api/wifi/forget", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Name, Security string }
+		if readBody(w, r, &req) {
+			done(w, a.wifi.forget(req.Name, req.Security))
+		}
+	}))
+
 	// ---- Plugins and mods
 	mux.HandleFunc("GET /api/servers/{id}/addons", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
 		l, err := a.mgr.addons(s)
@@ -220,6 +232,16 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/servers/{id}/files", a.withFiles(func(w http.ResponseWriter, r *http.Request, s *ServerConfig, f *ServerFiles, p string) {
 		done(w, f.remove(p))
 	}))
+}
+
+func (a *App) wifiJoin(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name, Password string
+		Hidden         bool
+	}
+	if readBody(w, r, &req) {
+		done(w, a.wifi.join(req.Name, req.Password, req.Hidden))
+	}
 }
 
 // handled reports whether a port is already open, or reached by a redirect.
