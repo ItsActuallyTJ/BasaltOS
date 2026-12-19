@@ -60,10 +60,36 @@ func unitName(id string) string { return "basalt-mc-" + id + ".service" }
 // memory cap and unprivileged user, and can see no files but its own. A bad
 // plugin can damage its own world, not the box or the other worlds.
 func serverCommand(cfg Config, s *ServerConfig, java string) *exec.Cmd {
-	dir := cfg.serverDir(s.ID)
 	heap := strconv.Itoa(s.MemoryMB) + "M"
 	args := append([]string{java, "-Xms" + heap, "-Xmx" + heap}, s.Flags...)
-	args = append(args, "-Dfile.encoding=UTF-8", "-jar", "server.jar", "nogui")
+	args = append(args, "-Dfile.encoding=UTF-8")
+	if s.Kind == "neoforge" {
+		// NeoForge's installer writes out the rest of the command line. Java
+		// reads that file itself, as the game account, inside the sandbox.
+		args = append(args, "@"+neoforgeArgsFile(s.Loader), "nogui")
+	} else {
+		args = append(args, "-jar", "server.jar", "nogui")
+	}
+	return sandboxed(cfg, s, unitName(s.ID), "Game server "+s.ID, args)
+}
+
+const neoforgeInstaller = "neoforge-installer.jar"
+
+func neoforgeArgsFile(build string) string {
+	return "libraries/net/neoforged/neoforge/" + build + "/unix_args.txt"
+}
+
+func installUnitName(id string) string { return "basalt-install-" + id + ".service" }
+
+// installerCommand runs NeoForge's installer in the same box as the game
+// itself, since it is code from the internet like the game server is.
+func installerCommand(cfg Config, s *ServerConfig, java string) *exec.Cmd {
+	return sandboxed(cfg, s, installUnitName(s.ID), "Installing game server "+s.ID,
+		[]string{java, "-Xmx1G", "-jar", neoforgeInstaller, "--installServer"})
+}
+
+func sandboxed(cfg Config, s *ServerConfig, unit, description string, args []string) *exec.Cmd {
+	dir := cfg.serverDir(s.ID)
 	if cfg.Dev {
 		c := exec.Command(args[0], args[1:]...)
 		c.Dir = dir
@@ -71,7 +97,7 @@ func serverCommand(cfg Config, s *ServerConfig, java string) *exec.Cmd {
 		return c
 	}
 	run := []string{"--quiet", "--pipe", "--wait", "--collect", "--service-type=exec",
-		"--unit=" + unitName(s.ID), "--description=Game server " + s.ID}
+		"--unit=" + unit, "--description=" + description}
 	for _, p := range []string{
 		"User=" + cfg.GameUser, "Group=" + cfg.GameUser,
 		"WorkingDirectory=" + dir,

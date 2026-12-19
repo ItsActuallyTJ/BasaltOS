@@ -74,6 +74,7 @@ type Manager struct {
 	cfg   Config
 	store *Store
 	javas map[int]string
+	packs *Packs
 
 	firewallDown atomic.Bool
 
@@ -83,11 +84,11 @@ type Manager struct {
 }
 
 func newManager(cfg Config, st *Store) *Manager {
-	m := &Manager{cfg: cfg, store: st, javas: installedJavas(), live: map[string]*Live{}}
+	m := &Manager{cfg: cfg, store: st, javas: installedJavas(), packs: newPacks(cfg), live: map[string]*Live{}}
 	for _, s := range st.view().Servers {
 		l := newLive(s.ID)
 		if !s.Installed {
-			l.status, l.message = Failed, "The download was interrupted. Delete this server and create it again."
+			l.status, l.message = Failed, "Setting it up was interrupted. Delete this server and create it again."
 		}
 		m.live[s.ID] = l
 	}
@@ -122,6 +123,7 @@ type CreateRequest struct {
 	MemoryMB int    `json:"memoryMB"`
 	Port     int    `json:"port"` // 0 picks a free one
 	Eula     bool   `json:"eula"`
+	Pack     string `json:"pack"` // an uploaded modpack, which then decides kind and version
 }
 
 var notSlug = regexp.MustCompile(`[^a-z0-9]+`)
@@ -147,9 +149,23 @@ func (m *Manager) create(ctx context.Context, r CreateRequest) (string, error) {
 	if !r.Eula {
 		return "", errors.New("Accept the Minecraft EULA to create a server.")
 	}
+	var pk *pack
+	if r.Pack != "" {
+		var err error
+		if pk, err = m.packs.take(r.Pack); err != nil {
+			return "", err
+		}
+		// Kept for another try if anything below fails; used up otherwise.
+		defer func() {
+			if pk != nil {
+				m.packs.give(pk)
+			}
+		}()
+		r.Kind, r.Version = pk.info.Kind, pk.info.Version
+	}
 	p, ok := providers[r.Kind]
 	if !ok {
-		return "", errors.New("Choose Paper, Fabric or vanilla.")
+		return "", errors.New("Choose Paper, Fabric, NeoForge or vanilla.")
 	}
 	if !releaseVersion.MatchString(r.Version) {
 		return "", errors.New("Choose a Minecraft version.")
@@ -163,7 +179,13 @@ func (m *Manager) create(ctx context.Context, r CreateRequest) (string, error) {
 			return "", err
 		}
 	}
-	art, err := p.Resolve(ctx, r.Version)
+	var art *Artifact
+	var err error
+	if pk != nil && pk.info.Loader != "" {
+		art, err = neoforgeProvider.resolveBuild(ctx, r.Version, pk.info.Loader)
+	} else {
+		art, err = p.Resolve(ctx, r.Version)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -175,7 +197,7 @@ func (m *Manager) create(ctx context.Context, r CreateRequest) (string, error) {
 	defer m.mu.Unlock()
 	now := time.Now().UTC()
 	s := &ServerConfig{ID: newID(r.Name), Name: r.Name, Kind: r.Kind, Version: r.Version, Build: art.Build,
-		Channel: art.Channel, MemoryMB: r.MemoryMB, Java: art.Java, Flags: art.Flags, WantRunning: true,
+		Channel: art.Channel, MemoryMB: r.MemoryMB, Java: art.Java, Flags: art.Flags, Loader: art.Loader, WantRunning: true,
 		EulaAccepted: now, Created: now}
 	others := m.store.view().Servers
 	none := func(*ServerConfig, int) bool { return false }
@@ -196,7 +218,9 @@ func (m *Manager) create(ctx context.Context, r CreateRequest) (string, error) {
 	l.status = Installing
 	m.live[s.ID] = l
 	saved := *s
-	go m.install(l, &saved, art)
+	used := pk
+	pk = nil // it belongs to the install now
+	go m.install(l, &saved, art, used)
 	return s.ID, nil
 }
 
@@ -209,8 +233,14 @@ func maxHeapMB(usable int) int {
 	return h / 256 * 256
 }
 
-func (m *Manager) install(l *Live, s *ServerConfig, art *Artifact) {
-	err := m.prepareFolder(l, s, art)
+func (m *Manager) install(l *Live, s *ServerConfig, art *Artifact, pk *pack) {
+	if pk != nil {
+		defer pk.remove()
+	}
+	err := m.prepareFolder(l, s, art, pk)
+	if err == nil && s.Kind == "neoforge" {
+		err = m.runInstaller(l, s)
+	}
 	if err == nil {
 		err = m.store.updateServer(s.ID, func(c *ServerConfig) { c.Installed = true })
 	}
@@ -230,7 +260,7 @@ func (m *Manager) install(l *Live, s *ServerConfig, art *Artifact) {
 // is the only time the control service writes into a server's folder. Once the
 // game account owns it, a plugin could plant a link there and trick a root
 // process into overwriting a system file.
-func (m *Manager) prepareFolder(l *Live, s *ServerConfig, art *Artifact) error {
+func (m *Manager) prepareFolder(l *Live, s *ServerConfig, art *Artifact, pk *pack) error {
 	dir := m.cfg.serverDir(s.ID)
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return err
@@ -240,7 +270,11 @@ func (m *Manager) prepareFolder(l *Live, s *ServerConfig, art *Artifact) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
-	err := download(ctx, art, filepath.Join(dir, "server.jar"), func(done, total int64) {
+	jar := "server.jar"
+	if s.Kind == "neoforge" {
+		jar = neoforgeInstaller
+	}
+	err := download(ctx, art, filepath.Join(dir, jar), func(done, total int64) {
 		if total > 0 {
 			l.mu.Lock()
 			l.progress = int(done * 100 / total)
@@ -255,11 +289,87 @@ func (m *Manager) prepareFolder(l *Live, s *ServerConfig, art *Artifact) error {
 	if err := os.WriteFile(filepath.Join(dir, "eula.txt"), []byte(eula), 0o644); err != nil {
 		return err
 	}
+	if pk != nil {
+		l.addLine("[BasaltOS] Unpacking the server pack")
+		if err := pk.unpack(dir); err != nil {
+			return err
+		}
+	}
+	// A pack's own settings stay; the port is set again at every start.
 	props := fmt.Sprintf("server-port=%d\nmotd=%s\n", s.Port, escapeProperty(s.Name))
-	if err := os.WriteFile(filepath.Join(dir, "server.properties"), []byte(props), 0o644); err != nil {
+	if f, err := os.OpenFile(filepath.Join(dir, "server.properties"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644); err == nil {
+		_, err = f.WriteString(props)
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrExist) {
 		return err
 	}
 	return giveToGameUser(m.cfg, dir)
+}
+
+// runInstaller lets NeoForge's installer put the loader together. It fetches
+// NeoForge's libraries and Mojang's server itself, checking each download.
+func (m *Manager) runInstaller(l *Live, s *ServerConfig) error {
+	java, _ := pickJava(s.Java, m.javas)
+	if java == "" {
+		return fmt.Errorf("NeoForge for Minecraft %s needs Java %d, which this version of BasaltOS does not include.", s.Version, s.Java)
+	}
+	l.addLine("[BasaltOS] Running NeoForge's installer for " + s.Loader)
+	if !m.cfg.Dev {
+		_ = exec.Command("systemctl", "stop", installUnitName(s.ID)).Run()
+	}
+	cmd := installerCommand(m.cfg, s, java)
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	cmd.Stdout, cmd.Stderr = pw, pw
+	if err := cmd.Start(); err != nil {
+		pr.Close()
+		pw.Close()
+		return err
+	}
+	pw.Close()
+	timer := time.AfterFunc(30*time.Minute, func() {
+		if m.cfg.Dev {
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		} else {
+			_ = exec.Command("systemctl", "stop", installUnitName(s.ID)).Run()
+		}
+	})
+	defer timer.Stop()
+	last := ""
+	sc := bufio.NewScanner(pr)
+	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	for sc.Scan() {
+		if line := cleanLine(sc.Text()); line != "" {
+			last = line
+			l.addLine(line)
+		}
+	}
+	pr.Close()
+	if err := cmd.Wait(); err != nil {
+		return errors.New("NeoForge's installer stopped with an error: " + clipText(last, 200))
+	}
+	f, err := openFiles(m.cfg, s.ID)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if i, err := f.root.Lstat(neoforgeArgsFile(s.Loader)); err != nil || !i.Mode().IsRegular() {
+		return errors.New("NeoForge's installer finished, but left nothing to start the server with.")
+	}
+	// Its start scripts and memory file are for running it by hand. Modpack
+	// guides say to edit user_jvm_args.txt, which BasaltOS never reads, so
+	// none of them stay to mislead anyone. Memory is set in Settings.
+	for _, name := range []string{neoforgeInstaller, neoforgeInstaller + ".log", "run.sh", "run.bat", "user_jvm_args.txt"} {
+		f.root.Remove(name)
+	}
+	return nil
 }
 
 // escapeProperty writes a value the way Java's .properties format expects.

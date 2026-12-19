@@ -47,7 +47,7 @@ function toast(text) {
 }
 
 const gb = mb => mb < 1024 ? mb + " MB" : (mb / 1024).toFixed(1) + " GB";
-const kinds = { paper: "Paper", fabric: "Fabric", vanilla: "Vanilla" };
+const kinds = { paper: "Paper", fabric: "Fabric", neoforge: "NeoForge", vanilla: "Vanilla" };
 
 function duration(s) {
   if (s < 60) return "under a minute";
@@ -315,12 +315,41 @@ async function createPage() {
   const go = h("button.primary", { type: "submit" }, "Create server");
   const port = h("input.short", { type: "number", min: 1024, max: 65535, placeholder: "Automatic" });
 
-  let kind = "paper", versions = [];
+  const memHint = h("p.hint", {}, "Held for this server while it runs, plus some extra for Java itself. 2 to 4 GB suits a few friends.");
+  let kind = "paper", versions = [], pack = null;
   const explain = () => {
     const v = versions.find(x => x.id === ver.value);
     setText(verHint, v && ["alpha", "beta"].includes(v.channel)
-      ? "Paper only has " + v.channel + " builds for " + v.id + " so far. Keep backups, or pick a stable version." : "");
+      ? kinds[kind] + " only has " + v.channel + " builds for " + v.id + " so far. Keep backups, or pick a stable version." : "");
   };
+
+  // A modpack's server files are read before anything is created, so the
+  // person sees what BasaltOS found in them.
+  const packFile = h("input", { type: "file", accept: ".zip,application/zip" });
+  const packText = h("p.hint", {}, "The server files zip from the modpack's page, for example its CurseForge Files tab. Not the version for players.");
+  const verRow = h("label", {}, h("span", {}, "Minecraft version"), ver, verHint);
+  const packRow = h("label", { hidden: true }, h("span", {}, "Server files"), packFile, packText);
+  packFile.addEventListener("change", async () => {
+    const f = packFile.files[0];
+    pack = null;
+    go.disabled = true;
+    if (!f) return;
+    setText(packText, "Uploading " + f.name + "...");
+    try {
+      const info = await upload("POST", "/packs?name=" + encodeURIComponent(f.name), f, p => setText(packText, "Uploading " + f.name + ": " + p + "%"));
+      pack = info;
+      setText(packText, (info.loader ? "NeoForge " + info.loader : kinds[info.kind]) + " for Minecraft " + info.version +
+        ", with " + info.mods + (info.mods === 1 ? " mod." : " mods.") + " BasaltOS downloads " + kinds[info.kind] + " itself.");
+      if (!name.value && info.name) name.value = info.name;
+      // Big packs need room; All the Mods asks for 8 to 12 GB.
+      const want = Math.min(sys.maxHeapMB, Math.max(+mem.value, 8192));
+      if (+mem.value < want) { mem.value = want; showMem(); }
+      go.disabled = false;
+    } catch (e) {
+      packFile.value = "";
+      setText(packText, e.message);
+    }
+  });
   ver.addEventListener("change", explain);
   const loadVersions = async () => {
     const want = kind;
@@ -341,7 +370,14 @@ async function createPage() {
     }
   };
   const choice = (id, title, text) => h("label.choice", {}, h("input", { type: "radio", name: "kind", checked: id === kind,
-    onchange: () => { kind = id; loadVersions(); } }), h("span", {}, h("b", {}, title), h("span.hint", {}, text)));
+    onchange: () => {
+      kind = id;
+      verRow.hidden = kind === "pack";
+      setText(memHint, "Held for this server while it runs, plus some extra for Java itself. " +
+        (kind === "pack" || kind === "neoforge" ? "Big modpacks such as All the Mods want 8 to 12 GB." : "2 to 4 GB suits a few friends."));
+      packRow.hidden = kind !== "pack";
+      if (kind === "pack") go.disabled = !pack; else loadVersions();
+    } }), h("span", {}, h("b", {}, title), h("span.hint", {}, text)));
 
   shell("New server", h("a.back", { href: "#/" }, "Back to servers"), h("h1", {}, "New server"), h("form.page", {
     onsubmit: async e => {
@@ -349,7 +385,9 @@ async function createPage() {
       err.hidden = true;
       go.disabled = true;
       try {
-        const r = await api("POST", "/servers", { name: name.value, kind, version: ver.value, memoryMB: +mem.value, port: +port.value, eula: eula.checked });
+        const r = await api("POST", "/servers", kind === "pack"
+          ? { name: name.value, pack: pack && pack.id, memoryMB: +mem.value, port: +port.value, eula: eula.checked }
+          : { name: name.value, kind, version: ver.value, memoryMB: +mem.value, port: +port.value, eula: eula.checked });
         location.hash = "#/server/" + r.id;
       } catch (x) { err.textContent = x.message; err.hidden = false; go.disabled = false; }
     },
@@ -358,9 +396,11 @@ async function createPage() {
     h("fieldset", {}, h("legend", {}, "Server type"),
       choice("paper", "Paper", "Faster than vanilla and runs plugins. Right for most servers."),
       choice("fabric", "Fabric", "Runs Fabric mods. Players usually need matching mods."),
+      choice("neoforge", "NeoForge", "Runs NeoForge mods. Players need the same mods."),
+      choice("pack", "Modpack", "Upload a modpack's server files, such as All the Mods from CurseForge."),
       choice("vanilla", "Vanilla", "The unmodified server, straight from Mojang.")),
-    h("label", {}, h("span", {}, "Minecraft version"), ver, verHint),
-    h("label", {}, memText, mem, h("p.hint", {}, "Held for this server while it runs, plus some extra for Java itself. 2 to 4 GB suits a few friends.")),
+    verRow, packRow,
+    h("label", {}, memText, mem, memHint),
     h("label", {}, h("span", {}, "Port"), port, h("p.hint", {}, "Leave empty for the next free one, starting at 25565. Players can leave 25565 out of the address.")),
     h("label.check", {}, eula, h("span.hint", {}, "I have read and accept the ",
       h("a", { href: "https://aka.ms/MinecraftEULA", target: "_blank", rel: "noopener" }, "Minecraft End User License Agreement"), ".")),

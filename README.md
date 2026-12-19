@@ -24,8 +24,11 @@ hosting bill.
 
 ## Features
 
-- **Servers in a minute.** Choose Paper, Fabric or vanilla, a version and how
-  much memory it gets. BasaltOS downloads it, picks the right Java and starts it.
+- **Servers in a minute.** Choose Paper, Fabric, NeoForge or vanilla, a version
+  and how much memory it gets. BasaltOS downloads it, picks the right Java and
+  starts it.
+- **Modpacks.** Upload a modpack's server files, for example All the Mods from
+  CurseForge. BasaltOS installs the NeoForge version the pack asks for.
 - **Plugins and mods.** Search Modrinth and install with one click, including
   anything a plugin depends on. Or upload your own `.jar`.
 - **Your files, in the browser.** Edit configs, upload worlds, download anything.
@@ -75,8 +78,8 @@ Panels such as Pterodactyl and Crafty are good, and more flexible. You also
 install, update and secure the Linux underneath. BasaltOS is for people who want
 a machine that only does this, and would rather not see the Linux part.
 
-**Does it work with Forge, NeoForge or Bedrock?**
-Not yet. Java Edition 1.18 and newer, on Paper, Fabric or vanilla.
+**Does it work with Forge, NeoForge or Bedrock?** NeoForge and Fabric, yes,
+modpacks included. Forge and Bedrock, not yet. Java Edition 1.18 and newer.
 
 **Does it come with Minecraft?**
 No. Your machine downloads the server from Mojang, PaperMC or Fabric after you
