@@ -75,6 +75,7 @@ func runDaemon(cfg Config) error {
 	go a.mgr.pollPlayers(ctx)
 	go a.stats.run(ctx, a.mgr)
 	go a.mgr.guardFirewall(ctx)
+	go a.wifi.keepOne(ctx)
 	select {
 	case err = <-fail:
 	case <-ctx.Done():
