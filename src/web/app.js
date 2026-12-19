@@ -56,8 +56,18 @@ function duration(s) {
   return hr ? hr + " h " + m + " min" : m + " min";
 }
 
+// Players join by the machine's IP address. Many game clients, and every
+// console, can't look up a .local name, even where the browser can.
+let lanHost = "";
+
+function noteHost(sys) {
+  // Behind a VM's private network only the browser's own address works.
+  lanHost = sys.address || sys.behindNAT ? "" : (sys.addresses || []).find(a => !a.includes(":")) || "";
+}
+
 function joinAddress(port) {
-  const host = location.hostname;
+  const typed = location.hostname;
+  const host = /^[0-9.]+$/.test(typed) ? typed : lanHost || typed;
   return port === 25565 ? host : host + ":" + port;
 }
 
@@ -162,7 +172,7 @@ function poll(fn) {
   const before = leave;
   leave = () => { on = false; clearTimeout(t); before(); };
   (async function loop() {
-    try { const o = await api("GET", "/overview"); if (on) fn(o); } catch (e) { if (on) fn(null, e); }
+    try { const o = await api("GET", "/overview"); noteHost(o.system); if (on) fn(o); } catch (e) { if (on) fn(null, e); }
     if (on) t = setTimeout(loop, 2000);
   })();
 }
