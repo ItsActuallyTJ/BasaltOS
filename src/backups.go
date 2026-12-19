@@ -193,6 +193,12 @@ func (b *Backups) backupLocked(id, reason string) (*backupInfo, error) {
 	if s == nil || l == nil {
 		return nil, errors.New("That server no longer exists.")
 	}
+	// Folder names come from the saved settings, never from a request, and
+	// are checked all the same.
+	if !serverIDRe.MatchString(s.ID) {
+		return nil, errors.New("That server's name can't be used for a folder.")
+	}
+	id = filepath.Base(s.ID)
 	if !s.Installed {
 		return nil, errors.New("This server didn't finish installing, so there is nothing to back up.")
 	}
