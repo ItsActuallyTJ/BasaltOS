@@ -96,6 +96,8 @@ draws the status screen.
 | `src/portmap.go` | "Open to the internet": asks the router for port forwards, by NAT-PMP or UPnP |
 | `src/tailscale.go` | Joining the person's own Tailscale network, for relays they run elsewhere |
 | `src/tls.go` | The web page over HTTPS: the machine's own certificate, or Tailscale's |
+| `src/relay_*.go` | BasaltOS Relay: the protocol, the relay server (`basalt relay`) and the box's side |
+| `deploy/relay/` | Setting up the relay on a rented server |
 | `src/web/` | The web page: plain HTML, CSS and JavaScript, no build step |
 | `mkosi.conf`, `mkosi.*/` | What goes into the system, and its disk layout |
 | `installer/` | The small system on the USB stick |

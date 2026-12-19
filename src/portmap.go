@@ -48,6 +48,7 @@ type InternetView struct {
 	Address string `json:"address,omitempty"` // for players outside the home
 	Problem string `json:"problem,omitempty"`
 	Waiting bool   `json:"waiting,omitempty"` // still asking the router
+	Notice  string `json:"notice,omitempty"`  // limits worth knowing, from the relay
 }
 
 type forward struct {

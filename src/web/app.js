@@ -71,13 +71,28 @@ function joinAddress(port) {
   return port === 25565 ? host : host + ":" + port;
 }
 
-const internetHint = "While the server runs, BasaltOS asks your router to forward its port, so friends outside your home can join. Anyone who finds the address can try to connect, so consider turning on the whitelist.";
+// Who can join: the home network only, through the router, or through
+// BasaltOS Relay. One choice, the same on the new-server page and in settings.
+const reaches = [
+  ["home", "Only my home network", "Players on your Wi-Fi or cable can join. Nothing is opened to the internet."],
+  ["router", "Through my router", "While the server runs, BasaltOS asks your router to forward its port. Friends join at your home's address. Only the game port is forwarded."],
+  ["relay", "Through BasaltOS Relay (free)", "Friends join at an address like friday-7k2q.play.basaltos.app. Works behind any router. Up to 10 players at once and 50 GB a month. The relay sees players' addresses; Minecraft encrypts the game itself."],
+];
+const reachOf = s => s.relay ? "relay" : s.public ? "router" : "home";
+
+function reachChoice(name, current, onChange, legend = true) {
+  return h("fieldset", {}, legend && h("legend", {}, "Who can join"),
+    reaches.map(([id, title, text]) => h("label.choice", {}, h("input", { type: "radio", name, value: id, checked: id === current,
+      onchange: () => onChange(id) }), h("span", {}, h("b", {}, title), h("span.hint", {}, text)))),
+    h("p.hint", {}, "Anyone who finds an internet address can try to connect, so consider turning on the whitelist."));
+}
 
 // internetText says where friends outside the home join, or why they can't.
 function internetText(s) {
   const n = s.internet;
   if (!n) return null;
-  return n.address ? { address: n.address } : { text: n.problem || "Asking your router to forward port " + s.port + "…" };
+  if (n.address) return { address: n.address, notice: n.notice };
+  return { text: n.problem || (s.relay ? "Connecting to BasaltOS Relay…" : "Asking your router to forward port " + s.port + "…") };
 }
 
 function stateText(s) {
@@ -330,7 +345,7 @@ async function createPage() {
   mem.addEventListener("input", showMem);
   showMem();
   const eula = h("input", { type: "checkbox", required: true });
-  const pub = h("input", { type: "checkbox" });
+  let reach = "home";
   const err = h("p.error", { role: "alert", hidden: true });
   const go = h("button.primary", { type: "submit" }, "Create server");
   const port = h("input.short", { type: "number", min: 1024, max: 65535, placeholder: "Automatic" });
@@ -406,8 +421,8 @@ async function createPage() {
       go.disabled = true;
       try {
         const r = await api("POST", "/servers", kind === "pack"
-          ? { name: name.value, pack: pack && pack.id, memoryMB: +mem.value, port: +port.value, public: pub.checked, eula: eula.checked }
-          : { name: name.value, kind, version: ver.value, memoryMB: +mem.value, port: +port.value, public: pub.checked, eula: eula.checked });
+          ? { name: name.value, pack: pack && pack.id, memoryMB: +mem.value, port: +port.value, public: reach === "router", relay: reach === "relay", eula: eula.checked }
+          : { name: name.value, kind, version: ver.value, memoryMB: +mem.value, port: +port.value, public: reach === "router", relay: reach === "relay", eula: eula.checked });
         location.hash = "#/server/" + r.id;
       } catch (x) { err.textContent = x.message; err.hidden = false; go.disabled = false; }
     },
@@ -422,7 +437,7 @@ async function createPage() {
     verRow, packRow,
     h("label", {}, memText, mem, memHint),
     h("label", {}, h("span", {}, "Port"), port, h("p.hint", {}, "Leave empty for the next free one, starting at 25565. Players can leave 25565 out of the address.")),
-    h("label.check", {}, pub, h("span", {}, h("b", {}, "Open to the internet"), h("span.hint", {}, internetHint))),
+    reachChoice("reach", reach, id => { reach = id; }),
     h("label.check", {}, eula, h("span.hint", {}, "I have read and accept the ",
       h("a", { href: "https://aka.ms/MinecraftEULA", target: "_blank", rel: "noopener" }, "Minecraft End User License Agreement"), ".")),
     err, h("div.row", {}, go, h("a.button", { href: "#/" }, "Cancel"))));

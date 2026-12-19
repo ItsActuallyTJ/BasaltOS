@@ -1,0 +1,87 @@
+# Running BasaltOS Relay
+
+BasaltOS Relay lets players reach a home server without touching the router.
+Each BasaltOS machine that chooses "Through BasaltOS Relay" keeps one
+connection open to the relay. Players join at `<name>.play.basaltos.app`. The
+relay reads the name from the player's first Minecraft packet, asks that
+machine for a fresh connection, and joins the two.
+
+It's the same `basalt` program as the appliance, started as `basalt relay`.
+
+## What it needs
+
+- A small Linux server with a public IPv4 address and good bandwidth. Traffic
+  matters more than CPU or memory. A VPS with unmetered traffic and DDoS
+  protection included, such as OVHcloud's, suits it well. Expect roughly
+  100 MB per player per hour.
+- Debian 12 or 13, or Ubuntu 24.04.
+- The `basaltos.app` DNS records below.
+
+## 1. DNS
+
+In Cloudflare, add two records pointing at the server's IPv4 address. Set
+both to **DNS only** (grey cloud), since Cloudflare's proxy doesn't carry
+Minecraft:
+
+| Type | Name | Content |
+|---|---|---|
+| A | `relay` | the server's IPv4 |
+| A | `*.play` | the server's IPv4 |
+
+## 2. Install
+
+Get the `basalt` program from a release (`basalt-linux-amd64`, renamed to
+`basalt`), or build it with `cd src && CGO_ENABLED=0 go build -o ../deploy/relay/basalt .`.
+Copy this folder to the server, then run:
+
+```sh
+sudo sh setup.sh you@example.com
+```
+
+It installs certbot, gets a certificate for `relay.basaltos.app` (the email
+gets expiry warnings), opens ports 25565, 7443 and 80 if `ufw` is in use, and
+starts the `basalt-relay` service. Certificates renew by themselves, and the
+relay picks up a new one within a minute.
+
+If the provider has its own firewall in its control panel, open TCP 25565,
+7443 and 80 there as well.
+
+## 3. Check it
+
+```sh
+journalctl -u basalt-relay -f
+```
+
+On a BasaltOS machine, open a server's Settings, choose **Through BasaltOS
+Relay**, and start it. The log shows `new server friday-7k2q`, and the server
+page shows the address for friends.
+
+## Limits
+
+They're flags on `ExecStart` in `/etc/systemd/system/basalt-relay.service`.
+Run `systemctl daemon-reload && systemctl restart basalt-relay` after changing
+one.
+
+| Flag | Default | Means |
+|---|---|---|
+| `-max-players` | 10 | players at once per server |
+| `-month-gb` | 50 | traffic per server per month |
+| `-new-per-day` | 3 | new servers per network per day |
+| `-expire-days` | 60 | servers unused this long lose their address |
+
+Players see a plain message when a limit is reached, in the server list or on
+the disconnect screen.
+
+## Switching a server off
+
+Put its name, such as `friday-7k2q`, on a line of its own in
+`/var/lib/basalt-relay/banned.txt`. Within a minute the relay disconnects it,
+and refuses it from then on. Lines starting with `#` are notes.
+
+## What the relay keeps
+
+`/var/lib/basalt-relay/accounts.json` holds each server's name, a hash of its
+token (never the token itself), when it was made and last seen, and its traffic
+this month. Players' addresses pass through the relay but aren't stored.
+Minecraft encrypts logged-in players' traffic itself, so the relay can't read
+the game.

@@ -38,6 +38,9 @@ type ServerConfig struct {
 	Installed    bool              `json:"installed"`
 	Ports        []PortRule        `json:"ports,omitempty"`
 	Public       bool              `json:"public,omitempty"` // ask the router to forward the game port while it runs
+	Relay        bool              `json:"relay,omitempty"`  // reachable through BasaltOS Relay while it runs
+	RelayToken   string            `json:"relayToken,omitempty"`
+	RelayName    string            `json:"relayName,omitempty"`
 	Addons       map[string]string `json:"addons,omitempty"` // jar file to Modrinth project
 	EulaAccepted time.Time         `json:"eulaAccepted"`
 	Created      time.Time         `json:"created"`

@@ -34,9 +34,10 @@ hosting bill.
 - **Your files, in the browser.** Edit configs, upload worlds, download anything.
 - **Locked down from the start.** Each server sees only its own files, and every
   port stays closed until you open it.
-- **Friends outside your home.** Switch on "Open to the internet" and BasaltOS
-  asks your router to forward the server's port while it runs, then shows the
-  address to share. No router settings to dig through.
+- **Friends outside your home.** Choose "Through my router" and BasaltOS asks
+  your router to forward the server's port. Or choose "Through BasaltOS Relay"
+  for a free address like `friday-7k2q.play.basaltos.app` that works behind any
+  router. Either way, the page shows the address to share.
 - **Know what's going on.** Live console, players online, tick speed, processor,
   memory and network.
 - **Cable or Wi-Fi.** Join Wi-Fi from the PC's own keyboard, and change networks
@@ -74,12 +75,19 @@ Just curious? [Try it in a virtual machine](CONTRIBUTING.md#try-it-in-a-virtual-
 ## Questions
 
 **Can friends outside my home join?**
-Yes. Switch on "Open to the internet" for the server, and BasaltOS asks your
-router to forward its port (most routers allow this through UPnP or NAT-PMP).
-The server page then shows the address to share, or explains what is in the
-way: UPnP switched off, a second router in between, or an internet provider
-that shares one address among many homes. You can always forward the port by
-hand instead. Never forward port 80, which is the web page you manage it from.
+Yes, in one of two ways, chosen under "Who can join" in the server's settings:
+
+- **Through my router.** BasaltOS asks your router to forward the server's
+  port (most routers allow this through UPnP or NAT-PMP). If something is in
+  the way, such as UPnP switched off, a second router, or an internet provider
+  that shares one address among many homes, the page says so.
+- **Through BasaltOS Relay.** Free, and works behind any router. Friends join
+  at an address like `friday-7k2q.play.basaltos.app`. Each server can have up
+  to 10 players at once and 50 GB of traffic a month. The relay sees players'
+  addresses but not the game, which Minecraft encrypts.
+
+You can always forward the port by hand instead. Never forward port 80, which
+is the web page you manage it from.
 
 **I already run a relay on a rented server. Can I keep it?**
 Yes. If your relay reaches your home over Tailscale, join your Tailscale network
@@ -113,8 +121,6 @@ copy of the game.
 ## What's next
 
 - [ ] Backups to a second disk, a USB drive or your own cloud storage
-- [ ] Friends outside your home when the router can't forward ports, through a
-  tunnel service of your choice
 - [ ] Updates from the web page
 - [ ] Whitelist, operators and bans without typing commands
 - [ ] Discord alerts when a server crashes or the disk fills up

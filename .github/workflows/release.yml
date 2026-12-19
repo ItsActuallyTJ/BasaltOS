@@ -31,11 +31,14 @@ jobs:
       - run: sudo chmod 666 /dev/kvm
       - run: scripts/build.sh --iso
       - run: scripts/boot-test.sh
+      # The same program runs BasaltOS Relay on a rented server (deploy/relay).
+      - name: Build basalt for the relay
+        run: cd src && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(sed -n 's/^ImageVersion=//p' ../mkosi.conf)" -o ../build/basalt-linux-amd64 .
       - name: Draft the release
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes --title "BasaltOS ${GITHUB_REF_NAME#v}" build/*-installer.iso build/*-installer.iso.sha256
+        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes --title "BasaltOS ${GITHUB_REF_NAME#v}" build/*-installer.iso build/*-installer.iso.sha256 build/basalt-linux-amd64
       - name: Replace the test build
         if: github.event_name == 'workflow_dispatch'
         env:
@@ -45,4 +48,4 @@ jobs:
           gh release create test-build --draft --prerelease --target "$GITHUB_SHA" \
             --title "Test build: $GITHUB_REF_NAME ${GITHUB_SHA::7}" \
             --notes "Built from $GITHUB_REF_NAME at $GITHUB_SHA for testing. Not a release." \
-            build/*-installer.iso build/*-installer.iso.sha256
+            build/*-installer.iso build/*-installer.iso.sha256 build/basalt-linux-amd64
