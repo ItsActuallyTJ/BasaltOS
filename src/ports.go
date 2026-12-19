@@ -115,10 +115,23 @@ func checkRules(cfg Config, servers []*ServerConfig, id string, rules []PortRule
 	return nil
 }
 
+// firewallExtras is what the rules need beyond the servers' ports.
+type firewallExtras struct {
+	gameUID   int  // the game account, kept off the web page; -1 if unknown
+	tailscale bool // Tailscale is set up, so peers may reach it directly
+}
+
+// tailscalePort is where tailscaled listens for peers. Open, it lets them
+// connect directly instead of through Tailscale's relays, which adds lag.
+const tailscalePort = 41641
+
 // firewallRules uses numbers for ping (1 and 58), because the image has no
 // /etc/protocols to look the names up in.
-func firewallRules(cfg Config, servers []*ServerConfig) string {
+func firewallRules(cfg Config, servers []*ServerConfig, x firewallExtras) string {
 	open := map[string]map[int]bool{"tcp": {cfg.webPort(): true}, "udp": {}}
+	if x.tailscale {
+		open["udp"][tailscalePort] = true
+	}
 	var redirects []string
 	for _, s := range servers {
 		open["tcp"][s.Port] = true
@@ -152,18 +165,25 @@ func firewallRules(cfg Config, servers []*ServerConfig) string {
 	if len(open["udp"]) > 0 {
 		b.WriteString("\t\tudp dport { " + set(open["udp"]) + " } accept\n")
 	}
-	b.WriteString("\t}\n}\n")
+	b.WriteString("\t}\n")
+	// A plugin runs as the game account. It has no business with the web page
+	// on this machine, at any of its addresses, so it can't guess passwords there.
+	if x.gameUID > 0 {
+		fmt.Fprintf(&b, "\tchain leaving {\n\t\ttype filter hook output priority filter; policy accept;\n"+
+			"\t\tmeta skuid %d tcp dport %d fib daddr type local reject with tcp reset\n\t}\n", x.gameUID, cfg.webPort())
+	}
+	b.WriteString("}\n")
 	return b.String()
 }
 
 // applyFirewall replaces all rules in one step, so there is no moment where
 // the box is open or where existing players are cut off.
-func applyFirewall(cfg Config, servers []*ServerConfig) error {
+func applyFirewall(cfg Config, servers []*ServerConfig, x firewallExtras) error {
 	if cfg.Dev {
 		return nil
 	}
 	c := exec.Command("nft", "-f", "-")
-	c.Stdin = strings.NewReader(firewallRules(cfg, servers))
+	c.Stdin = strings.NewReader(firewallRules(cfg, servers, x))
 	if out, err := c.CombinedOutput(); err != nil {
 		log.Printf("firewall: %v: %s", err, bytes.TrimSpace(out))
 		return errors.New("The firewall could not be updated.")
