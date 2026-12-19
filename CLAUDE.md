@@ -85,6 +85,12 @@ Use the quickest one that covers the change.
   and devices are skipped, and it may not unpack to more than it claims. A
   replaced server keeps its old folder until the new one is complete, and is
   backed up first (`backups.go`, `restore.go`).
+- **A backup drive is the person's, and never the system disk.** It is found
+  by its file system's id, mounted only while backups are copied or read,
+  and only this machine's folder on it is ever trimmed. Erasing one needs the
+  person to type its name, and refuses a disk in use. Dev mode never touches
+  a drive, since it runs on someone's own PC (`drive.go`,
+  `backups_drive.go`). A backup from a drive is as hostile as any other.
 - **The worlds partition is sacred.** Updates rewrite partitions 1 and 2 only,
   and their size can't change without breaking updates of existing machines.
 - **Settings are read by newer versions.** Add fields to `Settings`, don't
@@ -147,8 +153,6 @@ the Release workflow makes a hidden "Test build" draft.
 
 ## Next
 
-More backups, in this order: to a second disk or USB drive (with BasaltOS's
-own settings too), then any S3-compatible storage with the person's *own*
-keys. Never storage that the
+Backups to any S3-compatible storage with the person's *own* keys. Never storage that the
 project pays for. Off by default, encrypted before upload, and capped at 9 GB
 by default to stay inside the usual free tiers.

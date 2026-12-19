@@ -245,3 +245,7 @@ dialog fieldset { border: 0; padding: 0; margin: .8rem 0; }
 dialog fieldset legend { font-weight: 700; margin-bottom: .4rem; }
 .check select { display: inline-block; width: auto; margin: 0 .3rem; padding: .15rem .4rem; }
 .backups > section { margin-top: 2.2rem; }
+.drives .drive { border-top: 1px solid var(--line); padding: .8rem 0; }
+.drives h3, .drivelist h3 { margin: 0; font-size: 1rem; }
+.drivelist { margin-top: 1rem; }
+.drivelist .grouphead { margin-top: 1.2rem; }

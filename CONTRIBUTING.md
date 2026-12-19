@@ -99,6 +99,7 @@ draws the status screen.
 | `src/tls.go` | The web page over HTTPS: the machine's own certificate, or Tailscale's |
 | `src/relay_*.go` | BasaltOS Relay: the protocol, the relay server (`basalt relay`) and the box's side |
 | `src/backups.go`, `src/restore.go` | Backups of servers while they run, keeping and trimming them, and restoring |
+| `src/drive.go`, `src/backups_drive.go` | Backup drives: finding, erasing and mounting them, copying backups over, and restoring from them, another machine's too |
 | `src/update*.go` | Updates over the network: signed manifests, the box's download, and the updater that writes them |
 | `deploy/relay/` | Setting up the relay on a rented server |
 | `src/web/` | The web page: plain HTML, CSS and JavaScript, no build step |

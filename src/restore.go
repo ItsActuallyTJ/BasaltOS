@@ -218,9 +218,48 @@ func (b *Backups) restoreNew(sb *storedBackup, name string) error {
 		mem = most
 	}
 	s := &ServerConfig{Name: name, Kind: src.Kind, Version: src.Version, MemoryMB: max(mem, minMemoryMB),
-		Addons: src.Addons, EulaAccepted: time.Now().UTC()}
-	_, err = b.mgr.add(s, art, b.archiveFor(sb), nil)
-	return err
+		Addons: cleanAddons(src.Addons), RestoredFrom: sb.server, EulaAccepted: time.Now().UTC()}
+	// Its old port, if nothing here uses it; otherwise the next free one.
+	none := func(*ServerConfig, int) bool { return false }
+	if !reservedPort(b.cfg, src.Port) && src.Port < 65536 && portOwner(b.store.view().Servers, "both", src.Port, none) == "" {
+		s.Port = src.Port
+	}
+	id, err := b.mgr.add(s, art, b.archiveFor(sb), nil)
+	if err != nil {
+		return err
+	}
+	// The rest of how it was set up, where it still fits on this machine.
+	if len(src.Ports) > 0 {
+		if err := b.mgr.setPorts(id, src.Ports); err != nil {
+			log.Printf("restore %s: extra ports: %v", id, err)
+		}
+	}
+	reach := map[bool]string{true: "router"}[src.Public]
+	if src.Relay {
+		reach = "relay"
+	}
+	if reach != "" {
+		_ = b.mgr.setReach(id, reach)
+	}
+	if src.RelayAsk != "" && checkRelayName(src.RelayAsk) == nil {
+		_ = b.store.updateServer(id, func(c *ServerConfig) { c.RelayAsk = src.RelayAsk })
+	}
+	return nil
+}
+
+// cleanAddons keeps only sensible entries from a backup, which may come from
+// a drive anyone could have written to.
+func cleanAddons(m map[string]string) map[string]string {
+	out := map[string]string{}
+	for k, v := range m {
+		if len(out) < 500 && len(k) <= 200 && len(v) <= 64 && k == path.Base(k) && !strings.ContainsAny(k+v, "\x00/\n") {
+			out[k] = v
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // replace puts a backup in place of the server it came from. The server is

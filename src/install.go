@@ -80,7 +80,7 @@ func (d blockDevice) holds() string {
 	walk = func(l []blockDevice) {
 		for _, c := range l {
 			n := map[string]string{"ntfs": "Windows", "BitLocker": "Windows (encrypted)", "apfs": "macOS", "hfsplus": "macOS", "ext4": "Linux", "btrfs": "Linux",
-				"xfs": "Linux", "crypto_LUKS": "Linux (encrypted)", "LVM2_member": "Linux", "zfs_member": "a ZFS pool", "linux_raid_member": "part of a RAID"}[c.FS]
+				"xfs": "Linux", "exfat": "exFAT", "crypto_LUKS": "Linux (encrypted)", "LVM2_member": "Linux", "zfs_member": "a ZFS pool", "linux_raid_member": "part of a RAID"}[c.FS]
 			if n == "" && c.FS != "" && c.FS != "vfat" && c.FS != "swap" {
 				n = c.FS
 			}

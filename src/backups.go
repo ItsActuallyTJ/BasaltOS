@@ -57,6 +57,10 @@ type BackupServer struct {
 	MemoryMB int               `json:"memoryMB"`
 	Port     int               `json:"port"`
 	Addons   map[string]string `json:"addons,omitempty"`
+	Ports    []PortRule        `json:"ports,omitempty"` // extra ports, for a server rebuilt elsewhere
+	Public   bool              `json:"public,omitempty"`
+	Relay    bool              `json:"relay,omitempty"`
+	RelayAsk string            `json:"relayAsk,omitempty"`
 }
 
 type BackupManifest struct {
@@ -111,6 +115,7 @@ type BackupsView struct {
 	Job     *BackupJob    `json:"job,omitempty"`
 	Problem string        `json:"problem,omitempty"`
 	Groups  []BackupGroup `json:"groups"`
+	Drive   *DriveInfo    `json:"drive,omitempty"`
 }
 
 type Backups struct {
@@ -122,6 +127,8 @@ type Backups struct {
 	// how long to wait for a running server to finish saving
 	saveWait time.Duration
 	resolve  func(ctx context.Context, s BackupServer) (*Artifact, error)
+	mount    func(dev, fstype, options string, fn func(dir string) error) error
+	driveDev func(d *BackupDrive) (string, error)
 
 	work sync.Mutex // one backup or restore at a time
 
@@ -129,10 +136,21 @@ type Backups struct {
 	job     *BackupJob
 	problem string
 	last    map[string]int64 // newest backup of each server, for the server pages
+	drive   DriveStatus
 }
 
 func newBackups(cfg Config, st *Store, m *Manager) *Backups {
-	return &Backups{cfg: cfg, store: st, mgr: m, dir: filepath.Join(cfg.DataDir, "backups"), now: time.Now, saveWait: 2 * time.Minute, resolve: m.resolveFor}
+	b := &Backups{cfg: cfg, store: st, mgr: m, dir: filepath.Join(cfg.DataDir, "backups"), now: time.Now, saveWait: 2 * time.Minute, resolve: m.resolveFor}
+	b.driveDev = func(d *BackupDrive) (string, error) {
+		if cfg.Dev { // never a real disk of the PC dev mode runs on
+			return "", errors.New("drives work on a BasaltOS machine, not in dev mode")
+		}
+		return driveDevice(d)
+	}
+	b.mount = func(dev, fstype, options string, fn func(string) error) error {
+		return withMountData(cfg.RunDir, dev, fstype, options, fn)
+	}
+	return b
 }
 
 var (
@@ -184,7 +202,11 @@ func (b *Backups) setProblem(err error) {
 func (b *Backups) backup(id, reason string) (*backupInfo, error) {
 	b.work.Lock()
 	defer b.work.Unlock()
-	return b.backupLocked(id, reason)
+	info, err := b.backupLocked(id, reason)
+	if err == nil {
+		b.copyToDriveLocked()
+	}
+	return info, err
 }
 
 func (b *Backups) backupLocked(id, reason string) (*backupInfo, error) {
@@ -223,7 +245,8 @@ func (b *Backups) backupLocked(id, reason string) (*backupInfo, error) {
 	stamp := now.Format(stampLayout)
 	info := &backupInfo{BackupManifest: BackupManifest{Format: backupFormat, Created: now, Reason: reason, BasaltOS: version,
 		Server: BackupServer{ID: s.ID, Name: s.Name, Kind: s.Kind, Version: s.Version, Build: s.Build, Loader: s.Loader,
-			Java: s.Java, Flags: s.Flags, MemoryMB: s.MemoryMB, Port: s.Port, Addons: s.Addons}}}
+			Java: s.Java, Flags: s.Flags, MemoryMB: s.MemoryMB, Port: s.Port, Addons: s.Addons,
+			Ports: s.Ports, Public: s.Public, Relay: s.Relay, RelayAsk: s.RelayAsk}}}
 
 	resume, err := b.pauseSaving(l)
 	defer resume()
@@ -450,25 +473,29 @@ func (s storedBackup) archive(dir string) string {
 }
 
 // stored lists every backup on this machine, newest first.
-func (b *Backups) stored() []storedBackup {
+func (b *Backups) stored() []storedBackup { return storedIn(b.dir) }
+
+// storedIn lists the backups in a folder laid out like b.dir: a folder
+// for each server, with an archive and its description for each backup.
+func storedIn(dir string) []storedBackup {
 	var out []storedBackup
-	servers, _ := os.ReadDir(b.dir)
+	servers, _ := os.ReadDir(dir)
 	for _, sd := range servers {
 		if !sd.IsDir() || !serverIDRe.MatchString(sd.Name()) {
 			continue
 		}
-		files, _ := os.ReadDir(filepath.Join(b.dir, sd.Name()))
+		files, _ := os.ReadDir(filepath.Join(dir, sd.Name()))
 		for _, f := range files {
 			stamp, ok := strings.CutSuffix(f.Name(), ".json")
 			if !ok || !backupStamp.MatchString(stamp) {
 				continue
 			}
 			var info backupInfo
-			raw, err := os.ReadFile(filepath.Join(b.dir, sd.Name(), f.Name()))
+			raw, err := os.ReadFile(filepath.Join(dir, sd.Name(), f.Name()))
 			if err != nil || json.Unmarshal(raw, &info) != nil {
 				continue
 			}
-			if fi, err := os.Stat(filepath.Join(b.dir, sd.Name(), stamp+".tar.gz")); err != nil || fi.Size() != info.Size {
+			if fi, err := os.Stat(filepath.Join(dir, sd.Name(), stamp+".tar.gz")); err != nil || fi.Size() != info.Size {
 				continue
 			}
 			out = append(out, storedBackup{sd.Name(), stamp, info})
@@ -492,9 +519,13 @@ func (b *Backups) find(server, stamp string) (*storedBackup, error) {
 
 func (b *Backups) remove(s storedBackup) {
 	defer b.changed()
-	os.Remove(filepath.Join(b.dir, s.server, s.stamp+".json"))
-	os.Remove(s.archive(b.dir))
-	os.Remove(filepath.Join(b.dir, s.server)) // only if empty now
+	removeIn(b.dir, s)
+}
+
+func removeIn(dir string, s storedBackup) {
+	os.Remove(filepath.Join(dir, s.server, s.stamp+".json"))
+	os.Remove(s.archive(dir))
+	os.Remove(filepath.Join(dir, s.server)) // only if empty now
 }
 
 // capBytes is how much room backups on this machine may take.
@@ -506,18 +537,16 @@ func (b *Backups) capBytes() int64 {
 	return int64(st.Blocks) * int64(st.Bsize) * defaultCapShare / 100
 }
 
-// prune keeps, for each server, everything from the last day, the newest
-// backup of each of the last 7 days that have one, and of 4 weeks before.
-// Then the oldest go until all fit the cap, though each server keeps its
-// newest backup.
-func (b *Backups) prune() {
-	all := b.stored()
+// keepRules decides which backups to keep: for each server, everything
+// from the last day, the newest backup of each of the last 7 days that have
+// one, and of 4 weeks before. It returns what stays, newest first, and what
+// goes.
+func (b *Backups) keepRules(all []storedBackup) (kept, gone []storedBackup) {
 	byServer := map[string][]storedBackup{}
 	for _, s := range all {
 		byServer[s.server] = append(byServer[s.server], s)
 	}
 	now := b.now()
-	var kept []storedBackup
 	for _, list := range byServer { // newest first, so a day's first is its newest
 		seenDay, weeks := map[string]bool{}, map[string]bool{}
 		daily, weekly := 0, 0
@@ -541,26 +570,43 @@ func (b *Backups) prune() {
 			if keep {
 				kept = append(kept, s)
 			} else {
-				b.remove(s)
+				gone = append(gone, s)
 			}
 		}
 	}
 	sort.Slice(kept, func(i, j int) bool { return kept[i].info.Created.After(kept[j].info.Created) })
-	var used int64
+	return kept, gone
+}
+
+// trim chooses, oldest first, backups to delete until used is at most
+// limit. Each server keeps its newest.
+func trim(kept []storedBackup, used, limit int64) (gone []storedBackup) {
 	newest := map[string]int{}
 	for i, s := range kept {
-		used += s.info.Size
 		if _, ok := newest[s.server]; !ok {
 			newest[s.server] = i
 		}
 	}
-	limit := b.capBytes()
 	for i := len(kept) - 1; i >= 0 && used > limit; i-- {
 		if newest[kept[i].server] == i {
 			continue
 		}
 		used -= kept[i].info.Size
-		b.remove(kept[i])
+		gone = append(gone, kept[i])
+	}
+	return gone
+}
+
+// prune applies the keep rules on this machine, then makes everything fit
+// the room set aside for backups.
+func (b *Backups) prune() {
+	kept, gone := b.keepRules(b.stored())
+	var used int64
+	for _, s := range kept {
+		used += s.info.Size
+	}
+	for _, s := range append(gone, trim(kept, used, b.capBytes())...) {
+		b.remove(s)
 	}
 }
 
@@ -578,6 +624,7 @@ func (b *Backups) view() BackupsView {
 	}
 	v.Problem = b.problem
 	b.mu.Unlock()
+	v.Drive = b.driveInfo()
 	groups := map[string]*BackupGroup{}
 	for _, s := range set.Servers {
 		groups[s.ID] = &BackupGroup{Server: s.ID, Name: s.Name, Backups: []BackupView{}}
@@ -711,6 +758,7 @@ func (b *Backups) all(reason string, changedOnly bool) {
 	} else {
 		b.setProblem(nil)
 	}
+	b.copyToDriveLocked() // also catches up on anything the drive missed
 }
 
 // changedSince looks for any file newer than t, or a running server.
