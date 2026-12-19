@@ -119,6 +119,10 @@ main { max-width: 160rem; padding: 2rem clamp(1rem, 4vw, 3rem) 4rem; }
 .tabbody > form.page:first-child, .tabbody > section:first-child { margin-top: 0; }
 .small { font-size: .88rem; padding: .35rem .7rem; font-weight: 400; }
 input.short { width: 10rem; display: block; }
+.relayname { margin-top: 1rem; }
+.relayname .row { margin-top: .6rem; }
+.address { display: flex; align-items: center; gap: .3rem; flex-wrap: wrap; }
+.address input { width: 13rem; }
 .row { align-items: center; }
 
 .rows { list-style: none; border-top: 2px solid var(--rock); }

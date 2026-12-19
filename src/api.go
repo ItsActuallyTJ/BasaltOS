@@ -86,6 +86,12 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 			done(w, a.mgr.setReach(s.ID, req.Reach))
 		}
 	}))
+	mux.HandleFunc("PUT /api/servers/{id}/relay-name", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct{ Name string }
+		if readBody(w, r, &req) {
+			done(w, a.mgr.setRelayName(s.ID, req.Name))
+		}
+	}))
 	mux.HandleFunc("PUT /api/servers/{id}/internet", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
 		var req struct{ Open bool }
 		if readBody(w, r, &req) {

@@ -36,7 +36,7 @@ hosting bill.
   port stays closed until you open it.
 - **Friends outside your home.** Choose "Through my router" and BasaltOS asks
   your router to forward the server's port. Or choose "Through BasaltOS Relay"
-  for a free address like `friday-7k2q.play.basaltos.app` that works behind any
+  for a free address like `mossy-otter.play.basaltos.app` that works behind any
   router. Either way, the page shows the address to share.
 - **Know what's going on.** Live console, players online, tick speed, processor,
   memory and network.
@@ -82,8 +82,10 @@ Yes, in one of two ways, chosen under "Who can join" in the server's settings:
   the way, such as UPnP switched off, a second router, or an internet provider
   that shares one address among many homes, the page says so.
 - **Through BasaltOS Relay.** Free, and works behind any router. Friends join
-  at an address like `friday-7k2q.play.basaltos.app`. Each server can have up
-  to 10 players at once and 50 GB of traffic a month. The relay sees players'
+  at a short random address like `mossy-otter.play.basaltos.app`, or one you
+  choose in the server's settings. Each server can have up to 10 players at
+  once and 50 GB of traffic a month. An address is freed when its server has
+  been off for 24 hours. The relay sees players'
   addresses but not the game, which Minecraft encrypts.
 
 You can always forward the port by hand instead. Never forward port 80, which

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -20,18 +21,40 @@ const relayProtocol = 1
 
 // relayMsg is one line of JSON on the control connection, in either direction.
 type relayMsg struct {
-	Op      string `json:"op"`                // hello, ready, open, data, ping, pong, notice, error
+	Op      string `json:"op"`                // hello, ready, open, data, ping, pong, notice, error, rename, renamed
 	Version int    `json:"version,omitempty"` // hello
 	Token   string `json:"token,omitempty"`   // hello, data; ready when a new one was made
-	Want    string `json:"want,omitempty"`    // hello: a name to start the address with
-	Name    string `json:"name,omitempty"`    // ready
-	Host    string `json:"host,omitempty"`    // ready: what players type
+	Want    string `json:"want,omitempty"`    // hello from BasaltOS 0.3.0, which the relay now ignores
+	Ask     string `json:"ask,omitempty"`     // hello: the address the person chose, if any
+	Name    string `json:"name,omitempty"`    // ready, renamed; rename: the address wanted, or empty for a random one
+	Host    string `json:"host,omitempty"`    // ready, renamed: what players type
 	ID      string `json:"id,omitempty"`      // open, data
-	Message string `json:"message,omitempty"` // notice, error
+	Message string `json:"message,omitempty"` // notice, error; ready and renamed: why the address asked for wasn't given
 	Players int    `json:"players,omitempty"` // ready: the limit at once
 	MonthMB int64  `json:"monthMB,omitempty"` // ready: the monthly limit
 	UsedMB  int64  `json:"usedMB,omitempty"`  // ready
 }
+
+// checkRelayName says what is wrong with an address a person chose, in
+// words for the web page. Short on purpose: it is typed into Minecraft.
+func checkRelayName(n string) error {
+	switch {
+	case len(n) < 3 || len(n) > 20:
+		return errors.New("An address needs 3 to 20 characters.")
+	case !relayNameRe.MatchString(n):
+		return errors.New("Use only lowercase letters, numbers and single dashes, starting and ending with a letter or number.")
+	case relayReserved[n]:
+		return errors.New("That address is reserved. Choose another.")
+	}
+	return nil
+}
+
+var relayNameRe = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
+// Names that would look like they belong to the project, or to someone else.
+var relayReserved = map[string]bool{"relay": true, "play": true, "www": true, "api": true, "admin": true, "mail": true,
+	"basalt": true, "basaltos": true, "official": true, "support": true, "help": true, "status": true, "staff": true,
+	"minecraft": true, "mojang": true, "microsoft": true, "hypixel": true, "test": true, "localhost": true}
 
 // relayConn reads and writes relayMsgs with a limit on line length, so a
 // misbehaving peer can't make the other side hold an endless line.

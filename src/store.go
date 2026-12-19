@@ -41,7 +41,8 @@ type ServerConfig struct {
 	Relay        bool              `json:"relay,omitempty"`  // reachable through BasaltOS Relay while it runs
 	RelayToken   string            `json:"relayToken,omitempty"`
 	RelayName    string            `json:"relayName,omitempty"`
-	Addons       map[string]string `json:"addons,omitempty"` // jar file to Modrinth project
+	RelayAsk     string            `json:"relayAsk,omitempty"` // the address the person chose; empty for a random one
+	Addons       map[string]string `json:"addons,omitempty"`   // jar file to Modrinth project
 	EulaAccepted time.Time         `json:"eulaAccepted"`
 	Created      time.Time         `json:"created"`
 }
