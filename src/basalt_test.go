@@ -20,7 +20,10 @@ func testApp(t *testing.T) *App {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &App{cfg: cfg, store: st, auth: newAuth(), mgr: newManager(cfg, st), stats: &Sampler{}, wifi: newWifi(cfg), upd: newUpdates(cfg, st, func() error { return nil })}
+	a := &App{cfg: cfg, store: st, auth: newAuth(), mgr: newManager(cfg, st), stats: &Sampler{}, wifi: newWifi(cfg), upd: newUpdates(cfg, st, func() error { return nil })}
+	a.backups = newBackups(cfg, st, a.mgr)
+	a.mgr.lastBackup = a.backups.lastBackup
+	return a
 }
 
 func call(h http.Handler, method, path, body string, cookies ...*http.Cookie) *httptest.ResponseRecorder {

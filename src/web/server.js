@@ -261,9 +261,11 @@ function settingsTab(body, server) {
   leave = () => { clearInterval(timer); before(); };
 
   const del = h("button.danger", {
-    onclick: () => confirmBox("Delete this server?", "This permanently deletes its world, settings and " + (addonWord[server.kind] || "file") + "s. There is no undo.",
+    onclick: () => confirmBox("Delete this server?", "This deletes its world, settings and " + (addonWord[server.kind] || "file") + "s. BasaltOS keeps a last backup first, which you can restore from the Backups page.",
       "Delete server", server.name, async () => { await api("DELETE", path, { name: server.name }); location.hash = "#/"; }),
   }, "Delete server");
+
+  const lastBackup = h("p");
 
   // Who can join
   const pubState = h("p.hint");
@@ -304,6 +306,9 @@ function settingsTab(body, server) {
       h("p.hint", {}, "Fill in \"Send to port\" only to redirect: players use the open port, and the plugin gets the traffic on its own one.")),
     h("section", {}, h("h2", {}, "Game settings"), h("p", {}, "Difficulty, player limit, view distance and the rest are in one file."),
       h("div.row", {}, h("a.button", { href: "#/server/" + server.id + "/files/server.properties" }, "Edit server.properties"))),
+    h("section", {}, h("h2", {}, "Backups"), lastBackup,
+      h("div.row", {}, h("button", { onclick: async () => { try { await api("POST", "/backups/run", { server: server.id }); toast("Backing up " + server.name); } catch (x) { toast(x.message); } } }, "Back up now"),
+        h("a.button", { href: "#/backups" }, "See backups and restore"))),
     h("section", {}, h("h2", {}, "Delete"), h("div.row", {}, del)));
 
   let ready = false;
@@ -312,6 +317,7 @@ function settingsTab(body, server) {
     if (!ready) { ready = true; mem.max = Math.max(sys.maxHeapMB, s.memoryMB); mem.value = s.memoryMB; showMem(); }
     port.disabled = mem.disabled = save.disabled = !still;
     running = !still;
+    setText(lastBackup, s.lastBackup ? "Last backed up " + ago(s.lastBackup) + "." : "Not backed up yet.");
     relayForm.hidden = reachOf(s) !== "relay";
     if (!relayIn.dataset.dirty && document.activeElement !== relayIn) relayIn.value = s.relayAsk || s.relayName || "";
     const n = internetText(s);

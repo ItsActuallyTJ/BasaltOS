@@ -19,8 +19,8 @@ hosting bill.
 ![The BasaltOS web page, showing how running servers share the machine's memory](docs/images/home.png)
 
 > [!WARNING]
-> BasaltOS is new, and backups aren't built in yet. Keep your own copy of any
-> world you'd be sad to lose.
+> BasaltOS is new, and its backups stay on the same disk for now. Download a
+> copy of any world you'd be sad to lose from the Backups page.
 
 ## Features
 
@@ -42,6 +42,8 @@ hosting bill.
   memory and network.
 - **Cable or Wi-Fi.** Join Wi-Fi from the PC's own keyboard, and change networks
   later from the web page.
+- **Backups every night.** Servers are backed up while they run, and before an
+  update or a delete. Restore one in place, or as a new server next to it.
 - **Looks after itself.** Worlds are saved before the machine shuts down, and
   your servers come back when it starts.
 
@@ -125,6 +127,7 @@ copy of the game.
 
 ## What's next
 
+- [x] Backups on the machine itself, with restore
 - [ ] Backups to a second disk, a USB drive or your own cloud storage
 - [x] Updates from the web page
 - [ ] Whitelist, operators and bans without typing commands

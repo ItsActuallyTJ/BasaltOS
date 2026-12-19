@@ -21,6 +21,8 @@ type Settings struct {
 	// Tailscale is set once the machine has joined the person's Tailscale network.
 	Tailscale   *TailscaleSettings `json:"tailscale,omitempty"`
 	TestUpdates bool               `json:"testUpdates,omitempty"` // offer pre-releases as updates too
+	Backups     BackupSettings     `json:"backups"`
+	Zone        string             `json:"zone,omitempty"` // the person's time zone, from their browser
 }
 
 type ServerConfig struct {

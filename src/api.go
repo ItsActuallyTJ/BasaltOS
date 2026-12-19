@@ -5,6 +5,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"os"
 	"path"
 	"strconv"
 	"strings"
@@ -121,6 +122,54 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 	}))
 	mux.HandleFunc("POST /api/tailscale/leave", a.protect(func(w http.ResponseWriter, r *http.Request) {
 		done(w, a.ts.leave())
+	}))
+
+	// ---- Backups
+	mux.HandleFunc("GET /api/backups", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, a.backups.view())
+	}))
+	mux.HandleFunc("PUT /api/backups/settings", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Enabled bool
+			Hour    int
+			Zone    string
+		}
+		if readBody(w, r, &req) {
+			a.noteZone(req.Zone)
+			done(w, a.backups.configure(req.Enabled, req.Hour))
+		}
+	}))
+	mux.HandleFunc("POST /api/backups/run", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Server string }
+		if readBody(w, r, &req) {
+			done(w, a.backups.startNow(req.Server))
+		}
+	}))
+	mux.HandleFunc("POST /api/backups/{server}/{stamp}/restore", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req RestoreRequest
+		if readBody(w, r, &req) {
+			done(w, a.backups.restore(r.PathValue("server"), r.PathValue("stamp"), req))
+		}
+	}))
+	mux.HandleFunc("DELETE /api/backups/{server}/{stamp}", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		done(w, a.backups.delete(r.PathValue("server"), r.PathValue("stamp")))
+	}))
+	mux.HandleFunc("GET /api/backups/{server}/{stamp}/download", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		sb, err := a.backups.find(r.PathValue("server"), r.PathValue("stamp"))
+		if err != nil {
+			replyErr(w, 404, err)
+			return
+		}
+		f, err := os.Open(sb.archive(a.backups.dir))
+		if err != nil {
+			replyErr(w, 404, err)
+			return
+		}
+		defer f.Close()
+		name := notSlug.ReplaceAllString(strings.ToLower(sb.info.Server.Name), "-") + "-" + sb.info.Created.In(a.backups.zone()).Format("2006-01-02-1504") + ".tar.gz"
+		w.Header().Set("Content-Type", "application/gzip")
+		w.Header().Set("Content-Disposition", `attachment; filename="`+strings.Trim(name, "-")+`"`)
+		http.ServeContent(w, r, "", sb.info.Created, f)
 	}))
 
 	// ---- Updates

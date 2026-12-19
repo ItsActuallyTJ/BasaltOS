@@ -379,18 +379,32 @@ func (f *ServerFiles) setProperty(key, value string) error {
 	return f.save(name, strings.NewReader(strings.TrimLeft(strings.Join(lines, "\n"), "\n")+"\n"), maxEditSize+1024)
 }
 
+// readDir lists a folder reached through os.Root. File.Readdir can't be used
+// for this: in a folder opened with Root.OpenRoot it looks the names up by a
+// relative path and silently returns nothing (Go 1.24).
+func readDir(r *os.Root) ([]fs.FileInfo, error) {
+	d, err := r.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	names, err := d.Readdirnames(-1)
+	d.Close()
+	var out []fs.FileInfo
+	for _, n := range names {
+		if fi, err := r.Lstat(n); err == nil {
+			out = append(out, fi)
+		}
+	}
+	return out, err
+}
+
 // size adds up a server's folder.
 func (f *ServerFiles) size() int64 {
 	var total int64
 	var walk func(r *os.Root)
 	deadline := time.Now().Add(5 * time.Second)
 	walk = func(r *os.Root) {
-		d, err := r.Open(".")
-		if err != nil {
-			return
-		}
-		infos, _ := d.Readdir(-1)
-		d.Close()
+		infos, _ := readDir(r)
 		for _, i := range infos {
 			if i.Mode().IsRegular() {
 				total += i.Size()

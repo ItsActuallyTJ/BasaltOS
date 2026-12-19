@@ -78,6 +78,13 @@ Use the quickest one that covers the change.
   partition last, so an interrupted update starts the updater again
   (`update*.go`, `scripts/update-test.sh`). Never put the private key in the
   repository.
+- **Backups never stop a server and never trust an archive.** A running
+  server gets `save-off` and `save-all flush`, then `save-on` once copied.
+  Restoring builds the folder afresh like a new server: the archive is
+  unpacked through `os.Root` before the game account owns the folder, links
+  and devices are skipped, and it may not unpack to more than it claims. A
+  replaced server keeps its old folder until the new one is complete, and is
+  backed up first (`backups.go`, `restore.go`).
 - **The worlds partition is sacred.** Updates rewrite partitions 1 and 2 only,
   and their size can't change without breaking updates of existing machines.
 - **Settings are read by newer versions.** Add fields to `Settings`, don't
@@ -116,6 +123,8 @@ Use the quickest one that covers the change.
   `go run . daemon` to see a change.
 - iwd joins a known network with every Wi-Fi adapter. Two on one network gave
   the box two equal routes and stalled downloads, so `Wifi.useOne` keeps one.
+- In a folder opened with `Root.OpenRoot`, `File.Readdir` silently returns
+  nothing (Go 1.24): it looks names up by a relative path. Use `readDir`.
 - Ventoy boots the ISO's boot file but can't present the ISO as a disc,
   because that file is sealed. So the installer looks for the ISO file on the
   stick itself (`install_media.go`). Keep the ISO's name starting `basaltos`.
@@ -138,7 +147,8 @@ the Release workflow makes a hidden "Test build" draft.
 
 ## Next
 
-Backups, in this order: to a second disk or USB drive, restore, then any
-S3-compatible storage with the person's *own* keys. Never storage that the
+More backups, in this order: to a second disk or USB drive (with BasaltOS's
+own settings too), then any S3-compatible storage with the person's *own*
+keys. Never storage that the
 project pays for. Off by default, encrypted before upload, and capped at 9 GB
 by default to stay inside the usual free tiers.
