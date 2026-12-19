@@ -18,9 +18,9 @@ hosting bill.
 
 ![The BasaltOS web page, showing how running servers share the machine's memory](docs/images/home.png)
 
-> [!WARNING]
-> BasaltOS is new. Plug in a USB drive for backups, or download a copy of any
-> world you'd be sad to lose from the Backups page.
+> [!TIP]
+> BasaltOS is new. Keep a USB drive plugged in for backups, so your worlds
+> survive even if the PC's own disk fails.
 
 ## Features
 
@@ -46,12 +46,17 @@ hosting bill.
   update or a delete, on the machine and on a USB drive or second disk if you
   plug one in. Restore one in place, as a new server next to it, or rebuild a
   dead machine's servers on a new one from the drive.
+- **Updates with one button.** When a new version is out, the web page offers
+  it. One press backs up your worlds, updates and starts everything again.
+  Every update is signed and checked before anything changes.
 - **Looks after itself.** Worlds are saved before the machine shuts down, and
   your servers come back when it starts.
 
-| Plugins | The PC's own screen |
+| Plugins | Backups |
 |---|---|
-| ![Installing plugins from the web page](docs/images/plugins.png) | ![The status screen, with the address to open and a setup code](docs/images/screen.png) |
+| ![Installing plugins from the web page](docs/images/plugins.png) | ![Nightly backups of two servers, also copied to a USB drive](docs/images/backups.png) |
+
+![The status screen on the PC itself, with the address to open and a setup code](docs/images/screen.png)
 
 ## Install
 
@@ -97,6 +102,13 @@ Yes, in one of two ways, chosen under "Who can join" in the server's settings:
 
 You can always forward the port by hand instead. Never forward port 80, which
 is the web page you manage it from.
+
+**What if the PC's disk dies?**
+Keep a USB drive or a second disk plugged in, and choose it on the Backups page.
+Every backup is copied to it, and it can be unplugged between backups. On a new
+PC, choose the same drive and press **Restore all servers here**: each server
+comes back from its newest backup, with its ports and how friends join. The
+backups are ordinary `.tar.gz` files, so any computer can open them too.
 
 **I already run a relay on a rented server. Can I keep it?**
 Yes. If your relay reaches your home over Tailscale, join your Tailscale network
