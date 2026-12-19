@@ -98,6 +98,9 @@ func runDaemon(cfg Config) error {
 		if err := a.mgr.refreshFirewall(); err != nil {
 			log.Print(err)
 		}
+		if a.certs != nil {
+			a.certs.poke()
+		}
 	}
 	go a.ts.resume()
 	if a.certs != nil {

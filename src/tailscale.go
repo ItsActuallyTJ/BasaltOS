@@ -125,6 +125,10 @@ func (t *Tailscale) join(key, name string) error {
 			t.failed = err.Error()
 		}
 		t.mu.Unlock()
+		// Only now does the status say connected, which the certificate needs.
+		if err == nil && t.changed != nil {
+			t.changed()
+		}
 	}()
 	return nil
 }
@@ -166,13 +170,7 @@ func (t *Tailscale) connect(key, name string) error {
 	if err != nil {
 		return explainTailscale(out, err)
 	}
-	if err := t.store.update(func(s *Settings) { s.Tailscale = &TailscaleSettings{Enabled: true, Name: name} }); err != nil {
-		return err
-	}
-	if t.changed != nil {
-		t.changed()
-	}
-	return nil
+	return t.store.update(func(s *Settings) { s.Tailscale = &TailscaleSettings{Enabled: true, Name: name} })
 }
 
 // explainTailscale turns the command's complaint into something to act on.

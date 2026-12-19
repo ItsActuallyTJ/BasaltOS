@@ -140,7 +140,7 @@ function systemPage() {
     ]));
     where.replaceChildren(factTable([
       ["This page", s.address ? "http://" + s.address : location.origin],
-      s.tlsPort && !s.address && ["Secure page", "https://" + location.hostname + (s.tlsPort === 443 ? "" : ":" + s.tlsPort) +
+      s.tlsPort && !s.address && location.protocol !== "https:" && ["Secure page", "https://" + location.hostname + (s.tlsPort === 443 ? "" : ":" + s.tlsPort) +
         " (your browser warns the first time, because this machine made its own certificate)"],
       ...w.networks.map(n => [n.wireless ? n.name + " (Wi-Fi)" : n.name, [...(n.up ? n.addresses : ["Not connected"]), [n.speed && (n.speed >= 1000 ? n.speed / 1000 + " Gbit/s" : n.speed + " Mbit/s"), n.mac].filter(Boolean).join(", ")]]),
       ["Name", s.address || s.behindNAT ? "" : s.hostname + ".local"],

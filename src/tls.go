@@ -39,10 +39,12 @@ type Certs struct {
 	tsName  string
 	tsUntil time.Time
 	tsErr   string
+
+	kick chan struct{} // look again now, for example right after joining Tailscale
 }
 
 func newCerts(cfg Config) (*Certs, error) {
-	c := &Certs{dir: filepath.Join(cfg.DataDir, "system", "tls")}
+	c := &Certs{dir: filepath.Join(cfg.DataDir, "system", "tls"), kick: make(chan struct{}, 1)}
 	host, _ := os.Hostname()
 	self, err := ownCertificate(c.dir, host, time.Now())
 	if err != nil {
@@ -124,13 +126,24 @@ func ownCertificate(dir, host string, now time.Time) (*tls.Certificate, error) {
 	return &c, err
 }
 
+// poke makes keepTailscaleCert look again now, and ask Tailscale even if it
+// asked less than an hour ago.
+func (c *Certs) poke() {
+	select {
+	case c.kick <- struct{}{}:
+	default:
+	}
+}
+
 // keepTailscaleCert fetches a certificate for the machine's ts.net name while
 // Tailscale is connected, and renews it well before it runs out.
 func (c *Certs) keepTailscaleCert(ctx context.Context, ts *Tailscale) {
 	if ts.cfg.Dev {
 		return
 	}
-	t := time.NewTicker(10 * time.Minute)
+	// Checking is one quick question to Tailscale when nothing has changed,
+	// so it runs often: right after a restart Tailscale takes a moment to connect.
+	t := time.NewTicker(time.Minute)
 	defer t.Stop()
 	var tried time.Time
 	for {
@@ -139,6 +152,8 @@ func (c *Certs) keepTailscaleCert(ctx context.Context, ts *Tailscale) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		case <-c.kick:
+			tried = time.Time{}
 		}
 	}
 }
