@@ -49,6 +49,12 @@ Use the quickest one that covers the change.
   the internet" switched on, only its game port, and only while it runs
   (`portmap.go`). BasaltOS talks only to the router itself, never asks the
   whole network, and never uses a service outside the home for this.
+- **Tailscale is the person's, and off by default.** It joins their own
+  tailnet with an auth key that is used once, passed in a 0600 file, and never
+  saved or put on a command line. The programs are downloaded from
+  pkgs.tailscale.com and checked against the published checksum. tailscaled
+  runs with `--netfilter-mode=off`, so `firewallRules` alone decides what is
+  open (`tailscale.go`).
 - **The worlds partition is sacred.** Updates rewrite partitions 1 and 2 only,
   and their size can't change without breaking updates of existing machines.
 - **Settings are read by newer versions.** Add fields to `Settings`, don't

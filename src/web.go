@@ -29,6 +29,7 @@ type App struct {
 	mgr     *Manager
 	stats   *Sampler
 	wifi    *Wifi
+	ts      *Tailscale
 	setupMu sync.Mutex
 	addonMu sync.Mutex // one add-on change at a time
 }
@@ -41,7 +42,7 @@ func runDaemon(cfg Config) error {
 	if err != nil {
 		return err
 	}
-	a := &App{cfg: cfg, store: st, auth: newAuth(), mgr: newManager(cfg, st), stats: &Sampler{}, wifi: newWifi(cfg)}
+	a := &App{cfg: cfg, store: st, auth: newAuth(), mgr: newManager(cfg, st), stats: &Sampler{}, wifi: newWifi(cfg), ts: newTailscale(cfg, st)}
 	if err := a.mgr.refreshFirewall(); err != nil {
 		log.Print(err) // the web page must still come up, so it can be fixed
 	}
@@ -76,6 +77,7 @@ func runDaemon(cfg Config) error {
 	go a.stats.run(ctx, a.mgr)
 	go a.mgr.guardFirewall(ctx)
 	go a.wifi.keepOne(ctx)
+	go a.ts.resume()
 	if !cfg.Dev {
 		go a.mgr.portmap.run(ctx)
 	}

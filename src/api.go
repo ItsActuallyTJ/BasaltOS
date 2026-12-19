@@ -93,6 +93,20 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 		}
 	}))
 
+	// ---- Tailscale
+	mux.HandleFunc("GET /api/tailscale", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, a.ts.status())
+	}))
+	mux.HandleFunc("POST /api/tailscale/join", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Key, Name string }
+		if readBody(w, r, &req) {
+			done(w, a.ts.join(req.Key, req.Name))
+		}
+	}))
+	mux.HandleFunc("POST /api/tailscale/leave", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		done(w, a.ts.leave())
+	}))
+
 	// ---- Wi-Fi
 	mux.HandleFunc("GET /api/wifi", a.protect(func(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, a.wifi.status(true))

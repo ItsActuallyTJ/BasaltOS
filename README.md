@@ -81,6 +81,12 @@ way: UPnP switched off, a second router in between, or an internet provider
 that shares one address among many homes. You can always forward the port by
 hand instead. Never forward port 80, which is the web page you manage it from.
 
+**I already run a relay on a rented server. Can I keep it?**
+Yes. If your relay reaches your home over Tailscale, join your Tailscale network
+from the System page with an auth key, and point the relay at the address
+BasaltOS shows there. Open any extra ports a plugin needs, such as Votifier's,
+in the server's settings.
+
 **Friends in my home can't connect to `basalt.local`.**
 Use the address on the server page, such as `192.168.1.20`. Browsers can look up
 `basalt.local`, but many Minecraft clients and all consoles can't.
