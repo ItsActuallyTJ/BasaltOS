@@ -77,6 +77,7 @@ type Manager struct {
 	packs *Packs
 
 	firewallDown atomic.Bool
+	portmap      *Portmap
 
 	mu       sync.Mutex // guards live, and makes create/start/delete one at a time
 	live     map[string]*Live
@@ -85,6 +86,7 @@ type Manager struct {
 
 func newManager(cfg Config, st *Store) *Manager {
 	m := &Manager{cfg: cfg, store: st, javas: installedJavas(), packs: newPacks(cfg), live: map[string]*Live{}}
+	m.portmap = newPortmap(m.wantedForwards)
 	for _, s := range st.view().Servers {
 		l := newLive(s.ID)
 		if !s.Installed {
@@ -124,6 +126,7 @@ type CreateRequest struct {
 	Port     int    `json:"port"` // 0 picks a free one
 	Eula     bool   `json:"eula"`
 	Pack     string `json:"pack"` // an uploaded modpack, which then decides kind and version
+	Public   bool   `json:"public"`
 }
 
 var notSlug = regexp.MustCompile(`[^a-z0-9]+`)
@@ -198,7 +201,7 @@ func (m *Manager) create(ctx context.Context, r CreateRequest) (string, error) {
 	now := time.Now().UTC()
 	s := &ServerConfig{ID: newID(r.Name), Name: r.Name, Kind: r.Kind, Version: r.Version, Build: art.Build,
 		Channel: art.Channel, MemoryMB: r.MemoryMB, Java: art.Java, Flags: art.Flags, Loader: art.Loader, WantRunning: true,
-		EulaAccepted: now, Created: now}
+		Public: r.Public, EulaAccepted: now, Created: now}
 	others := m.store.view().Servers
 	none := func(*ServerConfig, int) bool { return false }
 	s.Port = r.Port
@@ -630,6 +633,34 @@ func (m *Manager) remove(id string) error {
 
 // ---- Settings ------------------------------------------------------------
 
+// wantedForwards lists the servers that should be open to the internet now:
+// switched on, and running or on the way.
+func (m *Manager) wantedForwards() map[string]wantedForward {
+	out := map[string]wantedForward{}
+	for _, s := range m.store.view().Servers {
+		if l := m.get(s.ID); s.Public && l != nil {
+			l.mu.Lock()
+			if l.status.alive() {
+				out[s.ID] = wantedForward{port: s.Port, name: s.Name}
+			}
+			l.mu.Unlock()
+		}
+	}
+	return out
+}
+
+// setPublic switches "Open to the internet". It works while the server runs.
+func (m *Manager) setPublic(id string, open bool) error {
+	if m.get(id) == nil {
+		return errors.New("That server no longer exists.")
+	}
+	if err := m.store.updateServer(id, func(c *ServerConfig) { c.Public = open }); err != nil {
+		return err
+	}
+	m.portmap.poke()
+	return nil
+}
+
 func (m *Manager) refreshFirewall() error { return applyFirewall(m.cfg, m.store.view().Servers) }
 
 // syncPort makes the game's own settings agree with the panel.
@@ -853,22 +884,24 @@ func (l *Live) closeSubs() {
 // ---- Overview ------------------------------------------------------------
 
 type ServerView struct {
-	ID         string      `json:"id"`
-	Name       string      `json:"name"`
-	Kind       string      `json:"kind"`
-	Version    string      `json:"version"`
-	Build      string      `json:"build"`
-	Channel    string      `json:"channel"`
-	Port       int         `json:"port"`
-	MemoryMB   int         `json:"memoryMB"`
-	ReservedMB int         `json:"reservedMB"` // what it holds right now
-	Status     Status      `json:"status"`
-	Message    string      `json:"message,omitempty"`
-	Progress   int         `json:"progress"`
-	Seconds    int         `json:"seconds"` // in this status
-	Players    *PingResult `json:"players,omitempty"`
-	Ports      []PortRule  `json:"ports"`
-	Changed    bool        `json:"changed"` // restart to apply
+	ID         string        `json:"id"`
+	Name       string        `json:"name"`
+	Kind       string        `json:"kind"`
+	Version    string        `json:"version"`
+	Build      string        `json:"build"`
+	Channel    string        `json:"channel"`
+	Port       int           `json:"port"`
+	MemoryMB   int           `json:"memoryMB"`
+	ReservedMB int           `json:"reservedMB"` // what it holds right now
+	Status     Status        `json:"status"`
+	Message    string        `json:"message,omitempty"`
+	Progress   int           `json:"progress"`
+	Seconds    int           `json:"seconds"` // in this status
+	Players    *PingResult   `json:"players,omitempty"`
+	Ports      []PortRule    `json:"ports"`
+	Changed    bool          `json:"changed"` // restart to apply
+	Public     bool          `json:"public"`
+	Internet   *InternetView `json:"internet,omitempty"` // the router forward, while there is one
 }
 
 func (m *Manager) views() []ServerView {
@@ -881,11 +914,18 @@ func (m *Manager) views() []ServerView {
 		l.mu.Lock()
 		v := ServerView{ID: s.ID, Name: s.Name, Kind: s.Kind, Version: s.Version, Build: s.Build, Channel: s.Channel,
 			Port: s.Port, MemoryMB: s.MemoryMB, Status: l.status, Message: l.message, Progress: l.progress,
-			Seconds: int(time.Since(l.since).Seconds()), Players: l.players, Ports: append([]PortRule{}, s.Ports...), Changed: l.changed}
+			Seconds: int(time.Since(l.since).Seconds()), Players: l.players, Ports: append([]PortRule{}, s.Ports...), Changed: l.changed, Public: s.Public}
 		if l.status.alive() {
 			v.ReservedMB = memoryLimit(s.MemoryMB)
 		}
+		alive := l.status.alive()
 		l.mu.Unlock()
+		if s.Public && alive {
+			v.Internet = m.portmap.view(s.ID)
+			if m.cfg.Dev {
+				v.Internet = &InternetView{Problem: "Port forwarding is off in dev mode."}
+			}
+		}
 		out = append(out, v)
 	}
 	return out

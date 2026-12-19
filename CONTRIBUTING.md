@@ -93,6 +93,7 @@ draws the status screen.
 | Path | Contents |
 |---|---|
 | `src/` | The program, using only Go's standard library |
+| `src/portmap.go` | "Open to the internet": asks the router for port forwards, by NAT-PMP or UPnP |
 | `src/web/` | The web page: plain HTML, CSS and JavaScript, no build step |
 | `mkosi.conf`, `mkosi.*/` | What goes into the system, and its disk layout |
 | `installer/` | The small system on the USB stick |

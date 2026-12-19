@@ -45,7 +45,10 @@ Use the quickest one that covers the change.
   `/data/system/wifi`, bound to `/var/lib/iwd`, so updates keep them. Files there
   are 0600, and passwords are checked before they reach a file iwd reads.
 - **Ports are closed by default.** Anything that opens one goes through
-  `firewallRules`.
+  `firewallRules`. The router forwards a port only for a server with "Open to
+  the internet" switched on, only its game port, and only while it runs
+  (`portmap.go`). BasaltOS talks only to the router itself, never asks the
+  whole network, and never uses a service outside the home for this.
 - **The worlds partition is sacred.** Updates rewrite partitions 1 and 2 only,
   and their size can't change without breaking updates of existing machines.
 - **Settings are read by newer versions.** Add fields to `Settings`, don't

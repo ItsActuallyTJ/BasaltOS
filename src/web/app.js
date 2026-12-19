@@ -71,6 +71,15 @@ function joinAddress(port) {
   return port === 25565 ? host : host + ":" + port;
 }
 
+const internetHint = "While the server runs, BasaltOS asks your router to forward its port, so friends outside your home can join. Anyone who finds the address can try to connect, so consider turning on the whitelist.";
+
+// internetText says where friends outside the home join, or why they can't.
+function internetText(s) {
+  const n = s.internet;
+  if (!n) return null;
+  return n.address ? { address: n.address } : { text: n.problem || "Asking your router to forward port " + s.port + "…" };
+}
+
 function stateText(s) {
   if (s.status === "running" && s.players) return s.players.online + " of " + s.players.max + " playing";
   if (s.status === "installing") return "Downloading " + s.progress + "%";
@@ -321,6 +330,7 @@ async function createPage() {
   mem.addEventListener("input", showMem);
   showMem();
   const eula = h("input", { type: "checkbox", required: true });
+  const pub = h("input", { type: "checkbox" });
   const err = h("p.error", { role: "alert", hidden: true });
   const go = h("button.primary", { type: "submit" }, "Create server");
   const port = h("input.short", { type: "number", min: 1024, max: 65535, placeholder: "Automatic" });
@@ -396,8 +406,8 @@ async function createPage() {
       go.disabled = true;
       try {
         const r = await api("POST", "/servers", kind === "pack"
-          ? { name: name.value, pack: pack && pack.id, memoryMB: +mem.value, port: +port.value, eula: eula.checked }
-          : { name: name.value, kind, version: ver.value, memoryMB: +mem.value, port: +port.value, eula: eula.checked });
+          ? { name: name.value, pack: pack && pack.id, memoryMB: +mem.value, port: +port.value, public: pub.checked, eula: eula.checked }
+          : { name: name.value, kind, version: ver.value, memoryMB: +mem.value, port: +port.value, public: pub.checked, eula: eula.checked });
         location.hash = "#/server/" + r.id;
       } catch (x) { err.textContent = x.message; err.hidden = false; go.disabled = false; }
     },
@@ -412,6 +422,7 @@ async function createPage() {
     verRow, packRow,
     h("label", {}, memText, mem, memHint),
     h("label", {}, h("span", {}, "Port"), port, h("p.hint", {}, "Leave empty for the next free one, starting at 25565. Players can leave 25565 out of the address.")),
+    h("label.check", {}, pub, h("span", {}, h("b", {}, "Open to the internet"), h("span.hint", {}, internetHint))),
     h("label.check", {}, eula, h("span.hint", {}, "I have read and accept the ",
       h("a", { href: "https://aka.ms/MinecraftEULA", target: "_blank", rel: "noopener" }, "Minecraft End User License Agreement"), ".")),
     err, h("div.row", {}, go, h("a.button", { href: "#/" }, "Cancel"))));

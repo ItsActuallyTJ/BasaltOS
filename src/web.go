@@ -76,12 +76,18 @@ func runDaemon(cfg Config) error {
 	go a.stats.run(ctx, a.mgr)
 	go a.mgr.guardFirewall(ctx)
 	go a.wifi.keepOne(ctx)
+	if !cfg.Dev {
+		go a.mgr.portmap.run(ctx)
+	}
 	select {
 	case err = <-fail:
 	case <-ctx.Done():
 		log.Print("stopping game servers")
 	}
 	a.mgr.stopAll()
+	if !cfg.Dev {
+		a.mgr.portmap.removeAll() // routers forget them within the hour anyway
+	}
 	web.Close()
 	local.Close()
 	return err

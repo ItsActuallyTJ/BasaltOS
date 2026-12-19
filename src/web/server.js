@@ -57,6 +57,8 @@ function consoleTab(body, server) {
   const id = server.id;
   const addr = h("code"), join = h("div.join", { hidden: true }, h("span", {}, "Players join at"), addr,
     h("button", { onclick: () => copyText(addr) }, "Copy"));
+  const outAddr = h("code"), outText = h("span"), outCopy = h("button", { onclick: () => copyText(outAddr) }, "Copy");
+  const outside = h("div.join.outside", { hidden: true }, outText, outAddr, outCopy);
   const log = h("div.log", { tabIndex: 0, role: "log", ariaLabel: "Server console" });
   const line = h("input", { ariaLabel: "Server command", autocomplete: "off", spellcheck: false, disabled: true });
   const send = h("button", { type: "submit", disabled: true }, "Send");
@@ -68,7 +70,7 @@ function consoleTab(body, server) {
     at = Math.min(history.length, Math.max(0, at + (e.key === "ArrowUp" ? -1 : 1)));
     line.value = history[at] || "";
   });
-  body.append(join, log, h("form.cmd", {
+  body.append(join, outside, log, h("form.cmd", {
     onsubmit: async e => {
       e.preventDefault();
       const text = line.value.trim();
@@ -99,6 +101,14 @@ function consoleTab(body, server) {
     const up = s.status === "running";
     join.hidden = !up;
     setText(addr, joinAddress(s.port));
+    const n = internetText(s);
+    outside.hidden = !up || !n;
+    if (n) {
+      setText(outText, n.address ? "Friends outside your home join at" : n.text);
+      setText(outAddr, n.address || "");
+      outAddr.hidden = outCopy.hidden = !n.address;
+      outside.classList.toggle("problem", !n.address && !!s.internet.problem);
+    }
     line.disabled = send.disabled = !up;
     line.placeholder = up ? "Type a command, like: whitelist add Alex" : "Commands work once the server is running";
   };
@@ -253,7 +263,18 @@ function settingsTab(body, server) {
       "Delete server", server.name, async () => { await api("DELETE", path, { name: server.name }); location.hash = "#/"; }),
   }, "Delete server");
 
+  // Open to the internet
+  const pub = h("input", { type: "checkbox", checked: server.public });
+  const pubState = h("p.hint");
+  pub.addEventListener("change", async () => {
+    try { await api("PUT", path + "/internet", { open: pub.checked }); toast(pub.checked ? "Opened to the internet" : "Closed to the internet"); }
+    catch (x) { pub.checked = !pub.checked; toast(x.message); }
+  });
+
   body.append(basics,
+    h("section", {}, h("h2", {}, "Internet"),
+      h("label.check", {}, pub, h("span", {}, h("b", {}, "Open to the internet"), h("span.hint", {}, internetHint + " Only the game port is forwarded."))),
+      pubState),
     h("section", {}, h("h2", {}, "Extra ports"),
       h("p", {}, "Some plugins listen on a port of their own, such as web maps and voice chat. It stays closed to other computers until you open it here."),
       found, rows, perr, vm,
@@ -268,6 +289,8 @@ function settingsTab(body, server) {
     const still = ["stopped", "crashed"].includes(s.status);
     if (!ready) { ready = true; mem.max = Math.max(sys.maxHeapMB, s.memoryMB); mem.value = s.memoryMB; showMem(); }
     port.disabled = mem.disabled = save.disabled = !still;
+    const n = internetText(s);
+    setText(pubState, !s.public ? "" : !n ? "The port is forwarded while the server runs." : n.address ? "Friends outside your home join at " + n.address : n.text);
     stopFirst.hidden = still;
     del.disabled = !still && s.status !== "failed";
     del.title = del.disabled ? "Stop the server first" : "";

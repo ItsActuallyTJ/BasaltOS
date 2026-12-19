@@ -34,6 +34,9 @@ hosting bill.
 - **Your files, in the browser.** Edit configs, upload worlds, download anything.
 - **Locked down from the start.** Each server sees only its own files, and every
   port stays closed until you open it.
+- **Friends outside your home.** Switch on "Open to the internet" and BasaltOS
+  asks your router to forward the server's port while it runs, then shows the
+  address to share. No router settings to dig through.
 - **Know what's going on.** Live console, players online, tick speed, processor,
   memory and network.
 - **Cable or Wi-Fi.** Join Wi-Fi from the PC's own keyboard, and change networks
@@ -71,8 +74,16 @@ Just curious? [Try it in a virtual machine](CONTRIBUTING.md#try-it-in-a-virtual-
 ## Questions
 
 **Can friends outside my home join?**
-Yes, as with any home server: forward port 25565 on your router to the BasaltOS
-machine. Don't forward port 80, which is the web page you manage it from.
+Yes. Switch on "Open to the internet" for the server, and BasaltOS asks your
+router to forward its port (most routers allow this through UPnP or NAT-PMP).
+The server page then shows the address to share, or explains what is in the
+way: UPnP switched off, a second router in between, or an internet provider
+that shares one address among many homes. You can always forward the port by
+hand instead. Never forward port 80, which is the web page you manage it from.
+
+**Friends in my home can't connect to `basalt.local`.**
+Use the address on the server page, such as `192.168.1.20`. Browsers can look up
+`basalt.local`, but many Minecraft clients and all consoles can't.
 
 **How is this different from a panel on Linux?**
 Panels such as Pterodactyl and Crafty are good, and more flexible. You also
@@ -90,6 +101,8 @@ copy of the game.
 ## What's next
 
 - [ ] Backups to a second disk, a USB drive or your own cloud storage
+- [ ] Friends outside your home when the router can't forward ports, through a
+  tunnel service of your choice
 - [ ] Updates from the web page
 - [ ] Whitelist, operators and bans without typing commands
 - [ ] Discord alerts when a server crashes or the disk fills up
