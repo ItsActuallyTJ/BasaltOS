@@ -186,6 +186,7 @@ async function route() {
   const [, page, id, tab, ...rest] = location.hash.split("/");
   if (page === "new") return createPage();
   if (page === "system") return systemPage();
+  if (page === "backups") return backupsPage();
   if (page === "server" && id) return serverPage(id, tab || "console", rest.map(decodeURIComponent).join("/"));
   homePage();
 }
@@ -234,7 +235,7 @@ function setupPage() {
     h("label", {}, h("span", {}, "Repeat the password"), again),
   ], "Finish setup", async () => {
     if (pw.value !== again.value) throw new Error("The two passwords don't match.");
-    await api("POST", "/setup", { code: code.value, password: pw.value });
+    await api("POST", "/setup", { code: code.value, password: pw.value, zone: zone() });
   });
 }
 
@@ -243,7 +244,7 @@ function loginPage() {
   const pw = h("input", { type: "password", required: true, autocomplete: "current-password" });
   gate("Sign in", null, [userField(), h("label", {}, h("span", {}, "Password"), pw,
     h("p.hint", {}, "Forgot it? Press P on the machine's own keyboard to reset it."))],
-    "Sign in", () => api("POST", "/login", { password: pw.value }));
+    "Sign in", () => api("POST", "/login", { password: pw.value, zone: zone() }));
 }
 
 function shell(title, ...content) {
@@ -251,7 +252,7 @@ function shell(title, ...content) {
   app.replaceChildren(
     h("header.top", {},
       h("a.brand", { href: "#/" }, h("img", { src: "icon.svg", alt: "" }), "BasaltOS"),
-      h("nav", {}, h("a", { href: "#/" }, "Servers"), h("a", { href: "#/system" }, "System")),
+      h("nav", {}, h("a", { href: "#/" }, "Servers"), h("a", { href: "#/backups" }, "Backups"), h("a", { href: "#/system" }, "System")),
       h("button.quiet", { onclick: async () => { await api("POST", "/logout"); route(); } }, "Sign out")),
     h("main", {}, ...content));
 }

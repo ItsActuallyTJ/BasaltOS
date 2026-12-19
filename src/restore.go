@@ -1,0 +1,301 @@
+package main
+
+import (
+	"archive/tar"
+	"compress/gzip"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"path"
+	"strings"
+	"syscall"
+	"time"
+	"unicode/utf8"
+)
+
+// Restoring a backup builds the server's folder afresh, exactly like a new
+// server: BasaltOS downloads the server files, then unpacks the backup into
+// the empty folder before the game account owns it. Replacing a server keeps
+// its old folder aside until the new one is complete, so a failed restore
+// changes nothing.
+
+// backupArchive unpacks a backup. The archive is treated as hostile, like an
+// uploaded modpack: names go through os.Root, links and devices are left
+// out, and it may not unpack to more than it claims or than the disk holds.
+type backupArchive struct {
+	file  string
+	limit int64 // unpacked bytes it may write
+}
+
+func (a backupArchive) unpack(dir string) error {
+	f, err := os.Open(a.file)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return errors.New("the backup is damaged")
+	}
+	tr := tar.NewReader(gz)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	limit := a.limit
+	var st syscall.Statfs_t
+	if syscall.Statfs(dir, &st) == nil {
+		free := int64(st.Bavail)*int64(st.Bsize) - keepDiskFree
+		if free < limit {
+			return errors.New("there isn't enough free space to restore this backup")
+		}
+	}
+	made := map[string]bool{}
+	mkdirs := func(p string) error {
+		cur := ""
+		for _, part := range strings.Split(p, "/") {
+			cur = path.Join(cur, part)
+			if made[cur] {
+				continue
+			}
+			if err := root.Mkdir(cur, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
+				return err
+			}
+			made[cur] = true
+		}
+		return nil
+	}
+	var written int64
+	for n := 0; ; n++ {
+		h, err := tr.Next()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return errors.New("the backup is damaged")
+		}
+		if n > maxBackupFiles {
+			return errors.New("the backup holds too many files")
+		}
+		rest, ok := strings.CutPrefix(h.Name, backupFilesDir)
+		if !ok {
+			continue // the manifest, or something that isn't ours
+		}
+		rel := packPath(strings.TrimSuffix(rest, "/"))
+		isDir := h.Typeflag == tar.TypeDir
+		if rel == "" || leaveOut(rel, isDir) {
+			continue
+		}
+		switch {
+		case isDir:
+			if err := mkdirs(rel); err != nil {
+				return err
+			}
+		case h.Typeflag == tar.TypeReg:
+			if written += h.Size; h.Size < 0 || written > limit {
+				return errors.New("the backup unpacks to more than it says")
+			}
+			if d := path.Dir(rel); d != "." {
+				if err := mkdirs(d); err != nil {
+					return err
+				}
+			}
+			root.Remove(rel) // a repeated name: the later one wins
+			w, err := root.OpenFile(rel, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+			if err != nil {
+				return fmt.Errorf("%s could not be restored: %w", clipText(rel, 80), err)
+			}
+			_, err = io.Copy(w, io.LimitReader(tr, h.Size))
+			if cerr := w.Close(); err == nil {
+				err = cerr
+			}
+			if err != nil {
+				return explain(err)
+			}
+		}
+		// Links, devices and anything else have no place in a server's folder.
+	}
+}
+
+// resolveFor finds the server files for what a backup describes. The exact
+// build may be gone; the newest build of the same version is close enough,
+// as it is for a new server.
+func (m *Manager) resolveFor(ctx context.Context, s BackupServer) (*Artifact, error) {
+	if s.Kind == "neoforge" && s.Loader != "" {
+		return neoforgeProvider.resolveBuild(ctx, s.Version, s.Loader)
+	}
+	p, ok := providers[s.Kind]
+	if !ok {
+		return nil, fmt.Errorf("this BasaltOS can't run %s servers", s.Kind)
+	}
+	return p.Resolve(ctx, s.Version)
+}
+
+// ---- Starting a restore ---------------------------------------------------------
+
+type RestoreRequest struct {
+	Mode string `json:"mode"` // replace or new
+	Name string `json:"name"` // for a new server
+	Eula bool   `json:"eula"` // for a new server, which will start
+}
+
+// restore starts restoring a backup in the background. Mistakes the person
+// can fix are reported at once; the rest shows on the Backups page.
+func (b *Backups) restore(server, stamp string, r RestoreRequest) error {
+	sb, err := b.find(server, stamp)
+	if err != nil {
+		return err
+	}
+	switch r.Mode {
+	case "replace":
+		if b.store.server(server) == nil {
+			return errors.New("That server was deleted. Restore the backup as a new server instead.")
+		}
+	case "new":
+		r.Name = strings.TrimSpace(r.Name)
+		if r.Name == "" || utf8.RuneCountInString(r.Name) > 40 || strings.ContainsFunc(r.Name, func(c rune) bool { return c < 32 || c == 127 }) {
+			return errors.New("Give the new server a name of 1 to 40 characters.")
+		}
+		if !r.Eula {
+			return errors.New("Accept the Minecraft EULA to restore as a new server.")
+		}
+	default:
+		return errors.New("Choose whether to replace the server or make a new one.")
+	}
+	if !b.work.TryLock() {
+		return errors.New("A backup or restore is already running. Try again when it's done.")
+	}
+	b.setProblem(nil)
+	go func() {
+		defer b.work.Unlock()
+		defer b.setJob(nil)
+		var err error
+		if r.Mode == "replace" {
+			err = b.replace(sb)
+		} else {
+			err = b.restoreNew(sb, r.Name)
+		}
+		if err != nil {
+			log.Printf("restore %s/%s: %v", sb.server, sb.stamp, err)
+			b.setProblem(fmt.Errorf("The restore didn't work: %s", err))
+		}
+	}()
+	return nil
+}
+
+// check makes sure the archive is the one that was written.
+func (b *Backups) check(sb *storedBackup, name string) error {
+	b.setJob(&BackupJob{Server: sb.server, Name: name, Doing: "Checking the backup"})
+	sum, err := fileSHA256(sb.archive(b.dir))
+	if err != nil || sum != sb.info.SHA256 {
+		return errors.New("the backup file is damaged")
+	}
+	return nil
+}
+
+func (b *Backups) archiveFor(sb *storedBackup) backupArchive {
+	return backupArchive{file: sb.archive(b.dir), limit: sb.info.Bytes}
+}
+
+func (b *Backups) restoreNew(sb *storedBackup, name string) error {
+	if err := b.check(sb, name); err != nil {
+		return err
+	}
+	b.setJob(&BackupJob{Server: sb.server, Name: name, Doing: "Downloading the server files"})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	src := sb.info.Server
+	art, err := b.resolve(ctx, src)
+	if err != nil {
+		return err
+	}
+	mem := src.MemoryMB
+	if most := maxHeapMB(totalMemoryMB() - systemReserve); mem > most {
+		mem = most
+	}
+	s := &ServerConfig{Name: name, Kind: src.Kind, Version: src.Version, MemoryMB: max(mem, minMemoryMB),
+		Addons: src.Addons, EulaAccepted: time.Now().UTC()}
+	_, err = b.mgr.add(s, art, b.archiveFor(sb), nil)
+	return err
+}
+
+// replace puts a backup in place of the server it came from. The server is
+// backed up first, so a restore can itself be undone.
+func (b *Backups) replace(sb *storedBackup) error {
+	m := b.mgr
+	s, l := b.store.server(sb.server), m.get(sb.server)
+	if s == nil || l == nil {
+		return errors.New("that server no longer exists")
+	}
+	if err := b.check(sb, s.Name); err != nil {
+		return err
+	}
+	l.mu.Lock()
+	st := l.status
+	l.mu.Unlock()
+	if st == Installing {
+		return errors.New("the server is being set up. Try again when it's done")
+	}
+	if s.Installed {
+		if _, err := b.backupLocked(s.ID, "before-restore"); err != nil {
+			return fmt.Errorf("the server couldn't be backed up first, so nothing was changed (%s)", strings.TrimSuffix(err.Error(), "."))
+		}
+	}
+	b.setJob(&BackupJob{Server: s.ID, Name: s.Name, Doing: "Downloading the server files"})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	art, err := b.resolve(ctx, sb.info.Server)
+	if err != nil {
+		return err
+	}
+	if bin, _ := pickJava(art.Java, m.javas); bin == "" {
+		return fmt.Errorf("Minecraft %s needs Java %d, which this version of BasaltOS does not include", sb.info.Server.Version, art.Java)
+	}
+	wasRunning := st.alive()
+	if wasRunning {
+		b.setJob(&BackupJob{Server: s.ID, Name: s.Name, Doing: "Stopping the server"})
+		if err := m.stop(s.ID, true); err != nil {
+			return err
+		}
+	}
+	b.setJob(&BackupJob{Server: s.ID, Name: s.Name, Doing: "Restoring"})
+	dir := b.cfg.serverDir(s.ID)
+	aside := dir + ".before-restore"
+	os.RemoveAll(aside) // from an earlier restore that was cut short
+	if err := os.Rename(dir, aside); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	src := sb.info.Server
+	next := *s
+	next.Kind, next.Version, next.Loader, next.Addons = src.Kind, src.Version, src.Loader, src.Addons
+	l.set(Installing, "")
+	l.addLine("[BasaltOS] Restoring the backup from " + sb.info.Created.In(b.zone()).Format("Jan 2, 15:04"))
+	err = m.buildFolder(l, &next, art, b.archiveFor(sb))
+	if err != nil {
+		os.RemoveAll(dir)
+		if rerr := os.Rename(aside, dir); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+			log.Printf("restore: putting the old folder back: %v", rerr)
+		}
+		l.set(Stopped, "")
+		l.addLine("[BasaltOS] The restore didn't work, so the server is as it was: " + err.Error())
+		if wasRunning {
+			_ = m.start(s.ID)
+		}
+		return err
+	}
+	err = b.store.updateServer(s.ID, func(c *ServerConfig) {
+		c.Kind, c.Version, c.Loader, c.Addons = src.Kind, src.Version, src.Loader, src.Addons
+		c.Build, c.Channel, c.Java, c.Flags, c.Installed = art.Build, art.Channel, art.Java, art.Flags, true
+	})
+	os.RemoveAll(aside)
+	l.set(Stopped, "")
+	l.addLine("[BasaltOS] Restored")
+	if err == nil && wasRunning {
+		err = m.start(s.ID)
+	}
+	return err
+}

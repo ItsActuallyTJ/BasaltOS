@@ -232,3 +232,16 @@ dialog form { display: grid; gap: 1.1rem; }
 p.good { color: var(--moss); font-weight: 700; }
 progress { display: block; width: 100%; max-width: 24rem; height: .7rem; accent-color: var(--tide); margin: .4rem 0; }
 .row a { align-self: center; }
+
+/* Backups */
+.grouphead { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.grouphead h2 { margin: 0; }
+table.list { margin-top: .6rem; }
+table.list td { white-space: normal; }
+td.num { text-align: right; }
+td.actions { text-align: right; white-space: nowrap; }
+td.actions > * { margin-left: .35rem; }
+dialog fieldset { border: 0; padding: 0; margin: .8rem 0; }
+dialog fieldset legend { font-weight: 700; margin-bottom: .4rem; }
+.check select { display: inline-block; width: auto; margin: 0 .3rem; padding: .15rem .4rem; }
+.backups > section { margin-top: 2.2rem; }

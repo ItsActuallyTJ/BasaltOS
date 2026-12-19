@@ -83,10 +83,13 @@ type Manager struct {
 	mu       sync.Mutex // guards live, and makes create/start/delete one at a time
 	live     map[string]*Live
 	stopping bool
+
+	lastBackup func() map[string]int64 // set once backups are ready
+	fetch      func(ctx context.Context, a *Artifact, path string, progress func(done, total int64)) error
 }
 
 func newManager(cfg Config, st *Store) *Manager {
-	m := &Manager{cfg: cfg, store: st, javas: installedJavas(), packs: newPacks(cfg), live: map[string]*Live{}}
+	m := &Manager{cfg: cfg, store: st, javas: installedJavas(), packs: newPacks(cfg), live: map[string]*Live{}, fetch: download}
 	m.portmap = newPortmap(m.wantedForwards)
 	m.relays = newRelays(cfg, m.wantedRelays, m.saveRelay)
 	for _, s := range st.view().Servers {
@@ -195,19 +198,34 @@ func (m *Manager) create(ctx context.Context, r CreateRequest) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if bin, _ := pickJava(art.Java, m.javas); bin == "" {
-		return "", fmt.Errorf("Minecraft %s needs Java %d, which this version of BasaltOS does not include.", r.Version, art.Java)
+	now := time.Now().UTC()
+	s := &ServerConfig{Name: r.Name, Kind: r.Kind, Version: r.Version, MemoryMB: r.MemoryMB, Port: r.Port,
+		Public: r.Public && !r.Relay, Relay: r.Relay, EulaAccepted: now}
+	var u unpacker
+	var done func()
+	if pk != nil {
+		used := pk
+		u, done = used, used.remove
 	}
+	id, err := m.add(s, art, u, done)
+	if err == nil {
+		pk = nil // it belongs to the install now
+	}
+	return id, err
+}
 
+// add saves a new server and installs it in the background, with files from
+// u if there are any. done runs when the install is over.
+func (m *Manager) add(s *ServerConfig, art *Artifact, u unpacker, done func()) (string, error) {
+	if bin, _ := pickJava(art.Java, m.javas); bin == "" {
+		return "", fmt.Errorf("Minecraft %s needs Java %d, which this version of BasaltOS does not include.", s.Version, art.Java)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	now := time.Now().UTC()
-	s := &ServerConfig{ID: newID(r.Name), Name: r.Name, Kind: r.Kind, Version: r.Version, Build: art.Build,
-		Channel: art.Channel, MemoryMB: r.MemoryMB, Java: art.Java, Flags: art.Flags, Loader: art.Loader, WantRunning: true,
-		Public: r.Public && !r.Relay, Relay: r.Relay, EulaAccepted: now, Created: now}
+	s.ID, s.Build, s.Channel, s.Java, s.Flags, s.Loader = newID(s.Name), art.Build, art.Channel, art.Java, art.Flags, art.Loader
+	s.WantRunning, s.Created = true, time.Now().UTC()
 	others := m.store.view().Servers
 	none := func(*ServerConfig, int) bool { return false }
-	s.Port = r.Port
 	if s.Port == 0 {
 		for s.Port = firstPort; portOwner(others, "both", s.Port, none) != ""; s.Port++ {
 		}
@@ -224,9 +242,7 @@ func (m *Manager) create(ctx context.Context, r CreateRequest) (string, error) {
 	l.status = Installing
 	m.live[s.ID] = l
 	saved := *s
-	used := pk
-	pk = nil // it belongs to the install now
-	go m.install(l, &saved, art, used)
+	go m.install(l, &saved, art, u, done)
 	return s.ID, nil
 }
 
@@ -239,14 +255,11 @@ func maxHeapMB(usable int) int {
 	return h / 256 * 256
 }
 
-func (m *Manager) install(l *Live, s *ServerConfig, art *Artifact, pk *pack) {
-	if pk != nil {
-		defer pk.remove()
+func (m *Manager) install(l *Live, s *ServerConfig, art *Artifact, u unpacker, done func()) {
+	if done != nil {
+		defer done()
 	}
-	err := m.prepareFolder(l, s, art, pk)
-	if err == nil && s.Kind == "neoforge" {
-		err = m.runInstaller(l, s)
-	}
+	err := m.buildFolder(l, s, art, u)
 	if err == nil {
 		err = m.store.updateServer(s.ID, func(c *ServerConfig) { c.Installed = true })
 	}
@@ -262,11 +275,24 @@ func (m *Manager) install(l *Live, s *ServerConfig, art *Artifact, pk *pack) {
 	}
 }
 
+// unpacker puts files into a new server's folder: an uploaded modpack, or a
+// backup being restored.
+type unpacker interface{ unpack(dir string) error }
+
+// buildFolder makes a server's folder from nothing, as for its first start.
+func (m *Manager) buildFolder(l *Live, s *ServerConfig, art *Artifact, u unpacker) error {
+	err := m.prepareFolder(l, s, art, u)
+	if err == nil && s.Kind == "neoforge" {
+		err = m.runInstaller(l, s)
+	}
+	return err
+}
+
 // prepareFolder writes the files a server needs before its first start. This
 // is the only time the control service writes into a server's folder. Once the
 // game account owns it, a plugin could plant a link there and trick a root
 // process into overwriting a system file.
-func (m *Manager) prepareFolder(l *Live, s *ServerConfig, art *Artifact, pk *pack) error {
+func (m *Manager) prepareFolder(l *Live, s *ServerConfig, art *Artifact, pk unpacker) error {
 	dir := m.cfg.serverDir(s.ID)
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return err
@@ -280,7 +306,7 @@ func (m *Manager) prepareFolder(l *Live, s *ServerConfig, art *Artifact, pk *pac
 	if s.Kind == "neoforge" {
 		jar = neoforgeInstaller
 	}
-	err := download(ctx, art, filepath.Join(dir, jar), func(done, total int64) {
+	err := m.fetch(ctx, art, filepath.Join(dir, jar), func(done, total int64) {
 		if total > 0 {
 			l.mu.Lock()
 			l.progress = int(done * 100 / total)
@@ -296,7 +322,7 @@ func (m *Manager) prepareFolder(l *Live, s *ServerConfig, art *Artifact, pk *pac
 		return err
 	}
 	if pk != nil {
-		l.addLine("[BasaltOS] Unpacking the server pack")
+		l.addLine("[BasaltOS] Unpacking the files")
 		if err := pk.unpack(dir); err != nil {
 			return err
 		}
@@ -982,11 +1008,16 @@ type ServerView struct {
 	Relay      bool          `json:"relay"`
 	RelayName  string        `json:"relayName,omitempty"` // the address the relay gave, before .play.basaltos.app
 	RelayAsk   string        `json:"relayAsk,omitempty"`
-	Internet   *InternetView `json:"internet,omitempty"` // the router forward, while there is one
+	LastBackup int64         `json:"lastBackup,omitempty"` // Unix seconds
+	Internet   *InternetView `json:"internet,omitempty"`   // the router forward, while there is one
 }
 
 func (m *Manager) views() []ServerView {
 	out := []ServerView{}
+	var last map[string]int64
+	if m.lastBackup != nil {
+		last = m.lastBackup()
+	}
 	for _, s := range m.store.view().Servers {
 		l := m.get(s.ID)
 		if l == nil {
@@ -996,7 +1027,7 @@ func (m *Manager) views() []ServerView {
 		v := ServerView{ID: s.ID, Name: s.Name, Kind: s.Kind, Version: s.Version, Build: s.Build, Channel: s.Channel,
 			Port: s.Port, MemoryMB: s.MemoryMB, Status: l.status, Message: l.message, Progress: l.progress,
 			Seconds: int(time.Since(l.since).Seconds()), Players: l.players, Ports: append([]PortRule{}, s.Ports...), Changed: l.changed, Public: s.Public, Relay: s.Relay,
-			RelayName: s.RelayName, RelayAsk: s.RelayAsk}
+			RelayName: s.RelayName, RelayAsk: s.RelayAsk, LastBackup: last[s.ID]}
 		if l.status.alive() {
 			v.ReservedMB = memoryLimit(s.MemoryMB)
 		}

@@ -32,6 +32,7 @@ type App struct {
 	ts      *Tailscale
 	certs   *Certs // nil if HTTPS could not be set up
 	upd     *Updates
+	backups *Backups
 	setupMu sync.Mutex
 	addonMu sync.Mutex // one add-on change at a time
 }
@@ -45,7 +46,20 @@ func runDaemon(cfg Config) error {
 		return err
 	}
 	a := &App{cfg: cfg, store: st, auth: newAuth(), mgr: newManager(cfg, st), stats: &Sampler{}, wifi: newWifi(cfg), ts: newTailscale(cfg, st)}
-	a.upd = newUpdates(cfg, st, func() error { return a.power("reboot") })
+	a.backups = newBackups(cfg, st, a.mgr)
+	a.mgr.lastBackup = a.backups.lastBackup
+	a.upd = newUpdates(cfg, st, func() error {
+		// Every server is backed up once it has stopped, so a world is safe
+		// even if the update went wrong.
+		go func() {
+			a.mgr.stopAll()
+			a.backups.all("before-update", false)
+			if err := a.power("reboot"); err != nil {
+				log.Print(err)
+			}
+		}()
+		return nil
+	})
 	a.upd.resume()
 	if err := a.mgr.refreshFirewall(); err != nil {
 		log.Print(err) // the web page must still come up, so it can be fixed
@@ -107,6 +121,7 @@ func runDaemon(cfg Config) error {
 	}
 	go a.ts.resume()
 	go a.upd.run(ctx)
+	go a.backups.run(ctx)
 	if a.certs != nil {
 		go a.certs.keepTailscaleCert(ctx, a.ts)
 	}
@@ -249,6 +264,17 @@ func (a *App) routes() http.Handler {
 			replyErr(w, 400, errors.New("Type the server's exact name to delete it."))
 			return
 		}
+		// A last backup, kept like the others, in case it was a mistake.
+		if l := a.mgr.get(s.ID); l != nil && s.Installed {
+			l.mu.Lock()
+			alive := l.status.alive() || l.status == Installing
+			l.mu.Unlock()
+			if !alive {
+				if _, err := a.backups.backup(s.ID, "before-delete"); err != nil {
+					log.Printf("backup before deleting %s: %v", s.ID, err)
+				}
+			}
+		}
 		done(w, a.mgr.remove(s.ID))
 	}))
 	mux.HandleFunc("GET /api/servers/{id}/console", a.protect(a.console))
@@ -274,7 +300,7 @@ func (a *App) routes() http.Handler {
 }
 
 func (a *App) setup(w http.ResponseWriter, r *http.Request) {
-	var req struct{ Code, Password string }
+	var req struct{ Code, Password, Zone string }
 	if !readBody(w, r, &req) {
 		return
 	}
@@ -306,11 +332,12 @@ func (a *App) setup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.auth.signIn(w, r)
+	a.noteZone(req.Zone)
 	done(w, nil)
 }
 
 func (a *App) login(w http.ResponseWriter, r *http.Request) {
-	var req struct{ Password string }
+	var req struct{ Password, Zone string }
 	if !readBody(w, r, &req) {
 		return
 	}
@@ -329,7 +356,22 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.auth.signIn(w, r)
+	a.noteZone(req.Zone)
 	done(w, nil)
+}
+
+// noteZone remembers the person's time zone, which their browser knows and
+// the machine doesn't, so nightly backups run at night for them.
+func (a *App) noteZone(z string) {
+	if z == "" || len(z) > 64 || z == a.store.view().Zone {
+		return
+	}
+	if _, err := time.LoadLocation(z); err != nil {
+		return
+	}
+	if err := a.store.update(func(s *Settings) { s.Zone = z }); err != nil {
+		log.Printf("saving the time zone: %v", err)
+	}
 }
 
 // console streams a server's output to the browser as it happens.
