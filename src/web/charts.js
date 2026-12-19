@@ -104,9 +104,8 @@ function systemPage() {
     power("reboot", "Restart machine", "Every world is saved first. Players are disconnected, and servers that are running come back by themselves."),
     power("poweroff", "Shut down machine", "Every world is saved first. You'll need to press the power button to turn it on again."))), err, h("div.charts", {}, cpu, mem, net, disk),
     h("section", {}, h("h2", {}, "Processor threads"), cores),
-    h("div.columns", {}, h("section", {}, h("h2", {}, "Hardware"), hard), h("section", {}, h("h2", {}, "BasaltOS"), soft, h("h2", {}, "Network"), where)),
-    h("section.wifi", {}, h("h2", {}, "Wi-Fi"), wifiSection()),
-    h("section", {}, h("h2", {}, "Tailscale"), tailscaleSection()));
+    h("div.columns", {}, h("section", {}, h("h2", {}, "Hardware"), hard), h("section", {}, h("h2", {}, "BasaltOS"), soft), h("section", {}, h("h2", {}, "Network"), where)),
+    h("div.columns", {}, h("section.wifi", {}, h("h2", {}, "Wi-Fi"), wifiSection()), h("section", {}, h("h2", {}, "Tailscale"), tailscaleSection())));
   let drawn = "";
   pollPath("/machine", 2, (m, e) => {
     setText(err, e ? e.message : "");

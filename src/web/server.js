@@ -209,6 +209,7 @@ function performanceTab(body, server) {
 // ---- Settings -------------------------------------------------------------
 
 function settingsTab(body, server) {
+  body.classList.add("flow"); // its sections sit side by side when there's room
   const path = serverPath(server.id);
   const port = h("input.short", { type: "number", min: 1024, max: 65535, required: true, value: server.port });
   const mem = h("input", { type: "range", min: 1024, max: Math.max(1024, server.memoryMB), step: 256 });
