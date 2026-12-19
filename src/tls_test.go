@@ -162,3 +162,43 @@ func TestTailscaleCertNameChecked(t *testing.T) {
 		}
 	}
 }
+
+// Joining Tailscale gets the certificate at once, not at the next check.
+func TestCertificateRightAfterJoining(t *testing.T) {
+	ts, f := fakeTailscale(t)
+	_ = f
+	c, err := newCerts(ts.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.changed = c.poke
+	inner := ts.cli
+	ts.cli = func(ctx context.Context, args ...string) ([]byte, error) {
+		if args[0] != "cert" {
+			return inner(ctx, args...)
+		}
+		cp, kp := testCert(t, "mc.tail1234.ts.net", time.Now().Add(90*24*time.Hour))
+		for _, a := range args {
+			if p, ok := strings.CutPrefix(a, "--cert-file="); ok {
+				os.WriteFile(p, cp, 0o644)
+			}
+			if p, ok := strings.CutPrefix(a, "--key-file="); ok {
+				os.WriteFile(p, kp, 0o600)
+			}
+		}
+		return nil, nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go c.keepTailscaleCert(ctx, ts)
+	time.Sleep(50 * time.Millisecond) // its first look finds Tailscale off
+	if err := ts.join("tskey-auth-kXYZ123-ABCDEFGHIJKLMNOP", "mc"); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if name, _ := c.secureName(); name == "mc.tail1234.ts.net" {
+			return
+		}
+	}
+	t.Fatal("no certificate right after joining")
+}
