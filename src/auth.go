@@ -154,7 +154,9 @@ func clientIP(r *http.Request) string {
 	return host
 }
 
-func (a *Auth) signIn(w http.ResponseWriter) {
+// signIn marks the cookie Secure over HTTPS, so a session made there is never
+// sent over plain HTTP.
+func (a *Auth) signIn(w http.ResponseWriter, r *http.Request) {
 	tok := make([]byte, 32)
 	rand.Read(tok)
 	value := hex.EncodeToString(tok)
@@ -167,7 +169,7 @@ func (a *Auth) signIn(w http.ResponseWriter) {
 	}
 	a.sessions[sha256.Sum256([]byte(value))] = now.Add(sessionTTL)
 	a.mu.Unlock()
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: value, Path: "/", HttpOnly: true,
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: value, Path: "/", HttpOnly: true, Secure: r.TLS != nil,
 		SameSite: http.SameSiteStrictMode, MaxAge: int(sessionTTL.Seconds())})
 }
 

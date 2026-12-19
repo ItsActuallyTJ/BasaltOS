@@ -14,7 +14,8 @@ type SystemView struct {
 	Version       string   `json:"version"`
 	Hostname      string   `json:"hostname"`
 	Addresses     []string `json:"addresses"`
-	Address       string   `json:"address"` // set when Addresses do not work from outside
+	Address       string   `json:"address"`           // set when Addresses do not work from outside
+	TLSPort       int      `json:"tlsPort,omitempty"` // the web page over HTTPS, when it is
 	BehindNAT     bool     `json:"behindNAT"`
 	FirewallDown  bool     `json:"firewallDown"`
 	Wifi          bool     `json:"wifi"` // has a Wi-Fi adapter

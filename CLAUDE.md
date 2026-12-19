@@ -59,6 +59,10 @@ Use the quickest one that covers the change.
   open, including its UDP port while it is set up. It runs as root but
   sandboxed: network rights only, and it can write just its state and socket
   (`tailscale.go`).
+- **The web page also answers over HTTPS**, on a certificate the machine makes
+  (`/data/system/tls`, key 0600), or Tailscale's for its ts.net name. HTTPS is
+  a second door: if it fails to open, plain HTTP must still work. Sessions
+  made over HTTPS get a `Secure` cookie (`tls.go`).
 - **The worlds partition is sacred.** Updates rewrite partitions 1 and 2 only,
   and their size can't change without breaking updates of existing machines.
 - **Settings are read by newer versions.** Add fields to `Settings`, don't

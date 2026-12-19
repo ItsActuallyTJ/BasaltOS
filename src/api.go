@@ -95,7 +95,11 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 
 	// ---- Tailscale
 	mux.HandleFunc("GET /api/tailscale", a.protect(func(w http.ResponseWriter, r *http.Request) {
-		reply(w, 200, a.ts.status())
+		v := a.ts.status()
+		if a.certs != nil && v.State == "connected" {
+			v.Secure, v.CertProblem = a.certs.secureName()
+		}
+		reply(w, 200, v)
 	}))
 	mux.HandleFunc("POST /api/tailscale/join", a.protect(func(w http.ResponseWriter, r *http.Request) {
 		var req struct{ Key, Name string }
@@ -288,6 +292,9 @@ func handled(rules []PortRule, l Listener) bool {
 func (a *App) system() SystemView {
 	v := systemView(a.cfg)
 	v.FirewallDown = a.mgr.firewallDown.Load()
+	if a.certs != nil {
+		v.TLSPort = a.cfg.tlsPort()
+	}
 	if h, _, _ := a.stats.machine(); len(h.CPU) > 0 {
 		v.CPUPercent = int(h.CPU[len(h.CPU)-1] + .5)
 	}
