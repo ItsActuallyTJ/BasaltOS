@@ -1,0 +1,41 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(go test:*)",
+      "Bash(go vet:*)",
+      "Bash(gofmt -l:*)",
+      "Bash(node --check:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)"
+    ],
+    "ask": [
+      "Bash(scripts/build.sh:*)",
+      "Bash(sudo:*)"
+    ],
+    "deny": [
+      "Bash(dd:*)",
+      "Bash(sudo dd:*)",
+      "Bash(mkfs:*)",
+      "Bash(mkfs.*:*)",
+      "Bash(sudo mkfs:*)",
+      "Bash(sudo mkfs.*:*)",
+      "Bash(sfdisk:*)",
+      "Bash(sudo sfdisk:*)",
+      "Bash(scripts/run-vm.sh --fresh:*)"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v gofmt >/dev/null || exit 0; cd \"$CLAUDE_PROJECT_DIR/src\" && gofmt -l . | xargs -r gofmt -w"
+          }
+        ]
+      }
+    ]
+  }
+}

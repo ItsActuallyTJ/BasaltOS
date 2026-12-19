@@ -119,9 +119,10 @@ func (p *Portmap) step(now time.Time) {
 	defer p.talk.Unlock()
 	want := p.wanted()
 	type job struct {
-		id   string
-		port int
-		name string
+		id     string
+		port   int
+		name   string
+		mapped bool // the router holds it from before, even if renewing fails
 	}
 	var drops []forward
 	var jobs []job
@@ -139,7 +140,7 @@ func (p *Portmap) step(now time.Time) {
 			p.fwd[id] = f
 		}
 		if !now.Before(f.renew) {
-			jobs = append(jobs, job{id, w.port, w.name})
+			jobs = append(jobs, job{id, w.port, w.name, f.mapped})
 		}
 	}
 	p.mu.Unlock()
@@ -150,6 +151,7 @@ func (p *Portmap) step(now time.Time) {
 	for _, j := range jobs {
 		res := forward{port: j.port}
 		p.open(&res, j.name, now)
+		res.mapped = res.mapped || j.mapped
 		p.mu.Lock()
 		if f := p.fwd[j.id]; f != nil && f.port == j.port {
 			*f = res
@@ -208,6 +210,9 @@ func (p *Portmap) router(now time.Time) router {
 }
 
 func (p *Portmap) drop(f *forward) {
+	if f.mapped && p.r == nil {
+		p.router(time.Now()) // a failed renewal forgot the router; the forward is still there
+	}
 	if f.mapped && p.r != nil {
 		if err := p.r.remove(f.port); err != nil {
 			log.Printf("port forwarding: removing port %d: %v", f.port, err)

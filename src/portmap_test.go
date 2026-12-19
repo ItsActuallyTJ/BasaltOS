@@ -230,6 +230,27 @@ func TestPortmapLoop(t *testing.T) {
 	}
 }
 
+// A forward the router accepted is still removed when the server stops, even
+// if renewing it failed in between.
+func TestPortmapRemovesAfterFailedRenewal(t *testing.T) {
+	want := map[string]wantedForward{"a": {port: 25565, name: "A"}}
+	r := &fakeRouter{ext: "203.0.113.7"}
+	p := newPortmap(func() map[string]wantedForward { return want })
+	p.discover = func() (router, error) { return r, nil }
+	now := time.Unix(1e9, 0)
+	p.step(now)
+	r.failed = true
+	p.step(now.Add(31 * time.Minute))
+	if v := p.view("a"); v == nil || v.Problem == "" {
+		t.Fatalf("renewal didn't fail: %+v", v)
+	}
+	delete(want, "a")
+	p.step(now.Add(32 * time.Minute))
+	if len(r.gone) != 1 || r.gone[0] != 25565 {
+		t.Errorf("forward left on the router: removed %v", r.gone)
+	}
+}
+
 func TestPortmapProblems(t *testing.T) {
 	want := map[string]wantedForward{"a": {port: 25565, name: "A"}}
 	check := func(r *fakeRouter, contains string) {
