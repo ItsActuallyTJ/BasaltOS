@@ -17,7 +17,8 @@ Use the quickest one that covers the change.
 | Look around inside | `scripts/build.sh --dev && scripts/run-vm.sh --dev` (root shell) |
 | Installer | `scripts/build.sh --iso`, then boot the ISO in a VM, both as USB stick and as CD |
 
-- `scripts/build.sh` uses sudo. Ask before running it.
+- `scripts/build.sh` uses sudo. Ask before running it. `.claude/settings.json`
+  enforces this and the rules below.
 - `scripts/run-vm.sh --fresh` deletes the worlds in the VM. Use `--update`.
 - Never write to a real disk or USB stick. No `dd`, `sfdisk` or `mkfs` on
   anything under `/dev`. The person does that.
@@ -82,6 +83,17 @@ Use the quickest one that covers the change.
 - The ISO's boot files must sit inside its file system. Appended as a separate
   partition they work from USB but not from a CD.
 - Dependencies in a systemd unit can't be cleared with a drop-in file.
+- Tests also run inside the image build, which has no network. A test that
+  talks to a local test server passed on a PC and failed there. Feed fakes
+  through `http.RoundTripper` or function fields instead, and check with
+  `unshare -rn sh -c 'ip link set lo up; go test ./...'`.
+- `basaltd` runs with `ProtectSystem=strict`: it can write only `/data` and
+  `/run/basalt`. Anything it must run unconfined, like Tailscale, starts as
+  its own unit through `systemd-run`.
+- The web files are embedded when the program is built. Restart
+  `go run . daemon` to see a change.
+- iwd joins a known network with every Wi-Fi adapter. Two on one network gave
+  the box two equal routes and stalled downloads, so `Wifi.useOne` keeps one.
 - Ventoy boots the ISO's boot file but can't present the ISO as a disc,
   because that file is sealed. So the installer looks for the ISO file on the
   stick itself (`install_media.go`). Keep the ISO's name starting `basaltos`.
