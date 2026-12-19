@@ -31,6 +31,7 @@ type App struct {
 	wifi    *Wifi
 	ts      *Tailscale
 	certs   *Certs // nil if HTTPS could not be set up
+	upd     *Updates
 	setupMu sync.Mutex
 	addonMu sync.Mutex // one add-on change at a time
 }
@@ -44,6 +45,8 @@ func runDaemon(cfg Config) error {
 		return err
 	}
 	a := &App{cfg: cfg, store: st, auth: newAuth(), mgr: newManager(cfg, st), stats: &Sampler{}, wifi: newWifi(cfg), ts: newTailscale(cfg, st)}
+	a.upd = newUpdates(cfg, st, func() error { return a.power("reboot") })
+	a.upd.resume()
 	if err := a.mgr.refreshFirewall(); err != nil {
 		log.Print(err) // the web page must still come up, so it can be fixed
 	}
@@ -103,6 +106,7 @@ func runDaemon(cfg Config) error {
 		}
 	}
 	go a.ts.resume()
+	go a.upd.run(ctx)
 	if a.certs != nil {
 		go a.certs.keepTailscaleCert(ctx, a.ts)
 	}

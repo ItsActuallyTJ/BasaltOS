@@ -71,6 +71,13 @@ Use the quickest one that covers the change.
   it's open to anyone (`relay_*.go`, `deploy/relay`). The relay is updated in
   minutes, boxes only when their owner installs a new ISO, so protocol changes
   must stay additive: a box from any earlier release keeps working.
+- **Updates over the network are signed and never automatic.** A box installs
+  only a release whose manifest verifies against `updatePublicKey`, with every
+  file's checksum, and only when the person presses the button. It never
+  downgrades. The updater writes the system partition first and the boot
+  partition last, so an interrupted update starts the updater again
+  (`update*.go`, `scripts/update-test.sh`). Never put the private key in the
+  repository.
 - **The worlds partition is sacred.** Updates rewrite partitions 1 and 2 only,
   and their size can't change without breaking updates of existing machines.
 - **Settings are read by newer versions.** Add fields to `Settings`, don't

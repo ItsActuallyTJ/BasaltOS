@@ -45,6 +45,7 @@ Minecraft, the server address is `localhost`.
 | `scripts/run-vm.sh --fresh` | Starts over, deleting the worlds in it |
 | `scripts/build.sh --dev`, then `scripts/run-vm.sh --dev` | A version with a root shell in your terminal. Never share this one, it has no password |
 | `scripts/boot-test.sh` | Checks that your build starts, in a throwaway VM |
+| `scripts/build.sh --iso`, then `scripts/update-test.sh` | Stages your build as an update in a throwaway VM and checks the updater applies it |
 | `scripts/build.sh --iso`, then `scripts/run-vm.sh --install` | Starts a blank VM from the installer, as a real PC would. `--installed` starts it again later |
 | `QEMU_ARGS="-display vnc=127.0.0.1:0"` | Shows the VM's screen over VNC instead of a window, for a machine you reach over SSH |
 
@@ -97,6 +98,7 @@ draws the status screen.
 | `src/tailscale.go` | Joining the person's own Tailscale network, for relays they run elsewhere |
 | `src/tls.go` | The web page over HTTPS: the machine's own certificate, or Tailscale's |
 | `src/relay_*.go` | BasaltOS Relay: the protocol, the relay server (`basalt relay`) and the box's side |
+| `src/update*.go` | Updates over the network: signed manifests, the box's download, and the updater that writes them |
 | `deploy/relay/` | Setting up the relay on a rented server |
 | `src/web/` | The web page: plain HTML, CSS and JavaScript, no build step |
 | `mkosi.conf`, `mkosi.*/` | What goes into the system, and its disk layout |
@@ -127,10 +129,18 @@ screenshots. Open `site/index.html` in a browser to see changes. Merging to
 ## Releases
 
 1. Set `ImageVersion=` in `mkosi.conf` and merge it.
-2. Push a tag such as `v0.4.0`. GitHub builds the ISO and drafts a release.
-3. Install that ISO on a real PC before publishing.
+2. Push a tag such as `v0.4.0`. GitHub builds the ISO, tries the update in a
+   VM, signs it and drafts a release. A tag such as `v0.4.1-rc1` makes a test
+   version, which boxes see only with "Offer test versions" on.
+3. Install that ISO on a real PC before publishing. Boxes are offered the
+   update as soon as the release is published, not while it is a draft.
 4. The ISO contains Debian packages under the GPL and other licenses. Make their
    source available along with it.
+
+The update is signed with `BASALT_UPDATE_KEY`, a secret of the repository holding
+an ed25519 key in PEM form. Its public half is in `src/update_key.go`, and a
+release whose signature doesn't match it is refused by every box. Keep a copy of
+the private key somewhere safe: boxes can only move to a new key through an ISO.
 
 To try a branch on a real PC without releasing it, open the Release workflow on
 the Actions page and press **Run workflow**. Its ISO lands in a hidden draft

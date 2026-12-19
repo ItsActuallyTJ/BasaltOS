@@ -227,3 +227,8 @@ dialog form { display: grid; gap: 1.1rem; }
 @media (prefers-reduced-motion: no-preference) {
   .bed .col { transition: transform .5s cubic-bezier(.2, .8, .3, 1); }
 }
+
+/* Updates */
+p.good { color: var(--moss); font-weight: 700; }
+progress { display: block; width: 100%; max-width: 24rem; height: .7rem; accent-color: var(--tide); margin: .4rem 0; }
+.row a { align-self: center; }

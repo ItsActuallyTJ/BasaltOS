@@ -67,8 +67,11 @@ hosting bill.
    setup code next to it. No cable? Press **W** on the PC's keyboard to join
    Wi-Fi first.
 
-To update later, start from a newer stick and choose **Update**. It replaces the
-system and keeps your worlds.
+To update later, open **System** in the web page and press **Download**, then
+**Restart and update** when a new version is out. It takes a few minutes, keeps
+your worlds and settings, and only happens when you press the button. Every
+update is signed, and the machine checks the signature before changing
+anything. A newer USB stick works too: choose **Update** instead of **Erase**.
 
 Just curious? [Try it in a virtual machine](CONTRIBUTING.md#try-it-in-a-virtual-machine) first.
 
@@ -123,7 +126,7 @@ copy of the game.
 ## What's next
 
 - [ ] Backups to a second disk, a USB drive or your own cloud storage
-- [ ] Updates from the web page
+- [x] Updates from the web page
 - [ ] Whitelist, operators and bans without typing commands
 - [ ] Discord alerts when a server crashes or the disk fills up
 
