@@ -54,7 +54,8 @@ hosting bill.
    [build the ISO](CONTRIBUTING.md#build-the-installer) on Ubuntu or Debian, which
    takes about five minutes.
 2. **Write it to a USB stick** with [balenaEtcher](https://etcher.balena.io), or
-   with Rufus in DD image mode.
+   with Rufus in DD image mode. On a [Ventoy](https://www.ventoy.net) stick, just
+   copy the ISO file onto it.
 3. **Turn off Secure Boot** in the PC's BIOS, then start it from the stick.
 4. **Choose a disk.** Everything on it is erased, so the installer makes you
    confirm.

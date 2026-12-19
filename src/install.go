@@ -424,32 +424,6 @@ func (s *installer) stuck(lines ...string) {
 	reboot()
 }
 
-func reboot() {
-	_ = syscall.Unmount(mediaDir, syscall.MNT_DETACH)
-	_ = exec.Command("systemctl", "reboot").Run()
-	select {}
-}
-
-func findMedia() (string, *Payload, error) {
-	_ = os.MkdirAll(mediaDir, 0o755)
-	link := "/dev/disk/by-label/" + mediaLabel
-	for i := 0; i < 60; i++ { // USB sticks can take a while to appear
-		if dev, err := filepath.EvalSymlinks(link); err == nil {
-			if err := syscall.Mount(dev, mediaDir, "iso9660", syscall.MS_RDONLY, ""); err != nil && err != syscall.EBUSY {
-				return "", nil, err
-			}
-			var p Payload
-			b, err := os.ReadFile(filepath.Join(mediaDir, "basaltos.json"))
-			if err == nil {
-				err = json.Unmarshal(b, &p)
-			}
-			return dev, &p, err
-		}
-		time.Sleep(500 * time.Millisecond)
-	}
-	return "", nil, errors.New("not found")
-}
-
 func runInstaller() error {
 	if readLine("/usr/lib/basalt-installer") == "" {
 		return errors.New("this only runs from the installer USB stick")
@@ -464,9 +438,8 @@ func runInstaller() error {
 	media, p, err := findMedia()
 	if err != nil {
 		s.stuck(cRed+"The installer can't find its own files."+cReset, "",
-			"Make the USB stick again by writing the ISO straight to it, for example with",
-			"balenaEtcher, or Rufus in \"DD image\" mode. Copying the ISO onto it as a file",
-			"doesn't work.")
+			"Write the ISO straight to the USB stick with balenaEtcher or Rufus in \"DD image\"",
+			"mode. On a Ventoy stick, the ISO file's name must start with basaltos.")
 	}
 	for {
 		d, update := s.pickDisk(media, p)

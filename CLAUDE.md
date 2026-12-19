@@ -73,6 +73,9 @@ Use the quickest one that covers the change.
 - The ISO's boot files must sit inside its file system. Appended as a separate
   partition they work from USB but not from a CD.
 - Dependencies in a systemd unit can't be cleared with a drop-in file.
+- Ventoy boots the ISO's boot file but can't present the ISO as a disc,
+  because that file is sealed. So the installer looks for the ISO file on the
+  stick itself (`install_media.go`). Keep the ISO's name starting `basaltos`.
 
 ## Style
 
