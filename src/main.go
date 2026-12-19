@@ -30,10 +30,12 @@ func main() {
 		err = runInstaller()
 	case "relay":
 		err = runRelay(os.Args[2:])
+	case "update-sign":
+		err = runUpdateSign(os.Args[2:])
 	case "version":
 		fmt.Println(version)
 	default:
-		fmt.Fprintln(os.Stderr, "usage: basalt daemon|console|install|relay|version")
+		fmt.Fprintln(os.Stderr, "usage: basalt daemon|console|install|relay|update-sign|version")
 		os.Exit(2)
 	}
 	if err != nil {

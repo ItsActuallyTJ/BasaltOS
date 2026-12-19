@@ -36,6 +36,7 @@ type Payload struct {
 	Version string `json:"version"`
 	Size    int64  `json:"size"`
 	SHA256  string `json:"sha256"`
+	Image   string `json:"image,omitempty"` // an update staged on the box: the compressed image's file name
 }
 
 // ---- Disks ---------------------------------------------------------------
@@ -242,51 +243,85 @@ func (w *regionWriter) Write(b []byte) (int, error) {
 // copyImage unpacks the image onto the disk and reads it back to make sure
 // the disk really holds it. update leaves everything but the system alone.
 func copyImage(src io.Reader, size int64, want string, disk *os.File, update bool, progress func(stage string, part float64)) error {
-	head := make([]byte, gptSize)
-	whole := sha256.New()
-	in := io.TeeReader(src, whole)
-	if _, err := io.ReadFull(in, head); err != nil {
-		return errors.New("the USB stick could not be read")
-	}
-	parts, err := parseGPT(head)
+	img, err := startImage(src)
 	if err != nil {
-		return fmt.Errorf("the image on the USB stick is damaged: %w", err)
+		return err
 	}
 	keep := []partition{{start: 0, size: size}}
 	if update {
-		old := make([]byte, gptSize)
-		if _, err := disk.ReadAt(old, 0); err != nil {
+		if err := img.fitsOn(disk); err != nil {
 			return err
 		}
-		have, err := parseGPT(old)
-		if err == nil {
-			err = canUpdate(have, parts)
-		}
-		if err != nil {
-			return err
-		}
-		keep = parts
+		keep = img.parts
 	}
+	if err := img.write(size, want, disk, keep, "Writing", progress); err != nil {
+		return err
+	}
+	if update { // the boot files look the system up by this id
+		if err := setPartitionIDs(disk, img.parts, 0, 1); err != nil {
+			return err
+		}
+	}
+	return disk.Sync()
+}
+
+// imageStream is a system image being read, with its partition table.
+type imageStream struct {
+	in    io.Reader
+	whole hash.Hash
+	head  []byte
+	parts []partition
+}
+
+func startImage(src io.Reader) (*imageStream, error) {
+	img := &imageStream{head: make([]byte, gptSize), whole: sha256.New()}
+	img.in = io.TeeReader(src, img.whole)
+	if _, err := io.ReadFull(img.in, img.head); err != nil {
+		return nil, errors.New("the system image could not be read")
+	}
+	var err error
+	if img.parts, err = parseGPT(img.head); err != nil {
+		return nil, fmt.Errorf("the system image is damaged: %w", err)
+	}
+	return img, nil
+}
+
+// fitsOn checks the disk's BasaltOS can be updated in place with this image.
+func (img *imageStream) fitsOn(disk io.ReaderAt) error {
+	old := make([]byte, gptSize)
+	if _, err := disk.ReadAt(old, 0); err != nil {
+		return err
+	}
+	have, err := parseGPT(old)
+	if err == nil {
+		err = canUpdate(have, img.parts)
+	}
+	return err
+}
+
+// write copies the parts of the image inside keep to the disk, checks the
+// whole image against its checksum, and reads keep back from the disk.
+func (img *imageStream) write(size int64, want string, disk *os.File, keep []partition, stage string, progress func(stage string, part float64)) error {
 	w := &regionWriter{disk: disk, keep: keep, sum: sha256.New()}
-	if _, err := w.Write(head); err != nil {
+	if _, err := w.Write(img.head); err != nil {
 		return writeError(err)
 	}
 	buf := make([]byte, 4<<20)
 	for {
-		n, err := io.ReadFull(in, buf)
+		n, err := io.ReadFull(img.in, buf)
 		if _, werr := w.Write(buf[:n]); werr != nil {
 			return writeError(werr)
 		}
-		progress("Writing", float64(w.pos)/float64(size))
+		progress(stage, float64(w.pos)/float64(size))
 		if err == io.EOF || err == io.ErrUnexpectedEOF {
 			break
 		}
 		if err != nil {
-			return errors.New("the USB stick could not be read")
+			return errors.New("the system image could not be read")
 		}
 	}
-	if w.pos != size || hex.EncodeToString(whole.Sum(nil)) != want {
-		return errors.New("the image on the USB stick is damaged. Make the stick again and repeat this, because the disk is incomplete now")
+	if w.pos != size || hex.EncodeToString(img.whole.Sum(nil)) != want {
+		return errors.New("the system image is damaged. Repeat this with a good copy, because the disk is incomplete now")
 	}
 	progress("Finishing", 1)
 	if err := disk.Sync(); err != nil {
@@ -314,13 +349,17 @@ func copyImage(src io.Reader, size int64, want string, disk *os.File, update boo
 	if !bytes.Equal(check.Sum(nil), w.sum.Sum(nil)) {
 		return errors.New("the disk did not keep what was written to it. It may be failing")
 	}
-	if update { // the boot files look the system up by this id
-		for i, p := range parts {
-			n := fmt.Sprint(i + 1)
-			for _, a := range [][]string{{"--part-uuid", disk.Name(), n, p.uuid}, {"--part-label", disk.Name(), n, p.label}} {
-				if out, err := exec.Command("sfdisk", append([]string{"--quiet", "--no-reread", "--no-tell-kernel"}, a...)...).CombinedOutput(); err != nil {
-					return fmt.Errorf("the partition table could not be updated: %s", bytes.TrimSpace(out))
-				}
+	return nil
+}
+
+// setPartitionIDs gives the disk's partitions the image's ids and names.
+// The boot files look the system up by them. which counts from 0.
+func setPartitionIDs(disk *os.File, parts []partition, which ...int) error {
+	for _, i := range which {
+		p, n := parts[i], fmt.Sprint(i+1)
+		for _, a := range [][]string{{"--part-uuid", disk.Name(), n, p.uuid}, {"--part-label", disk.Name(), n, p.label}} {
+			if out, err := exec.Command("sfdisk", append([]string{"--quiet", "--no-reread", "--no-tell-kernel"}, a...)...).CombinedOutput(); err != nil {
+				return fmt.Errorf("the partition table could not be updated: %s", bytes.TrimSpace(out))
 			}
 		}
 	}
@@ -333,7 +372,11 @@ func writeError(err error) error {
 
 // openImage starts unpacking the system image from the stick.
 func openImage() (io.Reader, func(), error) {
-	c := exec.Command("zstd", "-dcq", filepath.Join(mediaDir, "basaltos.raw.zst"))
+	return openImageFile(filepath.Join(mediaDir, "basaltos.raw.zst"))
+}
+
+func openImageFile(path string) (io.Reader, func(), error) {
+	c := exec.Command("zstd", "-dcq", path)
 	out, err := c.StdoutPipe()
 	if err == nil {
 		err = c.Start()
@@ -434,6 +477,10 @@ func runInstaller() error {
 	}
 	defer restore()
 	s := &installer{keys}
+	if bootedForUpdate() {
+		s.show("", "Starting the update...")
+		s.applyUpdate()
+	}
 	s.show("", "Starting the installer...")
 	media, p, err := findMedia()
 	if err != nil {

@@ -27,18 +27,44 @@ jobs:
         run: |
           version=$(sed -n 's/^ImageVersion=//p' mkosi.conf)
           test "v$version" = "$GITHUB_REF_NAME" || { echo "::error::The tag is $GITHUB_REF_NAME but mkosi.conf says $version"; exit 1; }
-      - run: sudo apt-get update && sudo apt-get install -y debian-archive-keyring qemu-system-x86 qemu-utils ovmf xorriso mtools dosfstools zstd
+      - run: sudo apt-get update && sudo apt-get install -y debian-archive-keyring qemu-system-x86 qemu-utils ovmf xorriso mtools dosfstools zstd fdisk jq e2fsprogs
       - run: sudo chmod 666 /dev/kvm
       - run: scripts/build.sh --iso
       - run: scripts/boot-test.sh
+      # Stages this release as an update in a VM and lets the updater apply it.
+      - run: scripts/update-test.sh
       # The same program runs BasaltOS Relay on a rented server (deploy/relay).
       - name: Build basalt for the relay
         run: cd src && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(sed -n 's/^ImageVersion=//p' ../mkosi.conf)" -o ../build/basalt-linux-amd64 .
+      # Boxes update over the network only from a release whose manifest is
+      # signed with this key (src/update_key.go holds the public half).
+      - name: Sign the update
+        env:
+          BASALT_UPDATE_KEY: ${{ secrets.BASALT_UPDATE_KEY }}
+        run: |
+          if [ -z "$BASALT_UPDATE_KEY" ]; then
+            echo "::warning::No BASALT_UPDATE_KEY secret, so boxes can't install this build over the network."
+            exit 0
+          fi
+          v=$(sed -n 's/^ImageVersion=//p' mkosi.conf)
+          build/basalt-linux-amd64 update-sign -version "$v" -image "build/basaltos-$v.raw.zst" -raw build/basaltos.raw -updater "build/basaltos-$v-updater.efi" -out build
+      - name: List the files to attach
+        run: |
+          ls build/*-installer.iso build/*-installer.iso.sha256 build/basalt-linux-amd64 > build/assets.txt
+          if [ -f build/basaltos-update.json ]; then
+            ls build/basaltos-update.json build/basaltos-update.json.sig build/basaltos-*.raw.zst build/basaltos-*-updater.efi >> build/assets.txt
+          fi
+          cat build/assets.txt
+      # A tag such as v0.4.1-rc1 is a test version: boxes see it only with
+      # "Offer test versions" switched on.
       - name: Draft the release
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes --title "BasaltOS ${GITHUB_REF_NAME#v}" build/*-installer.iso build/*-installer.iso.sha256 build/basalt-linux-amd64
+        run: |
+          pre=""
+          case "$GITHUB_REF_NAME" in *-*) pre=--prerelease ;; esac
+          gh release create "$GITHUB_REF_NAME" --draft $pre --verify-tag --generate-notes --title "BasaltOS ${GITHUB_REF_NAME#v}" $(cat build/assets.txt)
       - name: Replace the test build
         if: github.event_name == 'workflow_dispatch'
         env:
@@ -48,4 +74,4 @@ jobs:
           gh release create test-build --draft --prerelease --target "$GITHUB_SHA" \
             --title "Test build: $GITHUB_REF_NAME ${GITHUB_SHA::7}" \
             --notes "Built from $GITHUB_REF_NAME at $GITHUB_SHA for testing. Not a release." \
-            build/*-installer.iso build/*-installer.iso.sha256 build/basalt-linux-amd64
+            $(cat build/assets.txt)

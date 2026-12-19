@@ -13,9 +13,13 @@ PATH=$PATH:/usr/sbin:/sbin
 work=$(mktemp -d build/iso.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 
+# The compressed image and the installer are also what boxes download to
+# update over the network, so they are kept next to the ISO.
 echo "Compressing the system image"
 mkdir "$work/root"
-zstd -q -T0 -15 "$raw" -o "$work/root/basaltos.raw.zst"
+zstd -q -f -T0 -15 "$raw" -o "build/basaltos-$version.raw.zst"
+ln "build/basaltos-$version.raw.zst" "$work/root/basaltos.raw.zst"
+cp "$uki" "build/basaltos-$version-updater.efi"
 printf '{"version":"%s","size":%s,"sha256":"%s"}\n' "$version" "$(stat -c %s "$raw")" "$(sha256sum "$raw" | cut -d' ' -f1)" > "$work/root/basaltos.json"
 
 # The small FAT disk that a PC's firmware looks for, holding just the installer.

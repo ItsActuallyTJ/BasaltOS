@@ -123,6 +123,30 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 		done(w, a.ts.leave())
 	}))
 
+	// ---- Updates
+	mux.HandleFunc("GET /api/update", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, a.upd.view())
+	}))
+	mux.HandleFunc("POST /api/update/check", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		if err := a.upd.check(r.Context(), true); err != nil {
+			replyErr(w, http.StatusConflict, err)
+			return
+		}
+		reply(w, 200, a.upd.view())
+	}))
+	mux.HandleFunc("POST /api/update/download", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		done(w, a.upd.download())
+	}))
+	mux.HandleFunc("POST /api/update/install", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		done(w, a.upd.install())
+	}))
+	mux.HandleFunc("PUT /api/update/test", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ On bool }
+		if readBody(w, r, &req) {
+			done(w, a.upd.setTest(req.On))
+		}
+	}))
+
 	// ---- Wi-Fi
 	mux.HandleFunc("GET /api/wifi", a.protect(func(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, a.wifi.status(true))
