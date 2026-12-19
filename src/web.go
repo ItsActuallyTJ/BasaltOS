@@ -77,6 +77,11 @@ func runDaemon(cfg Config) error {
 	go a.stats.run(ctx, a.mgr)
 	go a.mgr.guardFirewall(ctx)
 	go a.wifi.keepOne(ctx)
+	a.ts.changed = func() {
+		if err := a.mgr.refreshFirewall(); err != nil {
+			log.Print(err)
+		}
+	}
 	go a.ts.resume()
 	if !cfg.Dev {
 		go a.mgr.portmap.run(ctx)

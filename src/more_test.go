@@ -184,11 +184,17 @@ func TestPortRules(t *testing.T) {
 }
 
 func TestFirewallIsValid(t *testing.T) {
-	rules := firewallRules(Config{Listen: ":80"}, []*ServerConfig{{Port: 25565, Ports: []PortRule{{Proto: "both", Port: 24454, To: 24454}, {Proto: "tcp", Port: 8124, To: 8123}}}})
-	for _, want := range []string{"tcp dport { 80, 24454, 25565 } accept", "udp dport { 24454, 25565 } accept", "tcp dport 8124 redirect to :8123", "policy drop"} {
+	servers := []*ServerConfig{{Port: 25565, Ports: []PortRule{{Proto: "both", Port: 24454, To: 24454}, {Proto: "tcp", Port: 8124, To: 8123}}}}
+	rules := firewallRules(Config{Listen: ":80"}, servers, firewallExtras{gameUID: 999, tailscale: true})
+	for _, want := range []string{"tcp dport { 80, 24454, 25565 } accept", "udp dport { 24454, 25565, 41641 } accept", "tcp dport 8124 redirect to :8123", "policy drop",
+		"meta skuid 999 tcp dport 80 fib daddr type local reject with tcp reset"} {
 		if !strings.Contains(rules, want) {
 			t.Errorf("missing %q in\n%s", want, rules)
 		}
+	}
+	plain := firewallRules(Config{Listen: ":80"}, servers, firewallExtras{gameUID: -1})
+	if strings.Contains(plain, "41641") || strings.Contains(plain, "skuid") {
+		t.Errorf("Tailscale's port or the game account rule without a reason:\n%s", plain)
 	}
 	if nft, err := exec.LookPath("nft"); err == nil && os.Getuid() == 0 && !testing.Short() {
 		c := exec.Command(nft, "-c", "-f", "-")

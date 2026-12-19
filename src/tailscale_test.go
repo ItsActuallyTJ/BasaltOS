@@ -255,3 +255,13 @@ func TestTailscaleDownloadChecked(t *testing.T) {
 		t.Error("a strange file name was accepted")
 	}
 }
+
+func TestTailscaledSandbox(t *testing.T) {
+	got := strings.Join(tailscaledSandbox(Config{DataDir: "/data", RunDir: "/run/basalt"}, "/data/system/tailscale/state"), "\n")
+	for _, want := range []string{"CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW", "ProtectSystem=strict",
+		"ReadWritePaths=/data/system/tailscale/state /run/basalt", "InaccessiblePaths=-/data/servers", "NoNewPrivileges=yes", "ProtectHome=yes"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("tailscaled's sandbox lacks %s", want)
+		}
+	}
+}

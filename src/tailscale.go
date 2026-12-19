@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -54,6 +55,9 @@ type Tailscale struct {
 	// fetch and daemon reach the outside world; tests replace them too.
 	fetch  func(ctx context.Context, url string) (io.ReadCloser, error)
 	daemon func() error
+	// changed runs after joining or leaving, so the firewall opens or closes
+	// Tailscale's port.
+	changed func()
 
 	mu      sync.Mutex
 	working string
@@ -158,7 +162,13 @@ func (t *Tailscale) connect(key, name string) error {
 	if err != nil {
 		return explainTailscale(out, err)
 	}
-	return t.store.update(func(s *Settings) { s.Tailscale = &TailscaleSettings{Enabled: true, Name: name} })
+	if err := t.store.update(func(s *Settings) { s.Tailscale = &TailscaleSettings{Enabled: true, Name: name} }); err != nil {
+		return err
+	}
+	if t.changed != nil {
+		t.changed()
+	}
+	return nil
 }
 
 // explainTailscale turns the command's complaint into something to act on.
@@ -194,7 +204,13 @@ func (t *Tailscale) leave() error {
 	t.mu.Lock()
 	t.failed = ""
 	t.mu.Unlock()
-	return t.store.update(func(s *Settings) { s.Tailscale.Enabled = false })
+	if err := t.store.update(func(s *Settings) { s.Tailscale.Enabled = false }); err != nil {
+		return err
+	}
+	if t.changed != nil {
+		t.changed()
+	}
+	return nil
 }
 
 func (t *Tailscale) status() TailscaleView {
@@ -363,7 +379,10 @@ func unpackTailscale(r io.Reader, want, bin string) error {
 }
 
 // startDaemon runs tailscaled as its own service, restarted if it stops, so
-// it keeps the machine on the network even while BasaltOS restarts.
+// it keeps the machine on the network even while BasaltOS restarts. It must
+// run as root to manage its network device, so it gets only the rights that
+// needs: network administration, its own state folder, and the run folder for
+// its socket.
 func (t *Tailscale) startDaemon() error {
 	if exec.Command("systemctl", "is-active", "--quiet", "basalt-tailscale.service").Run() == nil {
 		return nil
@@ -373,9 +392,13 @@ func (t *Tailscale) startDaemon() error {
 		return err
 	}
 	_ = exec.Command("systemctl", "reset-failed", "basalt-tailscale.service").Run()
-	out, err := exec.Command("systemd-run", "--unit=basalt-tailscale", "--description=Tailscale",
-		"--property=Restart=always", "--property=RestartSec=5",
-		filepath.Join(t.dir(), "bin", "tailscaled"), "--statedir="+state, "--socket="+t.socket(), "--tun=tailscale0").CombinedOutput()
+	args := []string{"--unit=basalt-tailscale", "--description=Tailscale"}
+	for _, p := range tailscaledSandbox(t.cfg, state) {
+		args = append(args, "--property="+p)
+	}
+	args = append(args, filepath.Join(t.dir(), "bin", "tailscaled"), "--statedir="+state, "--socket="+t.socket(),
+		"--tun=tailscale0", "--port="+strconv.Itoa(tailscalePort))
+	out, err := exec.Command("systemd-run", args...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
 	}
@@ -386,6 +409,21 @@ func (t *Tailscale) startDaemon() error {
 		time.Sleep(200 * time.Millisecond)
 	}
 	return errors.New("it didn't start")
+}
+
+// tailscaledSandbox keeps tailscaled away from the worlds: it may write only
+// its state and its socket.
+func tailscaledSandbox(cfg Config, state string) []string {
+	return []string{
+		"Restart=always", "RestartSec=5",
+		"CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW", "AmbientCapabilities=",
+		"ProtectSystem=strict", "ReadWritePaths=" + state + " " + cfg.RunDir,
+		"ProtectHome=yes", "PrivateTmp=yes", "NoNewPrivileges=yes",
+		"ProtectKernelModules=yes", "ProtectKernelLogs=yes", "ProtectControlGroups=yes",
+		"ProtectClock=yes", "ProtectHostname=yes", "RestrictSUIDSGID=yes",
+		"LockPersonality=yes", "RestrictRealtime=yes", "RestrictNamespaces=yes",
+		"InaccessiblePaths=-" + filepath.Join(cfg.DataDir, "servers"),
+	}
 }
 
 func fileExists(p string) bool {

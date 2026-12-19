@@ -661,7 +661,14 @@ func (m *Manager) setPublic(id string, open bool) error {
 	return nil
 }
 
-func (m *Manager) refreshFirewall() error { return applyFirewall(m.cfg, m.store.view().Servers) }
+func (m *Manager) refreshFirewall() error {
+	st := m.store.view()
+	x := firewallExtras{gameUID: -1, tailscale: st.Tailscale != nil && st.Tailscale.Enabled}
+	if uid, _, err := gameUser(m.cfg); err == nil {
+		x.gameUID = uid
+	}
+	return applyFirewall(m.cfg, st.Servers, x)
+}
 
 // syncPort makes the game's own settings agree with the panel.
 func (m *Manager) syncPort(s *ServerConfig) error {
