@@ -128,3 +128,7 @@ screenshots. Open `site/index.html` in a browser to see changes. Merging to
 3. Install that ISO on a real PC before publishing.
 4. The ISO contains Debian packages under the GPL and other licenses. Make their
    source available along with it.
+
+To try a branch on a real PC without releasing it, open the Release workflow on
+the Actions page and press **Run workflow**. Its ISO lands in a hidden draft
+release called "Test build", which each run replaces.

@@ -99,7 +99,8 @@ Use the quickest one that covers the change.
 
 Set `ImageVersion=` in `mkosi.conf`, merge, then push a tag such as `v0.4.0`.
 GitHub builds the ISO and drafts a release. Test that ISO on a real PC before
-publishing it.
+publishing it. For an ISO of any branch without a release, "Run workflow" on
+the Release workflow makes a hidden "Test build" draft.
 
 ## Next
 
