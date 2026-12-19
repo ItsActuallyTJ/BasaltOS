@@ -60,7 +60,9 @@ label > .hint { margin-top: .3rem; }
 .top button { color: var(--fog); font-weight: 400; }
 .top button:hover:not(:disabled) { background: #45504f; color: #fff; }
 .top :focus-visible { outline-color: var(--lichen); }
-main { max-width: 68rem; padding: 2rem clamp(1rem, 4vw, 3rem) 4rem; }
+/* Wide enough to use a big screen, narrow enough that lines stay readable:
+   sections flow into columns rather than stretching. */
+main { max-width: 160rem; padding: 2rem clamp(1rem, 4vw, 3rem) 4rem; }
 
 /* The column bed: memory, drawn as rock */
 .bed { width: 100%; height: auto; display: block; overflow: visible; }
@@ -165,7 +167,9 @@ textarea { width: 100%; height: min(60vh, 38rem); font: .88rem/1.55 var(--mono);
 .cores { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .6rem; }
 .core { width: 2.9rem; font-size: .8rem; text-align: center; display: grid; grid-template-rows: 3.4rem auto; background: linear-gradient(var(--fog-light) 3.4rem, transparent 0); }
 .core i { align-self: end; background: #00909a; }
-.columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 0 2.2rem; }
+.columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 0 2.2rem; align-items: start; }
+.tabbody.flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr)); gap: 2.6rem 3rem; align-items: start; }
+.tabbody.flow > section, .tabbody.flow > form.page { margin-top: 0; }
 .columns h2, main > section h2 { margin-top: 2.2rem; }
 dl.table { margin-top: .5rem; border-top: 2px solid var(--rock); }
 dl.table > div { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: 1rem; padding: .5rem 0; border-bottom: 1px solid var(--line); }
