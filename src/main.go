@@ -3,6 +3,7 @@
 //	basalt daemon    the service that owns the machine: web UI, API, game servers
 //	basalt console   the status screen shown on the attached monitor
 //	basalt install   the installer, which only runs from the installer USB stick
+//	basalt relay     BasaltOS Relay, on a rented server (see deploy/relay)
 package main
 
 import (
@@ -27,10 +28,12 @@ func main() {
 		err = runConsole(loadConfig())
 	case "install":
 		err = runInstaller()
+	case "relay":
+		err = runRelay(os.Args[2:])
 	case "version":
 		fmt.Println(version)
 	default:
-		fmt.Fprintln(os.Stderr, "usage: basalt daemon|console|install|version")
+		fmt.Fprintln(os.Stderr, "usage: basalt daemon|console|install|relay|version")
 		os.Exit(2)
 	}
 	if err != nil {

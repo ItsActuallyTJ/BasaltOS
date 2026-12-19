@@ -109,6 +109,10 @@ func runDaemon(cfg Config) error {
 	if !cfg.Dev {
 		go a.mgr.portmap.run(ctx)
 	}
+	// The relay works in dev mode too, against a relay given in BASALT_RELAY.
+	if !cfg.Dev || os.Getenv("BASALT_RELAY") != "" {
+		go a.mgr.relays.run(ctx)
+	}
 	select {
 	case err = <-fail:
 	case <-ctx.Done():

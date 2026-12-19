@@ -32,7 +32,7 @@ func signedInApp(t *testing.T) (*App, http.Handler, *http.Cookie, string) {
 func TestNewPagesNeedSignIn(t *testing.T) {
 	_, h, _, _ := signedInApp(t)
 	for _, c := range []string{"GET /api/machine", "GET /api/servers/s/performance", "PUT /api/servers/s/settings", "GET /api/servers/s/listening",
-		"PUT /api/servers/s/ports", "PUT /api/servers/s/internet", "GET /api/servers/s/addons", "GET /api/servers/s/addons/search", "POST /api/servers/s/addons/install",
+		"PUT /api/servers/s/ports", "PUT /api/servers/s/internet", "PUT /api/servers/s/reach", "GET /api/servers/s/addons", "GET /api/servers/s/addons/search", "POST /api/servers/s/addons/install",
 		"POST /api/servers/s/addons/upload", "POST /api/servers/s/addons/delete", "GET /api/servers/s/files", "GET /api/servers/s/files/text",
 		"PUT /api/servers/s/files/text", "GET /api/servers/s/files/download", "PUT /api/servers/s/files/upload", "POST /api/servers/s/files/folder",
 		"POST /api/servers/s/files/rename", "DELETE /api/servers/s/files",

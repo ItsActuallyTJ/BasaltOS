@@ -1,0 +1,38 @@
+[Unit]
+Description=BasaltOS Relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/basalt relay -state /var/lib/basalt-relay/accounts.json -cert /var/lib/basalt-relay/tls/fullchain.pem -key /var/lib/basalt-relay/tls/privkey.pem
+User=basalt-relay
+Group=basalt-relay
+StateDirectory=basalt-relay
+StateDirectoryMode=0700
+Restart=always
+RestartSec=2
+# Each player is two connections.
+LimitNOFILE=65536
+# It only moves bytes, so it gets nothing else.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

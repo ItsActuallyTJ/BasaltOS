@@ -80,6 +80,12 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 		}
 		reply(w, 200, out)
 	}))
+	mux.HandleFunc("PUT /api/servers/{id}/reach", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct{ Reach string }
+		if readBody(w, r, &req) {
+			done(w, a.mgr.setReach(s.ID, req.Reach))
+		}
+	}))
 	mux.HandleFunc("PUT /api/servers/{id}/internet", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
 		var req struct{ Open bool }
 		if readBody(w, r, &req) {

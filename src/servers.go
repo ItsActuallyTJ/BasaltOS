@@ -78,6 +78,7 @@ type Manager struct {
 
 	firewallDown atomic.Bool
 	portmap      *Portmap
+	relays       *Relays
 
 	mu       sync.Mutex // guards live, and makes create/start/delete one at a time
 	live     map[string]*Live
@@ -87,6 +88,7 @@ type Manager struct {
 func newManager(cfg Config, st *Store) *Manager {
 	m := &Manager{cfg: cfg, store: st, javas: installedJavas(), packs: newPacks(cfg), live: map[string]*Live{}}
 	m.portmap = newPortmap(m.wantedForwards)
+	m.relays = newRelays(cfg, m.wantedRelays, m.saveRelay)
 	for _, s := range st.view().Servers {
 		l := newLive(s.ID)
 		if !s.Installed {
@@ -127,6 +129,7 @@ type CreateRequest struct {
 	Eula     bool   `json:"eula"`
 	Pack     string `json:"pack"` // an uploaded modpack, which then decides kind and version
 	Public   bool   `json:"public"`
+	Relay    bool   `json:"relay"`
 }
 
 var notSlug = regexp.MustCompile(`[^a-z0-9]+`)
@@ -201,7 +204,7 @@ func (m *Manager) create(ctx context.Context, r CreateRequest) (string, error) {
 	now := time.Now().UTC()
 	s := &ServerConfig{ID: newID(r.Name), Name: r.Name, Kind: r.Kind, Version: r.Version, Build: art.Build,
 		Channel: art.Channel, MemoryMB: r.MemoryMB, Java: art.Java, Flags: art.Flags, Loader: art.Loader, WantRunning: true,
-		Public: r.Public, EulaAccepted: now, Created: now}
+		Public: r.Public && !r.Relay, Relay: r.Relay, EulaAccepted: now, Created: now}
 	others := m.store.view().Servers
 	none := func(*ServerConfig, int) bool { return false }
 	s.Port = r.Port
@@ -649,12 +652,47 @@ func (m *Manager) wantedForwards() map[string]wantedForward {
 	return out
 }
 
+// wantedRelays lists the running servers set to use BasaltOS Relay.
+func (m *Manager) wantedRelays() map[string]relayWant {
+	out := map[string]relayWant{}
+	for _, s := range m.store.view().Servers {
+		if l := m.get(s.ID); s.Relay && l != nil {
+			l.mu.Lock()
+			if l.status.alive() {
+				out[s.ID] = relayWant{port: s.Port, name: s.Name, token: s.RelayToken}
+			}
+			l.mu.Unlock()
+		}
+	}
+	return out
+}
+
+func (m *Manager) saveRelay(id, token, name string) error {
+	return m.store.updateServer(id, func(c *ServerConfig) { c.RelayToken, c.RelayName = token, name })
+}
+
+// setReach decides who can join: only the home network, through the router,
+// or through BasaltOS Relay. It works while the server runs.
+func (m *Manager) setReach(id, reach string) error {
+	if m.get(id) == nil {
+		return errors.New("That server no longer exists.")
+	}
+	if reach != "home" && reach != "router" && reach != "relay" {
+		return errors.New("Choose who can join.")
+	}
+	if err := m.store.updateServer(id, func(c *ServerConfig) { c.Public, c.Relay = reach == "router", reach == "relay" }); err != nil {
+		return err
+	}
+	m.portmap.poke()
+	return nil
+}
+
 // setPublic switches "Open to the internet". It works while the server runs.
 func (m *Manager) setPublic(id string, open bool) error {
 	if m.get(id) == nil {
 		return errors.New("That server no longer exists.")
 	}
-	if err := m.store.updateServer(id, func(c *ServerConfig) { c.Public = open }); err != nil {
+	if err := m.store.updateServer(id, func(c *ServerConfig) { c.Public, c.Relay = open, c.Relay && !open }); err != nil {
 		return err
 	}
 	m.portmap.poke()
@@ -908,6 +946,7 @@ type ServerView struct {
 	Ports      []PortRule    `json:"ports"`
 	Changed    bool          `json:"changed"` // restart to apply
 	Public     bool          `json:"public"`
+	Relay      bool          `json:"relay"`
 	Internet   *InternetView `json:"internet,omitempty"` // the router forward, while there is one
 }
 
@@ -921,13 +960,15 @@ func (m *Manager) views() []ServerView {
 		l.mu.Lock()
 		v := ServerView{ID: s.ID, Name: s.Name, Kind: s.Kind, Version: s.Version, Build: s.Build, Channel: s.Channel,
 			Port: s.Port, MemoryMB: s.MemoryMB, Status: l.status, Message: l.message, Progress: l.progress,
-			Seconds: int(time.Since(l.since).Seconds()), Players: l.players, Ports: append([]PortRule{}, s.Ports...), Changed: l.changed, Public: s.Public}
+			Seconds: int(time.Since(l.since).Seconds()), Players: l.players, Ports: append([]PortRule{}, s.Ports...), Changed: l.changed, Public: s.Public, Relay: s.Relay}
 		if l.status.alive() {
 			v.ReservedMB = memoryLimit(s.MemoryMB)
 		}
 		alive := l.status.alive()
 		l.mu.Unlock()
-		if s.Public && alive {
+		if s.Relay && alive {
+			v.Internet = m.relays.view(s.ID)
+		} else if s.Public && alive {
 			v.Internet = m.portmap.view(s.ID)
 			if m.cfg.Dev {
 				v.Internet = &InternetView{Problem: "Port forwarding is off in dev mode."}

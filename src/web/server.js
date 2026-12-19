@@ -105,6 +105,7 @@ function consoleTab(body, server) {
     outside.hidden = !up || !n;
     if (n) {
       setText(outText, n.address ? "Friends outside your home join at" : n.text);
+      outside.title = n.notice || "";
       setText(outAddr, n.address || "");
       outAddr.hidden = outCopy.hidden = !n.address;
       outside.classList.toggle("problem", !n.address && !!s.internet.problem);
@@ -264,18 +265,16 @@ function settingsTab(body, server) {
       "Delete server", server.name, async () => { await api("DELETE", path, { name: server.name }); location.hash = "#/"; }),
   }, "Delete server");
 
-  // Open to the internet
-  const pub = h("input", { type: "checkbox", checked: server.public });
+  // Who can join
   const pubState = h("p.hint");
-  pub.addEventListener("change", async () => {
-    try { await api("PUT", path + "/internet", { open: pub.checked }); toast(pub.checked ? "Opened to the internet" : "Closed to the internet"); }
-    catch (x) { pub.checked = !pub.checked; toast(x.message); }
-  });
+  let reach = reachOf(server);
+  const choice = reachChoice("reach-" + server.id, reach, async id => {
+    try { await api("PUT", path + "/reach", { reach: id }); reach = id; toast("Saved: " + reaches.find(r => r[0] === id)[1].toLowerCase()); }
+    catch (x) { choice.querySelector("input[value=" + reach + "]").checked = true; toast(x.message); }
+  }, false);
 
   body.append(basics,
-    h("section", {}, h("h2", {}, "Internet"),
-      h("label.check", {}, pub, h("span", {}, h("b", {}, "Open to the internet"), h("span.hint", {}, internetHint + " Only the game port is forwarded."))),
-      pubState),
+    h("section", {}, h("h2", {}, "Who can join"), choice, pubState),
     h("section", {}, h("h2", {}, "Extra ports"),
       h("p", {}, "Some plugins listen on a port of their own, such as web maps and voice chat. It stays closed to other computers until you open it here."),
       found, rows, perr, vm,
@@ -291,7 +290,8 @@ function settingsTab(body, server) {
     if (!ready) { ready = true; mem.max = Math.max(sys.maxHeapMB, s.memoryMB); mem.value = s.memoryMB; showMem(); }
     port.disabled = mem.disabled = save.disabled = !still;
     const n = internetText(s);
-    setText(pubState, !s.public ? "" : !n ? "The port is forwarded while the server runs." : n.address ? "Friends outside your home join at " + n.address : n.text);
+    setText(pubState, reachOf(s) === "home" ? "" : !n ? "Friends outside your home can join while the server runs." :
+      n.address ? "Friends outside your home join at " + n.address + (n.notice ? ". " + n.notice : "") : n.text);
     stopFirst.hidden = still;
     del.disabled = !still && s.status !== "failed";
     del.title = del.disabled ? "Stop the server first" : "";

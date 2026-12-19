@@ -1,0 +1,422 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"io"
+	"math/big"
+	"net"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// memListener hands out the far ends of in-memory pipes, so the relay can be
+// tested end to end without a network (the image build has none).
+type memListener struct {
+	ch   chan net.Conn
+	once sync.Once
+	done chan struct{}
+}
+
+func newMemListener() *memListener {
+	return &memListener{ch: make(chan net.Conn), done: make(chan struct{})}
+}
+
+func (l *memListener) Accept() (net.Conn, error) {
+	select {
+	case c := <-l.ch:
+		return c, nil
+	case <-l.done:
+		return nil, net.ErrClosed
+	}
+}
+func (l *memListener) Close() error   { l.once.Do(func() { close(l.done) }); return nil }
+func (l *memListener) Addr() net.Addr { return &net.TCPAddr{} }
+
+func (l *memListener) dial() net.Conn {
+	a, b := net.Pipe()
+	l.ch <- b
+	return a
+}
+
+// rawClose closes the pipe under a TLS connection first. Go's TLS Close
+// sends a goodbye and waits up to 5 seconds for it to be read, and over an
+// unbuffered in-memory pipe both ends wait on each other. Real connections
+// have buffers, so this only matters in tests.
+type rawClose struct {
+	*tls.Conn
+	raw net.Conn
+}
+
+func (c rawClose) Close() error { c.raw.Close(); return c.Conn.Close() }
+
+type tlsListener struct {
+	net.Listener
+	conf *tls.Config
+}
+
+func (l tlsListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return rawClose{tls.Server(c, l.conf), c}, nil
+}
+
+// relayTLS makes a certificate for relay.test and a pool that trusts it.
+func relayTLS(t *testing.T) (*tls.Config, *x509.CertPool) {
+	t.Helper()
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "relay.test"}, DNSNames: []string{"relay.test"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true,
+		KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, _ := x509.ParseCertificate(der)
+	pool := x509.NewCertPool()
+	pool.AddCert(leaf)
+	return &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}}, MinVersion: tls.VersionTLS13}, pool
+}
+
+func handshakePacket(host string, next int) []byte {
+	body := appendVarint(nil, 0)
+	body = appendVarint(body, 770)
+	body = append(body, mcString(host)...)
+	body = append(body, 0x63, 0xdd)
+	body = appendVarint(body, next)
+	return append(appendVarint(nil, len(body)), body...)
+}
+
+// readMCString reads one packet and returns the string it carries.
+func readMCString(t *testing.T, r *bufio.Reader) string {
+	t.Helper()
+	if _, err := readVarint(r); err != nil {
+		t.Fatalf("no reply: %v", err)
+	}
+	if id, err := readVarint(r); err != nil || id != 0 {
+		t.Fatalf("packet id %d %v", id, err)
+	}
+	n, _ := readVarint(r)
+	b := make([]byte, n)
+	io.ReadFull(r, b)
+	return string(b)
+}
+
+type relayRig struct {
+	t       *testing.T
+	s       *relayServer
+	players *memListener
+	boxes   *memListener
+	pool    *x509.CertPool
+	gotHS   chan []byte // what the fake game server received first
+	token   string
+	name    string
+	mu      sync.Mutex
+}
+
+func newRelayRig(t *testing.T) *relayRig {
+	t.Helper()
+	conf, pool := relayTLS(t)
+	s, err := newRelayServer(RelayConfig{State: filepath.Join(t.TempDir(), "accounts.json"), Suffix: "play.test", MaxPlay: 2,
+		MonthMB: 50000, NewPerDay: 3, Expire: 60 * 24 * time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rig := &relayRig{t: t, s: s, players: newMemListener(), boxes: newMemListener(), pool: pool, gotHS: make(chan []byte, 10)}
+	go s.serveBoxes(tlsListener{rig.boxes, conf})
+	go s.servePlayers(rig.players)
+	t.Cleanup(func() { rig.players.Close(); rig.boxes.Close() })
+	return rig
+}
+
+// client makes the BasaltOS side, with a fake game server that answers
+// "hello from game" after the handshake and then echoes.
+func (rig *relayRig) client(want map[string]relayWant) *Relays {
+	r := &Relays{retry: 10 * time.Millisecond, runs: map[string]*relayState{}}
+	r.wanted = func() map[string]relayWant {
+		rig.mu.Lock()
+		defer rig.mu.Unlock()
+		out := map[string]relayWant{}
+		for id, w := range want {
+			w.token = rig.token
+			out[id] = w
+		}
+		return out
+	}
+	r.save = func(id, token, name string) error {
+		rig.mu.Lock()
+		rig.token, rig.name = token, name
+		rig.mu.Unlock()
+		return nil
+	}
+	r.dial = func(ctx context.Context) (net.Conn, error) {
+		raw := rig.boxes.dial()
+		c := tls.Client(raw, &tls.Config{RootCAs: rig.pool, ServerName: "relay.test", MinVersion: tls.VersionTLS13})
+		return rawClose{c, raw}, c.HandshakeContext(ctx)
+	}
+	r.dialLocal = func(ctx context.Context, port int) (net.Conn, error) {
+		a, b := net.Pipe()
+		go func() {
+			defer b.Close()
+			br := bufio.NewReader(b)
+			h, err := readHandshake(br)
+			if err != nil {
+				return
+			}
+			rig.gotHS <- h.raw
+			b.Write([]byte("hello from game\n"))
+			io.Copy(b, br)
+		}()
+		return a, nil
+	}
+	return r
+}
+
+func (rig *relayRig) waitAddress(r *Relays, id string) string {
+	rig.t.Helper()
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if v := r.view(id); v != nil && v.Address != "" {
+			return v.Address
+		}
+	}
+	rig.t.Fatalf("never connected: %+v", r.view(id))
+	return ""
+}
+
+// status asks the relay for a server's list entry and returns its text.
+func (rig *relayRig) status(host string) string {
+	rig.t.Helper()
+	c := rig.players.dial()
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(5 * time.Second))
+	go func() {
+		c.Write(handshakePacket(host, 1))
+		c.Write([]byte{1, 0})
+	}()
+	r := bufio.NewReader(c)
+	var st struct{ Description struct{ Text string } }
+	if err := json.Unmarshal([]byte(readMCString(rig.t, r)), &st); err != nil {
+		rig.t.Fatal(err)
+	}
+	go c.Write(append([]byte{9, 1}, binary.BigEndian.AppendUint64(nil, 42)...))
+	if n, _ := readVarint(r); n != 9 {
+		rig.t.Errorf("no answer to the ping")
+	}
+	return st.Description.Text
+}
+
+// join connects as a player and returns the connection after the game spoke.
+func (rig *relayRig) join(host string) (net.Conn, *bufio.Reader, string) {
+	rig.t.Helper()
+	c := rig.players.dial()
+	c.SetDeadline(time.Now().Add(5 * time.Second))
+	go c.Write(handshakePacket(host, 2))
+	r := bufio.NewReader(c)
+	line, err := r.ReadString('\n')
+	if err != nil {
+		// Refused: the relay sent a login disconnect instead.
+		return c, r, ""
+	}
+	return c, r, line
+}
+
+func TestRelayEndToEnd(t *testing.T) {
+	rig := newRelayRig(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	want := map[string]relayWant{"friday": {port: 25565, name: "Friday survival"}}
+	r := rig.client(want)
+	r.step(ctx)
+	host := rig.waitAddress(r, "friday")
+	if !strings.HasPrefix(host, "friday-survival-") || !strings.HasSuffix(host, ".play.test") || rig.token == "" {
+		t.Fatalf("address %q, token %q", host, rig.token)
+	}
+	if v := r.view("friday"); !strings.Contains(v.Notice, "up to 2 players") {
+		t.Errorf("notice %q", v.Notice)
+	}
+
+	// A player reaches the game; the game gets the player's own handshake.
+	c, br, line := rig.join(host)
+	if line != "hello from game\n" {
+		t.Fatalf("player got %q", line)
+	}
+	if hs := <-rig.gotHS; string(hs) != string(handshakePacket(host, 2)) {
+		t.Errorf("the game got a different handshake")
+	}
+	go c.Write([]byte("chat message\n"))
+	if echo, _ := br.ReadString('\n'); echo != "chat message\n" {
+		t.Errorf("echo %q", echo)
+	}
+	// The server list works through the relay too (the fake game ignores it,
+	// so check a status for a name the relay answers itself instead).
+	if got := rig.status("nobody-zzzz.play.test"); !strings.Contains(got, "no BasaltOS server") {
+		t.Errorf("unknown name: %q", got)
+	}
+	if got := rig.status("example.com"); !strings.Contains(got, "ends in .play.test") {
+		t.Errorf("wrong address: %q", got)
+	}
+
+	// Full: the limit is two at once.
+	c2, _, line2 := rig.join(host)
+	if line2 == "" {
+		t.Fatal("second player refused")
+	}
+	<-rig.gotHS
+	_, r3, line3 := rig.join(host)
+	if line3 != "" {
+		t.Fatal("a third player got in")
+	}
+	_ = r3
+	c.Close()
+	c2.Close()
+
+	// Not Minecraft: dropped without a word.
+	junk := rig.players.dial()
+	go junk.Write([]byte("GET / HTTP/1.1\r\nHost: x\r\n\r\n" + strings.Repeat("x", 200)))
+	junk.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if n, err := junk.Read(make([]byte, 10)); n != 0 || !errors.Is(err, io.EOF) {
+		t.Errorf("junk wasn't dropped at once: read %d, %v", n, err)
+	}
+
+	// Stopped: the relay says so in the server list.
+	cancel()
+	r.mu.Lock()
+	for _, st := range r.runs {
+		st.cancel()
+	}
+	r.mu.Unlock()
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		rig.s.mu.Lock()
+		gone := len(rig.s.online) == 0
+		rig.s.mu.Unlock()
+		if gone {
+			break
+		}
+	}
+	if got := rig.status(host); !strings.Contains(got, "offline") {
+		t.Errorf("stopped server: %q", got)
+	}
+
+	// Started again: same address, from the saved token.
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	defer cancel2()
+	r2 := rig.client(want)
+	r2.step(ctx2)
+	if again := rig.waitAddress(r2, "friday"); again != host {
+		t.Errorf("address changed from %s to %s", host, again)
+	}
+
+	// Over the monthly allowance: refused with a reason.
+	rig.s.mu.Lock()
+	for _, a := range rig.s.accounts {
+		a.UsedBytes = 60_000 * 1e6
+	}
+	rig.s.mu.Unlock()
+	if got := rig.status(host); !strings.Contains(got, "allowance") {
+		t.Errorf("over the limit: %q", got)
+	}
+
+	// Accounts survive a relay restart.
+	if err := rig.s.save(); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := newRelayServer(rig.s.cfg)
+	if err != nil || len(s2.accounts) != 1 {
+		t.Fatalf("after restart: %v %d accounts", err, len(s2.accounts))
+	}
+	for _, a := range s2.accounts {
+		if a.TokenHash == rig.token || a.TokenHash != tokenHash(rig.token) {
+			t.Error("the token is kept in the clear, or not at all")
+		}
+	}
+}
+
+func TestRelayRefusals(t *testing.T) {
+	rig := newRelayRig(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	hello := func(m relayMsg) relayMsg {
+		raw := rig.boxes.dial()
+		c := tls.Client(raw, &tls.Config{RootCAs: rig.pool, ServerName: "relay.test"})
+		defer rawClose{c, raw}.Close()
+		rc := newRelayConn(c)
+		if err := rc.send(m); err != nil {
+			t.Fatal(err)
+		}
+		got, err := rc.recv(5 * time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if m := hello(relayMsg{Op: "hello", Version: 99}); m.Op != "error" || !strings.Contains(m.Message, "Update BasaltOS") {
+		t.Errorf("old version: %+v", m)
+	}
+	if m := hello(relayMsg{Op: "hello", Version: relayProtocol, Token: "made-up"}); m.Message != "unknown token" {
+		t.Errorf("made-up token: %+v", m)
+	}
+	// Three new servers a day from one network, then no more.
+	for i := 0; i < 3; i++ {
+		if m := hello(relayMsg{Op: "hello", Version: relayProtocol, Want: "spam"}); m.Op != "ready" {
+			t.Fatalf("new server %d: %+v", i, m)
+		}
+	}
+	if m := hello(relayMsg{Op: "hello", Version: relayProtocol, Want: "spam"}); m.Op != "error" || !strings.Contains(m.Message, "today") {
+		t.Errorf("fourth new server: %+v", m)
+	}
+	// A banned name is turned away, and the client shows why.
+	var name string
+	rig.s.mu.Lock()
+	for n := range rig.s.accounts {
+		name = n
+		break
+	}
+	rig.s.banned[name] = true
+	tok := randomToken()
+	rig.s.accounts[name].TokenHash = tokenHash(tok)
+	rig.s.mu.Unlock()
+	rig.token = tok
+	r := rig.client(map[string]relayWant{"x": {port: 1, name: "x"}})
+	r.step(ctx)
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if v := r.view("x"); v != nil && strings.Contains(v.Problem, "misuse") {
+			return
+		}
+	}
+	t.Errorf("ban not shown: %+v", r.view("x"))
+}
+
+func TestHandshakeParsing(t *testing.T) {
+	read := func(b []byte) (*mcHandshake, error) {
+		return readHandshake(bufio.NewReader(strings.NewReader(string(b))))
+	}
+	h, err := read(handshakePacket("Friday-AB12.Play.Test.\x00FML3\x00", 2))
+	if err != nil || h.Host != "friday-ab12.play.test" || h.Next != 2 || h.Protocol != 770 {
+		t.Errorf("got %+v %v", h, err)
+	}
+	for _, bad := range [][]byte{[]byte("GET / HTTP/1.1\r\n"), {0xfe, 0x01, 0xfa}, handshakePacket("x", 7), {0x05, 0x00}, {}} {
+		if _, err := read(bad); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+	if n := relayName("My Cool Server!!"); !strings.HasPrefix(n, "my-cool-server-") || len(n) != len("my-cool-server-")+4 {
+		t.Errorf("name %q", n)
+	}
+	if n := relayName("!!!"); !strings.HasPrefix(n, "server-") {
+		t.Errorf("name %q", n)
+	}
+}

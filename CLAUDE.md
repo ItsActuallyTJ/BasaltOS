@@ -46,8 +46,8 @@ Use the quickest one that covers the change.
   `/data/system/wifi`, bound to `/var/lib/iwd`, so updates keep them. Files there
   are 0600, and passwords are checked before they reach a file iwd reads.
 - **Ports are closed by default.** Anything that opens one goes through
-  `firewallRules`. The router forwards a port only for a server with "Open to
-  the internet" switched on, only its game port, and only while it runs
+  `firewallRules`. The router forwards a port only for a server set to "Through
+  my router", only its game port, and only while it runs
   (`portmap.go`). BasaltOS talks only to the router itself, never asks the
   whole network, and never uses a service outside the home for this. The game
   account can't connect to the web page at any of the machine's addresses.
@@ -63,6 +63,12 @@ Use the quickest one that covers the change.
   (`/data/system/tls`, key 0600), or Tailscale's for its ts.net name. HTTPS is
   a second door: if it fails to open, plain HTTP must still work. Sessions
   made over HTTPS get a `Secure` cookie (`tls.go`).
+- **BasaltOS Relay is opt-in per server, and the project runs it.** It only
+  carries Minecraft: a connection whose first packet isn't a handshake is
+  dropped. Boxes reach it over TLS 1.3 and verify its certificate; tokens are
+  stored hashed on the relay. Keep its limits (players, monthly traffic, new
+  servers per network) and the ban list working, since it's open to anyone
+  (`relay_*.go`, `deploy/relay`).
 - **The worlds partition is sacred.** Updates rewrite partitions 1 and 2 only,
   and their size can't change without breaking updates of existing machines.
 - **Settings are read by newer versions.** Add fields to `Settings`, don't
