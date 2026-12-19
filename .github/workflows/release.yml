@@ -3,9 +3,14 @@ name: Release
 # Push a tag like v0.4.0 to build the installer and attach it to a draft
 # release, which stays hidden until you publish it. The ISO goes to the release
 # and not to the workflow's own storage, where it would exceed the free limit.
+#
+# To try a branch without releasing it, press "Run workflow" on the Actions
+# page. Its ISO goes to a hidden draft called "Test build", which each run
+# replaces, so only one exists.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -18,6 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Check that the tag matches the version
+        if: github.event_name == 'push'
         run: |
           version=$(sed -n 's/^ImageVersion=//p' mkosi.conf)
           test "v$version" = "$GITHUB_REF_NAME" || { echo "::error::The tag is $GITHUB_REF_NAME but mkosi.conf says $version"; exit 1; }
@@ -26,6 +32,17 @@ jobs:
       - run: scripts/build.sh --iso
       - run: scripts/boot-test.sh
       - name: Draft the release
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes --title "BasaltOS ${GITHUB_REF_NAME#v}" build/*-installer.iso build/*-installer.iso.sha256
+      - name: Replace the test build
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete test-build --yes 2>/dev/null || true
+          gh release create test-build --draft --prerelease --target "$GITHUB_SHA" \
+            --title "Test build: $GITHUB_REF_NAME ${GITHUB_SHA::7}" \
+            --notes "Built from $GITHUB_REF_NAME at $GITHUB_SHA for testing. Not a release." \
+            build/*-installer.iso build/*-installer.iso.sha256
