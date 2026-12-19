@@ -70,6 +70,8 @@ section h2 { font-size: clamp(1.6rem, 3vw, 2.1rem); line-height: 1.15; letter-sp
 
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(2rem, 5vw, 4rem); align-items: start; margin-top: 2.2rem; }
 .features { display: grid; gap: 1.4rem; }
+.split.later { margin-top: clamp(3.5rem, 8vw, 6rem); align-items: center; }
+.split.later h2 + .features { margin-top: 1.6rem; }
 .features h3, .compare h3 { font-size: 1.1rem; }
 .features p, .compare p { margin-top: .2rem; }
 figcaption { margin-top: .6rem; font-size: .92rem; color: var(--rock-mid); }
@@ -97,6 +99,7 @@ footer a { color: var(--fog); }
 
 @media (max-width: 52rem) {
   .hero .wrap, .split, .screen { grid-template-columns: 1fr; }
+  .split.later > div { order: -1; } /* the heading before its picture */
   dl.facts > div { grid-template-columns: 1fr; gap: .1rem; }
 }
 </style>
@@ -146,7 +149,8 @@ footer a { color: var(--fog); }
         <div><h3>Servers in a minute</h3><p>Choose Paper, Fabric, NeoForge or vanilla, a version and how much memory it gets. BasaltOS downloads it from the official source, picks the right Java and starts it.</p></div>
         <div><h3>Modpacks</h3><p>Upload a modpack's server files, such as All the Mods from CurseForge. BasaltOS installs the NeoForge version the pack asks for.</p></div>
         <div><h3>Plugins and mods</h3><p>Search Modrinth from the web page and install with one click, along with anything they depend on.</p></div>
-        <div><h3>Cable or Wi-Fi</h3><p>Join Wi-Fi from the PC's own keyboard, and switch networks later from the web page.</p></div>
+        <div><h3>Friends outside your home</h3><p>Choose "Through my router" and BasaltOS asks your router to forward the server's port. Or choose "Through BasaltOS Relay" for a free address like <code>mossy-otter.play.basaltos.app</code> that works behind any router.</p></div>
+        <div><h3>Updates with one button</h3><p>When a new version is out, the web page offers it. One press backs up your worlds, updates and starts everything again. Every update is signed and checked before anything changes.</p></div>
         <div><h3>Locked down from the start</h3><p>Each server only sees its own files, and every port stays closed until you open it.</p></div>
         <div><h3>Looks after itself</h3><p>Worlds are saved before the machine shuts down, and your servers come back when it starts again. A live console, players online, tick speed, memory and network are a click away.</p></div>
       </div>
@@ -154,6 +158,21 @@ footer a { color: var(--fog); }
         <img class="shot" src="images/plugins.png" width="2240" height="1920" alt="A server's plugin page, searching Modrinth and showing installed plugins">
         <figcaption>Plugins and mods from Modrinth, filtered to what works with your server.</figcaption>
       </figure>
+    </div>
+    <div class="split later">
+      <figure>
+        <img class="shot" src="images/backups.png" width="2240" height="1920" alt="The Backups page: nightly backups of two servers, also copied to a USB drive">
+        <figcaption>Every server, every night, on the PC and on a USB drive.</figcaption>
+      </figure>
+      <div>
+        <h2>Your worlds, kept safe</h2>
+        <div class="features">
+          <div><h3>Every night, while you play</h3><p>Servers are backed up without stopping, and again before an update or a delete. Worlds, settings, plugins and mods are all kept.</p></div>
+          <div><h3>On a USB drive too</h3><p>Plug in a drive or a second disk and every backup is copied to it. Unplug it whenever you like; the next backup catches up.</p></div>
+          <div><h3>Undo in a minute</h3><p>Griefed, or a mod update went wrong? Put a server back the way it was, or make a copy from a backup next to it.</p></div>
+          <div><h3>A new PC, the same servers</h3><p>If the PC itself dies, plug the drive into a new one and bring every server back, with its ports and how friends join.</p></div>
+        </div>
+      </div>
     </div>
   </div>
 </section>
@@ -189,7 +208,7 @@ footer a { color: var(--fog); }
       <div><dt>A disk</dt><dd>12 GB or more, that you're happy to erase.</dd></div>
       <div><dt>A network</dt><dd>An Ethernet cable or Wi-Fi.</dd></div>
     </dl>
-    <p class="note">BasaltOS is new. Plug in a USB drive for backups, or download a copy of any world you'd be sad to lose.</p>
+    <p class="note">BasaltOS is new. Keep a USB drive plugged in for backups, so your worlds survive even if the PC's own disk fails.</p>
   </div>
 </section>
 
@@ -199,7 +218,8 @@ footer a { color: var(--fog); }
     <dl class="faq">
       <div><dt>Is it really free?</dt><dd>Yes. BasaltOS is open source under the GPL-3.0, with no paid version and no account to create.</dd></div>
       <div><dt>Does it come with Minecraft?</dt><dd>No. Your PC downloads the server from Mojang, PaperMC, Fabric or NeoForge after you accept the <a href="https://aka.ms/MinecraftEULA">Minecraft EULA</a>. Players need their own copy of the game.</dd></div>
-      <div><dt>Can friends outside my home join?</dt><dd>Yes. Switch on "Open to the internet" for the server, and BasaltOS asks your router to forward its port, then shows the address to share. If something is in the way, it says what. You can always forward the port by hand instead.</dd></div>
+      <div><dt>Can friends outside my home join?</dt><dd>Yes. Choose "Through my router" and BasaltOS asks your router to forward the server's port, and says what's in the way if it can't. Or choose "Through BasaltOS Relay": free, it works behind any router, and friends join at an address like <code>mossy-otter.play.basaltos.app</code>. Either way, the page shows the address to share.</dd></div>
+      <div><dt>What if the PC's disk dies?</dt><dd>Keep a USB drive or second disk plugged in for backups. On a new PC, choose the same drive and press "Restore all servers here". The backups are ordinary <code>.tar.gz</code> files, so any computer can open them too.</dd></div>
       <div><dt>Does it work with Forge or Bedrock?</dt><dd>Not yet. Java Edition 1.18 and newer, on Paper, Fabric, NeoForge or vanilla.</dd></div>
       <div><dt>Can I help?</dt><dd>Please. Bug reports, pull requests, and telling us which PC you got it running on are all welcome on <a href="https://github.com/ItsActuallyTJ/BasaltOS">GitHub</a>.</dd></div>
     </dl>
