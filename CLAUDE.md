@@ -33,9 +33,14 @@ Use the quickest one that covers the change.
   exception is `prepareFolder`, before the game account owns the folder.
 - **Game servers stay locked in.** They run from the sandboxed unit in
   `serverCommand`. Don't loosen it to make a plugin work.
-- **Never ship Mojang, Paper or Fabric files.** Boxes download them from the
-  source after the person accepts the EULA. Only HTTPS, and check the published
-  checksum wherever there is one.
+- **Never ship Mojang, Paper, Fabric or NeoForge files.** Boxes download them
+  from the source after the person accepts the EULA. Only HTTPS, and check the
+  published checksum wherever there is one. NeoForge's installer runs inside
+  the game server's sandbox, as the game account.
+- **An uploaded modpack is data, never code.** BasaltOS runs nothing from it
+  and drops its start scripts and installers. Names in the zip go through
+  `os.Root`, and links in it are skipped. No CurseForge key ships in the repo: its terms
+  forbid sharing one.
 - **Wi-Fi passwords stay private.** iwd keeps the networks it knows in
   `/data/system/wifi`, bound to `/var/lib/iwd`, so updates keep them. Files there
   are 0600, and passwords are checked before they reach a file iwd reads.

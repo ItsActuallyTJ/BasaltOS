@@ -27,11 +27,12 @@ type addonKind struct {
 }
 
 var addonKinds = map[string]addonKind{
-	"paper":  {"plugins", "plugin", []string{"paper", "spigot", "bukkit"}, []string{"paper-plugin.yml", "plugin.yml"}},
-	"fabric": {"mods", "mod", []string{"fabric"}, []string{"fabric.mod.json"}},
+	"paper":    {"plugins", "plugin", []string{"paper", "spigot", "bukkit"}, []string{"paper-plugin.yml", "plugin.yml"}},
+	"fabric":   {"mods", "mod", []string{"fabric"}, []string{"fabric.mod.json"}},
+	"neoforge": {"mods", "mod", []string{"neoforge"}, []string{"META-INF/neoforge.mods.toml", "META-INF/mods.toml"}},
 }
 
-var errNoAddons = errors.New("Vanilla servers can't load plugins or mods. Create a Paper or Fabric server for that.")
+var errNoAddons = errors.New("Vanilla servers can't load plugins or mods. Create a Paper, Fabric or NeoForge server for that.")
 
 type Addon struct {
 	File    string `json:"file"` // without ".disabled"
@@ -66,6 +67,8 @@ func describeJar(r io.ReaderAt, size int64, names []string) (name, version, foun
 			f.Close()
 			if strings.HasSuffix(want, ".json") {
 				name, version = jsonField(b, "name"), jsonField(b, "version")
+			} else if strings.HasSuffix(want, ".toml") {
+				name, version = tomlField(b, "displayName"), tomlField(b, "version")
 			} else {
 				name, version = yamlField(b, "name"), yamlField(b, "version")
 			}
@@ -81,6 +84,17 @@ func yamlField(b []byte, key string) string {
 		return ""
 	}
 	return strings.Trim(string(m[1]), `"'`)
+}
+
+// tomlField reads the first plain string with that key, which in a mod's
+// description is the mod's own. A placeholder the build should have filled
+// in, such as ${file.jarVersion}, counts as nothing.
+func tomlField(b []byte, key string) string {
+	m := regexp.MustCompile(`(?m)^[ \t]*` + key + `[ \t]*=[ \t]*["']([^"'\r\n]*)["']`).FindSubmatch(b)
+	if m == nil || strings.Contains(string(m[1]), "${") {
+		return ""
+	}
+	return string(m[1])
 }
 
 func jsonField(b []byte, key string) string {
@@ -196,7 +210,7 @@ func (m *Manager) addAddon(s *ServerConfig, file string, jar *os.File, project s
 }
 
 func kindName(k string) string {
-	return map[string]string{"paper": "Paper", "fabric": "Fabric", "vanilla": "vanilla"}[k]
+	return map[string]string{"paper": "Paper", "fabric": "Fabric", "neoforge": "NeoForge", "vanilla": "vanilla"}[k]
 }
 
 // changeAddon turns an add-on on or off, or deletes it.

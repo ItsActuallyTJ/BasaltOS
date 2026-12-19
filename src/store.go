@@ -23,13 +23,14 @@ type Settings struct {
 type ServerConfig struct {
 	ID           string            `json:"id"`
 	Name         string            `json:"name"`
-	Kind         string            `json:"kind"` // paper, fabric, vanilla
+	Kind         string            `json:"kind"` // paper, fabric, vanilla, neoforge
 	Version      string            `json:"version"`
 	Build        string            `json:"build"`
 	Channel      string            `json:"channel"`
 	Port         int               `json:"port"`
-	MemoryMB     int               `json:"memoryMB"` // Java heap
-	Java         int               `json:"java"`     // minimum major version
+	MemoryMB     int               `json:"memoryMB"`         // Java heap
+	Java         int               `json:"java"`             // minimum major version
+	Loader       string            `json:"loader,omitempty"` // NeoForge build
 	Flags        []string          `json:"flags,omitempty"`
 	WantRunning  bool              `json:"wantRunning"` // start again after a reboot
 	Installed    bool              `json:"installed"`

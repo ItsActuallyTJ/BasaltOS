@@ -11,7 +11,7 @@ function upload(method, path, file, progress) {
     x.upload.onprogress = e => { if (e.lengthComputable && e.total) progress(Math.round(e.loaded / e.total * 100)); };
     x.onerror = () => fail(new Error("The upload was interrupted."));
     x.onload = () => {
-      if (x.status === 200) return ok();
+      if (x.status === 200) { try { return ok(JSON.parse(x.responseText)); } catch { return ok(null); } }
       let text = "";
       try { text = JSON.parse(x.responseText).error; } catch { /* not ours */ }
       fail(Object.assign(new Error(text || "The upload failed (" + x.status + ")."), { status: x.status }));

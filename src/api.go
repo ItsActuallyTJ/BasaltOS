@@ -130,6 +130,15 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 		}
 		reply(w, 200, map[string]any{"installed": files})
 	}))
+	// A modpack's server files, read before the server is created.
+	mux.HandleFunc("POST /api/packs", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		info, err := a.mgr.packs.add(http.MaxBytesReader(w, r.Body, maxPackSize+1), r.URL.Query().Get("name"))
+		if err != nil {
+			replyErr(w, 400, err)
+			return
+		}
+		reply(w, 200, info)
+	}))
 	mux.HandleFunc("POST /api/servers/{id}/addons/upload", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
 		t, err := a.mgr.tempFile()
 		if err != nil {

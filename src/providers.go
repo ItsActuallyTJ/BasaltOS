@@ -7,6 +7,7 @@ import (
 	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"hash"
@@ -15,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -47,12 +49,16 @@ type Artifact struct {
 	Channel string
 	Java    int
 	Flags   []string
+	Loader  string // the exact NeoForge build, which its start files are named after
 }
 
+var neoforgeProvider = &neoforge{}
+
 var providers = map[string]Provider{
-	"paper":   cached(&paper{}),
-	"fabric":  cached(&fabric{}),
-	"vanilla": cached(&vanilla{}),
+	"paper":    cached(&paper{}),
+	"fabric":   cached(&fabric{}),
+	"vanilla":  cached(&vanilla{}),
+	"neoforge": cached(neoforgeProvider),
 }
 
 // Java 17 (Minecraft 1.18) is the oldest generation we offer: it also runs on
@@ -326,6 +332,196 @@ func (*fabric) Resolve(ctx context.Context, v string) (*Artifact, error) {
 	// it, so HTTPS is the only protection on this one download.
 	return &Artifact{URL: fabricAPI + "/loader/" + url.PathEscape(v) + "/" + url.PathEscape(loader) + "/" + url.PathEscape(installer) + "/server/jar",
 		Build: "loader " + loader, Channel: "stable", Java: base.Java}, nil
+}
+
+// ---- NeoForge -------------------------------------------------------------
+
+type neoforge struct{}
+
+const neoforgeMaven = "https://maven.neoforged.net/releases/net/neoforged/neoforge"
+
+// neoforgeBuild is a NeoForge version as it appears in file names. Checking
+// it keeps a stored or uploaded one from being read as a path.
+var neoforgeBuild = regexp.MustCompile(`^[0-9]+(\.[0-9]+){2,3}(-beta)?$`)
+
+// neoforgeMC tells which Minecraft version a NeoForge build is for. Builds
+// for 1.20.2 to 1.21.x are named after the part behind "1." (21.1.77 is for
+// 1.21.1). From Minecraft 26.1 on they carry the whole version, with a zero
+// where a release has no third number (26.4.0.34 is for 26.4).
+func neoforgeMC(build string) string {
+	if !neoforgeBuild.MatchString(build) {
+		return ""
+	}
+	base, _, _ := strings.Cut(build, "-")
+	p := strings.Split(base, ".")
+	if n, _ := strconv.Atoi(p[0]); n >= 25 {
+		if len(p) != 4 {
+			return ""
+		}
+		mc := p[0] + "." + p[1]
+		if p[2] != "0" {
+			mc += "." + p[2]
+		}
+		return mc
+	}
+	if len(p) != 3 {
+		return ""
+	}
+	mc := "1." + p[0]
+	if p[1] != "0" {
+		mc += "." + p[1]
+	}
+	return mc
+}
+
+// newerBuild compares two builds number by number.
+func newerBuild(a, b string) bool {
+	pa := strings.Split(strings.SplitN(a, "-", 2)[0], ".")
+	pb := strings.Split(strings.SplitN(b, "-", 2)[0], ".")
+	for i := 0; i < len(pa) && i < len(pb); i++ {
+		x, _ := strconv.Atoi(pa[i])
+		y, _ := strconv.Atoi(pb[i])
+		if x != y {
+			return x > y
+		}
+	}
+	return len(pa) > len(pb)
+}
+
+func (*neoforge) builds(ctx context.Context) ([]string, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", neoforgeMaven+"/maven-metadata.xml", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", userAgent)
+	res, err := httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("could not reach %s: %w", req.URL.Host, err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		return nil, fmt.Errorf("%s answered %s", req.URL.Host, res.Status)
+	}
+	var m struct {
+		Versions []string `xml:"versioning>versions>version"`
+	}
+	if err := xml.NewDecoder(io.LimitReader(res.Body, 8<<20)).Decode(&m); err != nil {
+		return nil, errors.New("NeoForge's version list could not be read")
+	}
+	var out []string
+	for _, v := range m.Versions {
+		if neoforgeMC(v) != "" {
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
+
+// pickBuild prefers the newest stable build for a Minecraft version, and
+// takes the newest beta when there is nothing else.
+func pickBuild(builds []string, mc string) string {
+	best, beta := "", ""
+	for _, b := range builds {
+		if neoforgeMC(b) != mc {
+			continue
+		}
+		if strings.HasSuffix(b, "-beta") {
+			if beta == "" || newerBuild(b, beta) {
+				beta = b
+			}
+		} else if best == "" || newerBuild(b, best) {
+			best = b
+		}
+	}
+	if best == "" {
+		return beta
+	}
+	return best
+}
+
+func (n *neoforge) Versions(ctx context.Context) ([]GameVersion, error) {
+	builds, err := n.builds(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rel, err := mojangReleases(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []GameVersion
+	for _, r := range rel {
+		b := pickBuild(builds, r.ID)
+		if b == "" {
+			continue
+		}
+		v := GameVersion{ID: r.ID, Channel: "stable"}
+		if strings.HasSuffix(b, "-beta") {
+			v.Channel = "beta"
+		}
+		out = append(out, v)
+	}
+	for i := range out {
+		if out[i].Channel == "stable" {
+			out[i].Default = true
+			break
+		}
+	}
+	return out, nil
+}
+
+func (n *neoforge) Resolve(ctx context.Context, mc string) (*Artifact, error) {
+	return n.resolveBuild(ctx, mc, "")
+}
+
+// resolveBuild finds the installer for one NeoForge build, or for the best
+// one for a Minecraft version when build is empty. A modpack names the exact
+// build it was made with.
+func (n *neoforge) resolveBuild(ctx context.Context, mc, build string) (*Artifact, error) {
+	builds, err := n.builds(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if build == "" {
+		if build = pickBuild(builds, mc); build == "" {
+			return nil, errors.New("NeoForge has no build for Minecraft " + mc + " yet.")
+		}
+	} else if !slices.Contains(builds, build) {
+		return nil, errors.New("NeoForge " + build + " doesn't exist, or was withdrawn.")
+	} else if mc != neoforgeMC(build) {
+		return nil, errors.New("NeoForge " + build + " is for Minecraft " + neoforgeMC(build) + ", not " + mc + ".")
+	}
+	base, err := (&vanilla{}).Resolve(ctx, mc) // for the Java version
+	if err != nil {
+		return nil, err
+	}
+	u := neoforgeMaven + "/" + build + "/neoforge-" + build + "-installer.jar"
+	sum, err := getText(ctx, u+".sha256")
+	if err != nil || len(sum) != 64 {
+		return nil, errors.New("NeoForge's checksum for " + build + " could not be read")
+	}
+	a := &Artifact{URL: u, SHA256: sum, Build: "build " + build, Channel: "stable", Java: base.Java, Loader: build}
+	if strings.HasSuffix(build, "-beta") {
+		a.Channel = "beta"
+	}
+	return a, nil
+}
+
+func getText(ctx context.Context, u string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", userAgent)
+	res, err := httpClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		return "", fmt.Errorf("%s answered %s", req.URL.Host, res.Status)
+	}
+	b, err := io.ReadAll(io.LimitReader(res.Body, 4096))
+	return strings.TrimSpace(string(b)), err
 }
 
 // ---- Version list cache --------------------------------------------------
