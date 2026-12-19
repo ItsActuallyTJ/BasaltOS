@@ -4,6 +4,9 @@
 #   scripts/run-vm.sh --update    put the newest image in the VM, keep its worlds
 #   scripts/run-vm.sh --fresh     start over with an empty machine
 #   scripts/run-vm.sh --dev       boot the dev image, with a root shell in this terminal
+#   scripts/run-vm.sh --install   a blank PC that starts from the installer ISO, as a
+#                                 real one would (starts over each time)
+#   scripts/run-vm.sh --installed start the PC that --install set up again
 #
 # VM_PORTS="8123 24454/udp"   also pass these ports on, for plugins that need one
 # VM_BRIDGE=br0               join a real network through a bridge you already have
@@ -14,13 +17,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-name=basaltos disk=build/vm.qcow2 serial=none fresh=0 update=0
+name=basaltos disk=build/vm.qcow2 serial=none fresh=0 update=0 install=0
 for a in "$@"; do
   case $a in
     --fresh) fresh=1 ;;
     --update) update=1 ;;
     --dev) name=basaltos-dev disk=build/vm-dev.qcow2 serial=mon:stdio ;;
-    *) sed -n '2,13p' "$0"; exit 2 ;;
+    --install) install=1 disk=build/vm-installed.qcow2 ;;
+    --installed) install=2 disk=build/vm-installed.qcow2 ;;
+    *) sed -n '2,16p' "$0"; exit 2 ;;
   esac
 done
 first() { for f in "$@"; do [[ -f $f ]] && { echo "$f"; return; }; done; return 0; }
@@ -34,7 +39,20 @@ fw=$(first /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/edk2/x64/OVMF_CODE.4m.fd)
 vars=$(first /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/edk2/x64/OVMF_VARS.4m.fd)
 [[ -n $fw && -n $vars ]] || { echo "UEFI firmware not found. Install the ovmf package."; exit 1; }
 
-if [[ $update == 1 && -f $disk && $fresh == 0 ]]; then
+cdrom=()
+if [[ $install == 1 ]]; then
+  iso=$(ls -t build/basaltos-*-installer.iso 2>/dev/null | head -n 1)
+  [[ -n $iso ]] || { echo "No installer in build/. Run scripts/build.sh --iso first."; exit 1; }
+  echo "Starting a blank 20 GB PC from $iso"
+  rm -f "$disk" "$disk.vars"
+  qemu-img create -q -f qcow2 "$disk" 20G
+  cp "$vars" "$disk.vars"
+  # It stays in the drive, as a forgotten stick would. The installer puts the
+  # disk first in the boot order, so the PC should start from the disk anyway.
+  cdrom=(-cdrom "$iso")
+elif [[ $install == 2 ]]; then
+  [[ -f $disk ]] || { echo "Nothing installed yet. Run scripts/run-vm.sh --install first."; exit 1; }
+elif [[ $update == 1 && -f $disk && $fresh == 0 ]]; then
   [[ -n $image ]] || need_image
   scripts/update-disk.sh "$image" "$disk"
 elif [[ $fresh == 1 || ! -f $disk ]]; then
@@ -46,7 +64,7 @@ elif [[ $fresh == 1 || ! -f $disk ]]; then
 elif [[ -n $image && $image -nt $disk.image ]]; then
   echo "Note: build/ has a newer image than this VM. Use --update to install it and keep your worlds."
 fi
-[[ $fresh == 1 || $update == 1 || ! -f $disk.image ]] && touch "$disk.image"
+[[ $install == 0 ]] && [[ $fresh == 1 || $update == 1 || ! -f $disk.image ]] && touch "$disk.image"
 
 accel=(-accel kvm -cpu host)
 if [[ ! -w /dev/kvm ]]; then
@@ -87,6 +105,6 @@ exec qemu-system-x86_64 -name BasaltOS -machine q35 "${accel[@]}" \
   -smp "${VM_CPUS:-4}" -m "${VM_MEMORY:-6G}" \
   -drive if=pflash,format=raw,readonly=on,file="$fw" \
   -drive if=pflash,format=raw,file="$disk.vars" \
-  -drive if=virtio,format=qcow2,file="$disk" \
+  -drive if=virtio,format=qcow2,file="$disk" "${cdrom[@]}" \
   "${net[@]}" \
   -device virtio-rng-pci -vga virtio -serial "$serial" ${QEMU_ARGS:-}

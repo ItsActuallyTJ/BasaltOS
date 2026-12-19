@@ -45,6 +45,8 @@ Minecraft, the server address is `localhost`.
 | `scripts/run-vm.sh --fresh` | Starts over, deleting the worlds in it |
 | `scripts/build.sh --dev`, then `scripts/run-vm.sh --dev` | A version with a root shell in your terminal. Never share this one, it has no password |
 | `scripts/boot-test.sh` | Checks that your build starts, in a throwaway VM |
+| `scripts/build.sh --iso`, then `scripts/run-vm.sh --install` | Starts a blank VM from the installer, as a real PC would. `--installed` starts it again later |
+| `QEMU_ARGS="-display vnc=127.0.0.1:0"` | Shows the VM's screen over VNC instead of a window, for a machine you reach over SSH |
 
 **Ports.** The VM passes on 25565 to 25569. If a plugin needs its own, open it on
 the server's Settings page and pass it on too:
