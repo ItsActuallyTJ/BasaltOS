@@ -35,6 +35,7 @@ type ServerConfig struct {
 	WantRunning  bool              `json:"wantRunning"` // start again after a reboot
 	Installed    bool              `json:"installed"`
 	Ports        []PortRule        `json:"ports,omitempty"`
+	Public       bool              `json:"public,omitempty"` // ask the router to forward the game port while it runs
 	Addons       map[string]string `json:"addons,omitempty"` // jar file to Modrinth project
 	EulaAccepted time.Time         `json:"eulaAccepted"`
 	Created      time.Time         `json:"created"`

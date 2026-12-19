@@ -109,6 +109,8 @@ main { max-width: 68rem; padding: 2rem clamp(1rem, 4vw, 3rem) 4rem; }
 .tabs a[aria-current] { color: var(--rock); font-weight: 700; border-color: var(--lichen); }
 .changed { margin-top: 1rem; padding: .6rem .9rem; background: var(--fog-light); border-left: 6px solid var(--lichen); }
 .tabbody .join { margin-top: 0; }
+.join.outside { margin-top: -.8rem; border-left-color: var(--tide); }
+.join.outside.problem { border-left-color: var(--rock); }
 .tabbody section { margin-top: 2.6rem; max-width: 46rem; }
 .tabbody section > p { margin: .4rem 0 .8rem; }
 .tabbody > .listhead:first-child { margin-top: 0; }
@@ -187,7 +189,7 @@ form.page { max-width: 36rem; display: grid; gap: 1.5rem; margin-top: 1.4rem; }
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .choice, .check { display: flex; gap: .7rem; align-items: start; cursor: pointer; }
 .choice { padding: .7rem .2rem; border-bottom: 1px solid var(--line); }
-.choice span.hint { display: block; }
+.choice span.hint, .check span.hint { display: block; }
 .choice > span { margin: 0; }
 .row { display: flex; gap: .8rem; flex-wrap: wrap; }
 

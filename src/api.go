@@ -80,6 +80,12 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 		}
 		reply(w, 200, out)
 	}))
+	mux.HandleFunc("PUT /api/servers/{id}/internet", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct{ Open bool }
+		if readBody(w, r, &req) {
+			done(w, a.mgr.setPublic(s.ID, req.Open))
+		}
+	}))
 	mux.HandleFunc("PUT /api/servers/{id}/ports", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
 		rules := []PortRule{}
 		if readBody(w, r, &rules) {
