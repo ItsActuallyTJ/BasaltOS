@@ -113,6 +113,12 @@ By contributing you agree to license your work under the GPL-3.0.
 **Found a security problem?** Please don't open a public issue. Use
 [private reporting](https://github.com/ItsActuallyTJ/BasaltOS/security/advisories/new).
 
+## The website
+
+`site/` is basaltos.app: one HTML page with its own copies of the fonts and
+screenshots. Open `site/index.html` in a browser to see changes. Merging to
+`main` publishes it through GitHub Pages.
+
 ## Releases
 
 1. Set `ImageVersion=` in `mkosi.conf` and merge it.
