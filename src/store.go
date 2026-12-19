@@ -23,6 +23,8 @@ type Settings struct {
 	TestUpdates bool               `json:"testUpdates,omitempty"` // offer pre-releases as updates too
 	Backups     BackupSettings     `json:"backups"`
 	Zone        string             `json:"zone,omitempty"` // the person's time zone, from their browser
+	BackupDrive *BackupDrive       `json:"backupDrive,omitempty"`
+	MachineID   string             `json:"machineID,omitempty"` // names this machine's folder on a backup drive
 }
 
 type ServerConfig struct {
@@ -44,8 +46,9 @@ type ServerConfig struct {
 	Relay        bool              `json:"relay,omitempty"`  // reachable through BasaltOS Relay while it runs
 	RelayToken   string            `json:"relayToken,omitempty"`
 	RelayName    string            `json:"relayName,omitempty"`
-	RelayAsk     string            `json:"relayAsk,omitempty"` // the address the person chose; empty for a random one
-	Addons       map[string]string `json:"addons,omitempty"`   // jar file to Modrinth project
+	RelayAsk     string            `json:"relayAsk,omitempty"`     // the address the person chose; empty for a random one
+	Addons       map[string]string `json:"addons,omitempty"`       // jar file to Modrinth project
+	RestoredFrom string            `json:"restoredFrom,omitempty"` // the server a backup made this one from
 	EulaAccepted time.Time         `json:"eulaAccepted"`
 	Created      time.Time         `json:"created"`
 }

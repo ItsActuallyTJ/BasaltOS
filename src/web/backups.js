@@ -37,11 +37,112 @@ function backupsPage() {
   enabled.addEventListener("change", save);
   hour.addEventListener("change", save);
 
+  // ---- The drive
+  const driveState = h("p"), driveProblem = h("p.error", { role: "alert" }), driveList = h("div.drivelist", { hidden: true });
+  const driveButtons = h("div.row");
+  const driveSection = h("section", {}, h("h2", {}, "On a drive"), driveState, driveProblem, driveButtons, driveList);
+  let driveDrawn = "";
+
+  function drawDrive(d, busy) {
+    const sig = JSON.stringify([d, busy]);
+    if (sig === driveDrawn) return;
+    driveDrawn = sig;
+    if (!d) {
+      setText(driveState, "Copy every backup to a second disk or a USB drive too, so they survive if this machine's disk fails. You can unplug it between backups; the next backup catches up.");
+      setText(driveProblem, "");
+      driveButtons.replaceChildren(h("button.primary", { onclick: chooseDrive }, "Choose a drive"));
+      return;
+    }
+    setText(driveState, d.name + ": " + (!d.present ? "not plugged in." :
+      "plugged in" + (d.totalMB ? ", " + gb(d.freeMB) + " free of " + gb(d.totalMB) : "") + (d.lastCopy ? ", last copied " + ago(d.lastCopy) + "." : ".")));
+    setText(driveProblem, d.problem || "");
+    driveButtons.replaceChildren(
+      h("button", { disabled: busy || !d.present, onclick: () => run(() => api("POST", "/backups/drive/copy"), "Copying backups to " + d.name) }, "Copy now"),
+      h("button", { disabled: busy || !d.present, onclick: showDriveBackups }, "Restore from the drive"),
+      h("button", { onclick: chooseDrive }, "Choose another drive"),
+      h("button.quiet", {
+        onclick: () => confirmBox("Stop using " + d.name + "?", "Backups already on it stay there. New ones are only kept on this machine.", "Stop using it", false,
+          async () => { await api("PUT", "/backups/drive", { uuid: "" }); driveDrawn = ""; }),
+      }, "Stop using it"));
+  }
+
+  async function chooseDrive() {
+    let list;
+    try { list = await api("GET", "/backups/drives"); } catch (x) { setText(driveProblem, x.message); return; }
+    const box = confirmBox("Choose a drive for backups", "", "Close", false, async () => {});
+    const body = h("div.drives");
+    if (!list.length) body.append(h("p", {}, "No drive found. Plug in a USB drive or connect a second disk, then try again. The disk BasaltOS runs from isn't listed."));
+    for (const d of list) {
+      const uses = d.usable.map(p => h("button" + (p.chosen ? ".primary" : ""), {
+        disabled: p.chosen,
+        onclick: async () => {
+          try { await api("PUT", "/backups/drive", { uuid: p.uuid }); box.close(); toast("Backups now go to " + (p.label || d.title) + " too."); driveDrawn = ""; }
+          catch (x) { toast(x.message); }
+        },
+      }, p.chosen ? "In use" : "Use " + (p.label ? p.label + " (" + p.fs + ")" : "its " + p.fs + " partition") + ", " + gb(p.sizeMB)));
+      const erase = !d.canErase && h("button.danger", {
+        onclick: () => confirmBox("Erase " + d.title + "?", "Everything on it is deleted for good: " + d.holds + ". It becomes one exFAT drive for backups, which Windows and macOS can read too.",
+          "Erase and use", d.confirm, async () => {
+            await api("POST", "/backups/drive/erase", { path: d.path, confirm: d.confirm });
+            box.close(); toast("Erased. Backups now go to " + d.title + " too."); driveDrawn = "";
+          }),
+      }, "Erase and use it");
+      body.append(h("div.drive", {},
+        h("h3", {}, d.title + ", " + gb(d.sizeMB)),
+        h("p.hint", {}, "Holds " + d.holds + "." + (d.unusable && d.usable.length === 0 ? " " + d.unusable : "") + (d.canErase ? " Can't be erased: " + d.canErase : "")),
+        h("div.row", {}, ...uses, erase || "")));
+    }
+    box.querySelector("form > p").replaceWith(body);
+    box.querySelector("button[type=submit]").hidden = true;
+  }
+
+  async function showDriveBackups() {
+    driveList.hidden = false;
+    driveList.replaceChildren(h("p.hint", {}, "Reading the drive..."));
+    let groups;
+    try { groups = await api("GET", "/backups/drive/backups"); } catch (x) { driveList.replaceChildren(h("p.error", {}, x.message)); return; }
+    if (!groups.length) { driveList.replaceChildren(h("p.hint", {}, "There are no backups on the drive yet.")); return; }
+    const parts = [];
+    let machine = null;
+    for (const g of groups) {
+      if (g.machine !== machine) {
+        machine = g.machine;
+        const missing = groups.filter(x => x.machine === machine && !x.here).length;
+        parts.push(h("div.grouphead", {}, h("h3", {}, g.thisMachine ? "From this machine" : "From " + (g.machineName || "another machine") + " (another machine)"),
+          !g.thisMachine && missing > 0 && h("button", { onclick: () => restoreAll(g.machine, g.machineName, missing) }, missing === 1 ? "Restore its server here" : "Restore all " + missing + " servers here")));
+      }
+      const rows = g.backups.map(b => {
+        const [server, stamp] = b.id.split("/");
+        const path = "/backups/drive/" + encodeURIComponent(g.machine) + "/" + encodeURIComponent(server) + "/" + encodeURIComponent(stamp);
+        return h("tr", {},
+          h("td", {}, g.name), h("td", {}, when(b.created), h("span.hint", {}, " " + ago(b.created))),
+          h("td", {}, (kinds[b.kind] || b.kind) + " " + b.version), h("td.num", {}, gb(b.sizeMB)),
+          h("td.actions", {}, h("button", { onclick: () => restore(g.name, g.replace, b, path) }, "Restore")));
+      });
+      parts.push(h("table.list", {}, h("tbody", {}, ...rows)));
+    }
+    driveList.replaceChildren(...parts);
+  }
+
+  function restoreAll(machine, name, count) {
+    const eula = h("input", { type: "checkbox" });
+    const box = confirmBox("Restore " + (count === 1 ? "the server" : count + " servers") + " from " + (name || "the other machine") + "?",
+      "Each comes back as a new server from its newest backup on the drive, with its ports and how friends join. BasaltOS downloads the server files again, so this needs the internet.",
+      "Restore all", false, async () => {
+        await api("POST", "/backups/drive/" + encodeURIComponent(machine) + "/restore-all", { eula: eula.checked });
+        toast("Restoring. The servers appear on the Servers page one by one.");
+        driveList.hidden = true;
+      });
+    box.querySelector("form > p").after(h("label.check", {}, eula, h("span.hint", {}, "I have read and accept the ",
+      h("a", { href: "https://aka.ms/MinecraftEULA", target: "_blank", rel: "noopener" }, "Minecraft End User License Agreement"), ".")));
+  }
+
   main.append(h("h1", {}, "Backups"),
     h("section", {}, h("h2", {}, "On this machine"),
       h("p", {}, "BasaltOS backs up your servers while they run, without stopping them. Worlds, settings, plugins and mods are kept. Server files it can download again are left out."),
       h("label.check", {}, enabled, h("span", {}, "Back up every night at ", hour, h("span.hint", {}, "Servers nothing changed in since their last backup are skipped."))),
       next, used, job, bar, problem, h("div.row", {}, all)),
+    driveSection,
     groups);
 
   const draw = (g, v) => {
@@ -58,7 +159,7 @@ function backupsPage() {
         h("td", {}, (kinds[b.kind] || b.kind) + " " + b.version),
         h("td.num", {}, gb(b.sizeMB)),
         h("td.actions", {},
-          h("button", { disabled: busy, onclick: () => restore(g, b, path) }, "Restore"),
+          h("button", { disabled: busy, onclick: () => restore(g.name, !g.deleted, b, path) }, "Restore"),
           h("a.button", { href: "/api" + path + "/download", download: "" }, "Download"),
           h("button.quiet", {
             disabled: busy, onclick: () => confirmBox("Delete this backup?", "The backup of " + g.name + " from " + when(b.created) + " is deleted for good.",
@@ -68,8 +169,11 @@ function backupsPage() {
     return h("section", {}, head, h("table.list", {}, h("tbody", {}, ...rows)));
   };
 
-  function restore(g, b, path) {
-    const name = h("input", { value: g.name + " (restored)", maxLength: 40, required: true, autocomplete: "off" });
+  // restore asks how to restore a backup, then starts it. canReplace says
+  // the server it came from is on this machine.
+  function restore(serverName, canReplace, b, path) {
+    const g = { name: serverName, deleted: !canReplace };
+    const name = h("input", { value: g.name + (canReplace ? " (restored)" : ""), maxLength: 40, required: true, autocomplete: "off" });
     const eula = h("input", { type: "checkbox" });
     const asNew = h("div", { hidden: !g.deleted },
       h("label", {}, h("span", {}, "Name of the new server"), name),
@@ -87,6 +191,7 @@ function backupsPage() {
         await api("POST", path + "/restore", { mode: how, name: name.value, eula: eula.checked });
         toast(how === "new" ? "Restoring as a new server. It appears on the Servers page." : "Restoring " + g.name + ".");
         drawn = "";
+        driveList.hidden = true;
       });
     box.querySelector("form > p").after(choice, asNew);
     choice.addEventListener("change", () => { asNew.hidden = box.querySelector("input[name=how]:checked").value !== "new"; });
@@ -102,6 +207,7 @@ function backupsPage() {
     if (v.job && v.job.total) bar.value = Math.min(99, 100 * v.job.done / v.job.total);
     if (!problem.textContent || v.problem) setText(problem, v.problem || "");
     all.disabled = !!v.job;
+    drawDrive(v.drive, !!v.job);
     const sig = JSON.stringify([v.groups, !!v.job]);
     if (sig === drawn) return;
     drawn = sig;

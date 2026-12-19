@@ -145,6 +145,67 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 			done(w, a.backups.startNow(req.Server))
 		}
 	}))
+	mux.HandleFunc("GET /api/backups/drives", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		if a.cfg.Dev {
+			replyErr(w, http.StatusConflict, errors.New("Drives work on a BasaltOS machine, not in dev mode."))
+			return
+		}
+		l, err := drives(a.store.view().BackupDrive)
+		if err != nil {
+			replyErr(w, 500, err)
+			return
+		}
+		reply(w, 200, l)
+	}))
+	mux.HandleFunc("PUT /api/backups/drive", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ UUID string }
+		if readBody(w, r, &req) {
+			done(w, a.backups.chooseDrive(req.UUID))
+		}
+	}))
+	mux.HandleFunc("POST /api/backups/drive/erase", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Path, Confirm string }
+		if !readBody(w, r, &req) {
+			return
+		}
+		if a.cfg.Dev {
+			replyErr(w, http.StatusConflict, errors.New("Drives work on a BasaltOS machine, not in dev mode."))
+			return
+		}
+		d, err := eraseDrive(req.Path, req.Confirm)
+		if err == nil {
+			err = a.backups.chooseDrive(d.UUID)
+		}
+		done(w, err)
+	}))
+	mux.HandleFunc("POST /api/backups/drive/copy", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		if info := a.backups.driveInfo(); info == nil || !info.Present {
+			replyErr(w, http.StatusConflict, errors.New("The backup drive isn't plugged in."))
+			return
+		}
+		go a.backups.syncDrive()
+		done(w, nil)
+	}))
+	mux.HandleFunc("GET /api/backups/drive/backups", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		l, err := a.backups.driveBackups()
+		if err != nil {
+			replyErr(w, http.StatusConflict, errors.New(cap1(err.Error())+"."))
+			return
+		}
+		reply(w, 200, l)
+	}))
+	mux.HandleFunc("POST /api/backups/drive/{machine}/{server}/{stamp}/restore", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req RestoreRequest
+		if readBody(w, r, &req) {
+			done(w, a.backups.restoreFromDrive(r.PathValue("machine"), r.PathValue("server"), r.PathValue("stamp"), req))
+		}
+	}))
+	mux.HandleFunc("POST /api/backups/drive/{machine}/restore-all", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Eula bool }
+		if readBody(w, r, &req) {
+			done(w, a.backups.restoreMachine(r.PathValue("machine"), req.Eula))
+		}
+	}))
 	mux.HandleFunc("POST /api/backups/{server}/{stamp}/restore", a.protect(func(w http.ResponseWriter, r *http.Request) {
 		var req RestoreRequest
 		if readBody(w, r, &req) {

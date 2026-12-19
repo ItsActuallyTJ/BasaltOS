@@ -375,12 +375,18 @@ func must(b []byte, _ error) []byte { return b }
 // withMount mounts a file system for the length of fn, in a new folder
 // under parent.
 func withMount(parent, dev, fstype string, fn func(dir string) error) error {
+	return withMountData(parent, dev, fstype, "", fn)
+}
+
+// withMountData is withMount with file system options, such as who owns
+// the files on a drive whose file system can't record it.
+func withMountData(parent, dev, fstype, data string, fn func(dir string) error) error {
 	dir, err := os.MkdirTemp(parent, "mnt-")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(dir)
-	if err := syscall.Mount(dev, dir, fstype, syscall.MS_NOSUID|syscall.MS_NODEV|syscall.MS_NOEXEC, ""); err != nil {
+	if err := syscall.Mount(dev, dir, fstype, syscall.MS_NOSUID|syscall.MS_NODEV|syscall.MS_NOEXEC|syscall.MS_NOATIME, data); err != nil {
 		return err
 	}
 	err = fn(dir)
