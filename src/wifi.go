@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -55,7 +56,8 @@ type Wifi struct {
 	dev      bool
 	call     func(args ...string) ([]byte, error) // busctl; tests replace it
 	adapter  func() bool
-	wait     time.Duration // between looks while waiting on iwd
+	usb      func(iface string) bool // whether an adapter is plugged in by USB
+	wait     time.Duration           // between looks while waiting on iwd
 	mu       sync.Mutex
 	joining  string
 	failed   string
@@ -63,7 +65,7 @@ type Wifi struct {
 }
 
 func newWifi(cfg Config) *Wifi {
-	return &Wifi{dir: filepath.Join(cfg.DataDir, "system", "wifi"), dev: cfg.Dev, call: busctl, adapter: hasWifi, wait: 250 * time.Millisecond}
+	return &Wifi{dir: filepath.Join(cfg.DataDir, "system", "wifi"), dev: cfg.Dev, call: busctl, adapter: hasWifi, usb: onUSB, wait: 250 * time.Millisecond}
 }
 
 func busctl(args ...string) ([]byte, error) {
@@ -85,6 +87,12 @@ func busctl(args ...string) ([]byte, error) {
 func hasWifi() bool {
 	m, _ := filepath.Glob("/sys/class/net/*/wireless")
 	return len(m) > 0
+}
+
+// onUSB reports whether a network interface is on a USB adapter.
+func onUSB(iface string) bool {
+	p, err := filepath.EvalSymlinks("/sys/class/net/" + iface + "/device")
+	return err == nil && strings.Contains(p, "/usb")
 }
 
 // ---- Reading what iwd knows ------------------------------------------------
@@ -174,24 +182,28 @@ func (w *Wifi) status(scan bool) WifiStatus {
 		st.Problem = "Wi-Fi isn't working right now (" + err.Error() + "). Restarting the machine may help."
 		return st
 	}
-	stations := objs.with(iwd + ".Station")
-	if len(stations) == 0 {
+	dev := w.useOne(objs)
+	if objs[dev][iwd+".Station"] == nil {
 		// Switched off in software is something iwd can undo.
-		for _, p := range objs.with(iwd + ".Adapter") {
+		adapters := objs.with(iwd + ".Adapter")
+		if a := objs[dev][iwd+".Device"].str("Adapter"); a != "" {
+			adapters = []string{a}
+		}
+		for _, p := range adapters {
 			_, _ = w.call("set-property", iwd, p, iwd+".Adapter", "Powered", "b", "true")
 		}
-		for _, p := range objs.with(iwd + ".Device") {
-			_, _ = w.call("set-property", iwd, p, iwd+".Device", "Powered", "b", "true")
+		if dev != "" {
+			_, _ = w.call("set-property", iwd, dev, iwd+".Device", "Powered", "b", "true")
 		}
 		if objs, err = w.objects(); err == nil {
-			stations = objs.with(iwd + ".Station")
+			dev = w.useOne(objs)
 		}
-		if len(stations) == 0 {
+		if objs[dev][iwd+".Station"] == nil {
 			st.Problem = "Wi-Fi is switched off on this machine. If it has a Wi-Fi switch or key, turn it on."
 			return st
 		}
 	}
-	st.station = stations[0]
+	st.station = dev
 	sp := objs[st.station][iwd+".Station"]
 
 	for _, p := range objs.with(iwd + ".KnownNetwork") {
@@ -243,6 +255,62 @@ func (w *Wifi) status(scan bool) WifiStatus {
 		}
 	}
 	return st
+}
+
+// useOne keeps a single Wi-Fi adapter switched on and returns it. iwd joins
+// a known network with every adapter it has, so a PC with a built-in card and
+// a USB stick got two addresses on one network and two equal routes, and big
+// downloads stalled. One that is already connected is kept, so a working
+// connection isn't dropped; otherwise the built-in card is preferred.
+func (w *Wifi) useOne(objs objects) string {
+	devs := objs.with(iwd + ".Device")
+	if len(devs) == 0 {
+		return ""
+	}
+	score := func(p string) int {
+		n := 0
+		if s := objs[p][iwd+".Station"].str("State"); s == "connected" || s == "connecting" {
+			n += 2
+		}
+		if w.usb == nil || !w.usb(objs[p][iwd+".Device"].str("Name")) {
+			n++
+		}
+		return n
+	}
+	best := devs[0]
+	for _, p := range devs[1:] {
+		if score(p) > score(best) {
+			best = p
+		}
+	}
+	for _, p := range devs {
+		if p != best && objs[p][iwd+".Device"].boolean("Powered") {
+			_, _ = w.call("set-property", iwd, p, iwd+".Device", "Powered", "b", "false")
+		}
+	}
+	return best
+}
+
+// keepOne applies useOne now and then, because iwd switches on an adapter
+// that is plugged in later and joins with it too.
+func (w *Wifi) keepOne(ctx context.Context) {
+	if w.dev {
+		return
+	}
+	t := time.NewTicker(15 * time.Second)
+	defer t.Stop()
+	for {
+		if w.adapter() {
+			if objs, err := w.objects(); err == nil {
+				w.useOne(objs)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 // ---- Joining and forgetting ------------------------------------------------
