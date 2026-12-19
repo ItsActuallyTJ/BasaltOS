@@ -659,7 +659,7 @@ func (m *Manager) wantedRelays() map[string]relayWant {
 		if l := m.get(s.ID); s.Relay && l != nil {
 			l.mu.Lock()
 			if l.status.alive() {
-				out[s.ID] = relayWant{port: s.Port, name: s.Name, token: s.RelayToken}
+				out[s.ID] = relayWant{port: s.Port, ask: s.RelayAsk, token: s.RelayToken}
 			}
 			l.mu.Unlock()
 		}
@@ -669,6 +669,39 @@ func (m *Manager) wantedRelays() map[string]relayWant {
 
 func (m *Manager) saveRelay(id, token, name string) error {
 	return m.store.updateServer(id, func(c *ServerConfig) { c.RelayToken, c.RelayName = token, name })
+}
+
+// setRelayName chooses the server's relay address: name, or a random one
+// when name is empty. While the server is connected the relay answers at
+// once, so a taken name is reported here; otherwise the choice is tried when
+// the server next starts.
+func (m *Manager) setRelayName(id, name string) error {
+	name = strings.TrimSuffix(strings.TrimSpace(strings.ToLower(name)), ".play.basaltos.app")
+	if name != "" {
+		if err := checkRelayName(name); err != nil {
+			return err
+		}
+	}
+	s := m.store.server(id)
+	if s == nil || m.get(id) == nil {
+		return errors.New("That server no longer exists.")
+	}
+	if !s.Relay {
+		return errors.New("Choose \"Through BasaltOS Relay\" first.")
+	}
+	_, err := m.relays.rename(id, name)
+	switch {
+	case err == nil:
+		return m.store.updateServer(id, func(c *ServerConfig) { c.RelayAsk = name })
+	case errors.Is(err, errRelayOffline):
+		return m.store.updateServer(id, func(c *ServerConfig) {
+			c.RelayAsk = name
+			if name == "" { // a fresh random address at the next start
+				c.RelayToken, c.RelayName = "", ""
+			}
+		})
+	}
+	return err
 }
 
 // setReach decides who can join: only the home network, through the router,
@@ -947,6 +980,8 @@ type ServerView struct {
 	Changed    bool          `json:"changed"` // restart to apply
 	Public     bool          `json:"public"`
 	Relay      bool          `json:"relay"`
+	RelayName  string        `json:"relayName,omitempty"` // the address the relay gave, before .play.basaltos.app
+	RelayAsk   string        `json:"relayAsk,omitempty"`
 	Internet   *InternetView `json:"internet,omitempty"` // the router forward, while there is one
 }
 
@@ -960,7 +995,8 @@ func (m *Manager) views() []ServerView {
 		l.mu.Lock()
 		v := ServerView{ID: s.ID, Name: s.Name, Kind: s.Kind, Version: s.Version, Build: s.Build, Channel: s.Channel,
 			Port: s.Port, MemoryMB: s.MemoryMB, Status: l.status, Message: l.message, Progress: l.progress,
-			Seconds: int(time.Since(l.since).Seconds()), Players: l.players, Ports: append([]PortRule{}, s.Ports...), Changed: l.changed, Public: s.Public, Relay: s.Relay}
+			Seconds: int(time.Since(l.since).Seconds()), Players: l.players, Ports: append([]PortRule{}, s.Ports...), Changed: l.changed, Public: s.Public, Relay: s.Relay,
+			RelayName: s.RelayName, RelayAsk: s.RelayAsk}
 		if l.status.alive() {
 			v.ReservedMB = memoryLimit(s.MemoryMB)
 		}

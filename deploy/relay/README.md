@@ -53,7 +53,7 @@ journalctl -u basalt-relay -f
 ```
 
 On a BasaltOS machine, open a server's Settings, choose **Through BasaltOS
-Relay**, and start it. The log shows `new server friday-7k2q`, and the server
+Relay**, and start it. The log shows `new server mossy-otter`, and the server
 page shows the address for friends.
 
 ## Limits
@@ -67,14 +67,34 @@ one.
 | `-max-players` | 10 | players at once per server |
 | `-month-gb` | 50 | traffic per server per month |
 | `-new-per-day` | 3 | new servers per network per day |
-| `-expire-days` | 60 | servers unused this long lose their address |
+| `-expire-hours` | 24 | a server offline this long loses its address |
 
 Players see a plain message when a limit is reached, in the server list or on
 the disconnect screen.
 
+## Addresses
+
+A new server gets a random adjective and noun, such as `mossy-otter`. The
+person can choose their own in the server's settings: 3 to 20 lowercase
+letters, numbers and dashes, if no other server holds it. Each network can
+change addresses 10 times a day. Once a server has been offline for
+`-expire-hours`, its address is free for anyone. A chosen address is asked for
+again each time the server connects, so it comes back if it is still free.
+
+## Updating the relay
+
+Copy the new `basalt` program over and restart. Machines reconnect within
+seconds and keep their addresses; players in a game are dropped once and can
+rejoin.
+
+```sh
+scp basalt debian@relay.basaltos.app:~/
+ssh debian@relay.basaltos.app 'sudo install -m 0755 basalt /usr/local/bin/basalt && sudo systemctl restart basalt-relay'
+```
+
 ## Switching a server off
 
-Put its name, such as `friday-7k2q`, on a line of its own in
+Put its name, such as `mossy-otter`, on a line of its own in
 `/var/lib/basalt-relay/banned.txt`. Within a minute the relay disconnects it,
 and refuses it from then on. Lines starting with `#` are notes.
 

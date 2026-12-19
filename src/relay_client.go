@@ -21,7 +21,7 @@ const defaultRelay = "relay.basaltos.app:7443"
 
 type relayWant struct {
 	port  int
-	name  string // the server's own name, to start a new address with
+	ask   string // the address the person chose; empty for a random one
 	token string // empty until the relay has given this server one
 }
 
@@ -31,6 +31,10 @@ type relayState struct {
 	address string
 	problem string
 	notice  string
+	// While connected: send writes on the control connection, and renamed
+	// gets the relay's answer to a change of address.
+	send    func(relayMsg) error
+	renamed chan relayMsg
 }
 
 type Relays struct {
@@ -42,8 +46,9 @@ type Relays struct {
 	dialLocal func(ctx context.Context, port int) (net.Conn, error)
 	retry     time.Duration // first wait after losing the relay
 
-	mu   sync.Mutex
-	runs map[string]*relayState
+	mu       sync.Mutex
+	runs     map[string]*relayState
+	renaming sync.Mutex // one change of address at a time
 }
 
 func newRelays(cfg Config, wanted func() map[string]relayWant, save func(id, token, name string) error) *Relays {
@@ -129,6 +134,9 @@ func (r *Relays) step(ctx context.Context) {
 func (r *Relays) keep(ctx context.Context, id string, w relayWant) {
 	wait := r.retry
 	for ctx.Err() == nil {
+		if cur, ok := r.wanted()[id]; ok {
+			w.ask = cur.ask // the person may have chosen an address since
+		}
 		start := time.Now()
 		err := r.session(ctx, id, &w)
 		if ctx.Err() != nil {
@@ -166,7 +174,7 @@ func (r *Relays) session(ctx context.Context, id string, w *relayWant) error {
 	defer c.Close()
 	go func() { <-ctx.Done(); c.Close() }()
 	rc := newRelayConn(c)
-	if err := rc.send(relayMsg{Op: "hello", Version: relayProtocol, Token: w.token, Want: w.name}); err != nil {
+	if err := rc.send(relayMsg{Op: "hello", Version: relayProtocol, Token: w.token, Ask: w.ask}); err != nil {
 		return err
 	}
 	m, err := rc.recv(20 * time.Second)
@@ -189,15 +197,26 @@ func (r *Relays) session(ctx context.Context, id string, w *relayWant) error {
 	}
 	if m.Token != "" {
 		w.token = m.Token
-		if err := r.save(id, m.Token, m.Name); err != nil {
-			log.Printf("relay: saving the address: %v", err)
-		}
+	}
+	if err := r.save(id, w.token, m.Name); err != nil {
+		log.Printf("relay: saving the address: %v", err)
+	}
+	var wmu sync.Mutex
+	send := func(m relayMsg) error {
+		wmu.Lock()
+		defer wmu.Unlock()
+		return rc.send(m)
+	}
+	renamed := make(chan relayMsg, 1)
+	notice := fmt.Sprintf("Free relay: up to %d players at once and %d GB a month. %d MB used this month.", m.Players, m.MonthMB/1000, m.UsedMB)
+	if m.Message != "" {
+		notice = m.Message + " " + notice
 	}
 	r.set(id, func(st *relayState) {
-		st.address, st.problem = m.Host, ""
-		st.notice = fmt.Sprintf("Free relay: up to %d players at once and %d GB a month. %d MB used this month.", m.Players, m.MonthMB/1000, m.UsedMB)
+		st.address, st.problem, st.notice = m.Host, "", notice
+		st.send, st.renamed = send, renamed
 	})
-	var wmu sync.Mutex
+	defer r.set(id, func(st *relayState) { st.send = nil })
 	for {
 		m, err := rc.recv(2 * time.Minute) // the relay pings every 30 seconds
 		if err != nil {
@@ -205,17 +224,61 @@ func (r *Relays) session(ctx context.Context, id string, w *relayWant) error {
 		}
 		switch m.Op {
 		case "ping":
-			wmu.Lock()
-			err = rc.send(relayMsg{Op: "pong"})
-			wmu.Unlock()
-			if err != nil {
+			if err := send(relayMsg{Op: "pong"}); err != nil {
 				return err
+			}
+		case "renamed":
+			if m.Host != "" {
+				r.set(id, func(st *relayState) { st.address = m.Host })
+				if err := r.save(id, w.token, m.Name); err != nil {
+					log.Printf("relay: saving the address: %v", err)
+				}
+			}
+			select {
+			case renamed <- m:
+			default:
 			}
 		case "open":
 			go r.player(ctx, m.ID, w.token, w.port)
 		case "notice":
 			r.set(id, func(st *relayState) { st.notice = m.Message })
 		}
+	}
+}
+
+var errRelayOffline = errors.New("not connected to the relay")
+
+// rename asks the relay for a new address while the server is connected:
+// name, or a random one when name is empty. It returns the new address, or
+// errRelayOffline when the server isn't connected right now.
+func (r *Relays) rename(id, name string) (string, error) {
+	r.renaming.Lock()
+	defer r.renaming.Unlock()
+	r.mu.Lock()
+	var send func(relayMsg) error
+	var answer chan relayMsg
+	if st := r.runs[id]; st != nil {
+		send, answer = st.send, st.renamed
+	}
+	r.mu.Unlock()
+	if send == nil {
+		return "", errRelayOffline
+	}
+	select {
+	case <-answer: // a late answer to an earlier try
+	default:
+	}
+	if err := send(relayMsg{Op: "rename", Name: name}); err != nil {
+		return "", errRelayOffline
+	}
+	select {
+	case m := <-answer:
+		if m.Message != "" {
+			return "", errors.New(m.Message)
+		}
+		return m.Host, nil
+	case <-time.After(10 * time.Second):
+		return "", errors.New("BasaltOS Relay didn't answer. Try again in a moment.")
 	}
 }
 

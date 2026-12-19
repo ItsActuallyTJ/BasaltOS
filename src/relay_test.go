@@ -16,6 +16,7 @@ import (
 	"math/big"
 	"net"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -132,7 +133,7 @@ func newRelayRig(t *testing.T) *relayRig {
 	t.Helper()
 	conf, pool := relayTLS(t)
 	s, err := newRelayServer(RelayConfig{State: filepath.Join(t.TempDir(), "accounts.json"), Suffix: "play.test", MaxPlay: 2,
-		MonthMB: 50000, NewPerDay: 3, Expire: 60 * 24 * time.Hour})
+		MonthMB: 50000, NewPerDay: 3, Expire: 24 * time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,12 +239,12 @@ func TestRelayEndToEnd(t *testing.T) {
 	rig := newRelayRig(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	want := map[string]relayWant{"friday": {port: 25565, name: "Friday survival"}}
+	want := map[string]relayWant{"friday": {port: 25565}}
 	r := rig.client(want)
 	r.step(ctx)
 	host := rig.waitAddress(r, "friday")
-	if !strings.HasPrefix(host, "friday-survival-") || !strings.HasSuffix(host, ".play.test") || rig.token == "" {
-		t.Fatalf("address %q, token %q", host, rig.token)
+	if !regexp.MustCompile(`^[a-z]+-[a-z]+\.play\.test$`).MatchString(host) || rig.token == "" || rig.name+".play.test" != host {
+		t.Fatalf("address %q, saved name %q, token %q", host, rig.name, rig.token)
 	}
 	if v := r.view("friday"); !strings.Contains(v.Notice, "up to 2 players") {
 		t.Errorf("notice %q", v.Notice)
@@ -371,11 +372,11 @@ func TestRelayRefusals(t *testing.T) {
 	}
 	// Three new servers a day from one network, then no more.
 	for i := 0; i < 3; i++ {
-		if m := hello(relayMsg{Op: "hello", Version: relayProtocol, Want: "spam"}); m.Op != "ready" {
+		if m := hello(relayMsg{Op: "hello", Version: relayProtocol, Want: "an old BasaltOS sends this"}); m.Op != "ready" || !regexp.MustCompile(`^[a-z]+-[a-z]+$`).MatchString(m.Name) {
 			t.Fatalf("new server %d: %+v", i, m)
 		}
 	}
-	if m := hello(relayMsg{Op: "hello", Version: relayProtocol, Want: "spam"}); m.Op != "error" || !strings.Contains(m.Message, "today") {
+	if m := hello(relayMsg{Op: "hello", Version: relayProtocol}); m.Op != "error" || !strings.Contains(m.Message, "today") {
 		t.Errorf("fourth new server: %+v", m)
 	}
 	// A banned name is turned away, and the client shows why.
@@ -390,7 +391,7 @@ func TestRelayRefusals(t *testing.T) {
 	rig.s.accounts[name].TokenHash = tokenHash(tok)
 	rig.s.mu.Unlock()
 	rig.token = tok
-	r := rig.client(map[string]relayWant{"x": {port: 1, name: "x"}})
+	r := rig.client(map[string]relayWant{"x": {port: 1}})
 	r.step(ctx)
 	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 		if v := r.view("x"); v != nil && strings.Contains(v.Problem, "misuse") {
@@ -413,10 +414,178 @@ func TestHandshakeParsing(t *testing.T) {
 			t.Errorf("accepted %q", bad)
 		}
 	}
-	if n := relayName("My Cool Server!!"); !strings.HasPrefix(n, "my-cool-server-") || len(n) != len("my-cool-server-")+4 {
-		t.Errorf("name %q", n)
+}
+
+func TestRelayNames(t *testing.T) {
+	for _, l := range [][]string{relayAdjectives, relayNouns} {
+		seen := map[string]bool{}
+		for _, w := range l {
+			if seen[w] || !regexp.MustCompile(`^[a-z]{2,9}$`).MatchString(w) {
+				t.Errorf("word %q repeated or unfit", w)
+			}
+			seen[w] = true
+		}
+		if len(l) < 150 {
+			t.Errorf("only %d words", len(l))
+		}
 	}
-	if n := relayName("!!!"); !strings.HasPrefix(n, "server-") {
-		t.Errorf("name %q", n)
+	s := &relayServer{accounts: map[string]*relayAccount{}, banned: map[string]bool{}}
+	for i := 0; i < 2000; i++ {
+		n := s.randomName()
+		if s.accounts[n] != nil || checkRelayName(n) != nil {
+			t.Fatalf("random name %q taken or not a valid address", n)
+		}
+		s.accounts[n] = &relayAccount{Name: n}
+	}
+	for n, ok := range map[string]bool{"tjs-world": true, "abc": true, "a1-b2-c3": true, "ab": false, "Big-Base": false, "-x-": false,
+		"two--dashes": false, "has.dot": false, "relay": false, "minecraft": false, "twenty-one-chars-long": false} {
+		if (checkRelayName(n) == nil) != ok {
+			t.Errorf("%q: allowed %v, want %v", n, !ok, ok)
+		}
+	}
+}
+
+// The person picks an address; it is theirs while in use, and for a day
+// after the server stops, then free for anyone.
+func TestRelayChosenAddress(t *testing.T) {
+	rig := newRelayRig(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	want := map[string]relayWant{"a": {port: 25565}}
+	r := rig.client(want)
+	r.step(ctx)
+	first := rig.waitAddress(r, "a")
+
+	// Changing it while connected: the old address stops working at once.
+	host, err := r.rename("a", "tjs-world")
+	if err != nil || host != "tjs-world.play.test" || rig.name != "tjs-world" {
+		t.Fatalf("rename: %q %v, saved %q", host, err, rig.name)
+	}
+	if v := r.view("a"); v.Address != host {
+		t.Errorf("shown address %q", v.Address)
+	}
+	if _, _, line := rig.join(host); line != "hello from game\n" {
+		t.Errorf("joining at the new address: %q", line)
+	}
+	<-rig.gotHS
+	if got := rig.status(first); !strings.Contains(got, "no BasaltOS server") {
+		t.Errorf("old address still answers: %q", got)
+	}
+
+	// Someone else can't take it, and gets told why.
+	other := newOtherBox(t, rig)
+	if m := other.ask("rename", "tjs-world"); !strings.Contains(m.Message, "Another server is using tjs-world") || m.Name == "tjs-world" {
+		t.Errorf("second server took it: %+v", m)
+	}
+	if m := other.ask("rename", "Not Valid"); !strings.Contains(m.Message, "lowercase") {
+		t.Errorf("invalid name: %+v", m)
+	}
+	if m := other.ask("rename", ""); m.Message != "" || m.Name == "" || m.Name == other.name {
+		t.Errorf("a new random name: %+v", m)
+	}
+
+	// Stopped for a day: the address is freed, and the server asks for it
+	// back with its next hello.
+	cancel()
+	rig.waitOffline("tjs-world")
+	rig.s.mu.Lock()
+	rig.s.now = func() time.Time { return time.Now().Add(25 * time.Hour) }
+	rig.s.mu.Unlock()
+	rig.s.tidy()
+	rig.s.mu.Lock()
+	freed := rig.s.accounts["tjs-world"] == nil
+	rig.s.mu.Unlock()
+	if !freed {
+		t.Fatal("address kept after a day offline")
+	}
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	defer cancel2()
+	want["a"] = relayWant{port: 25565, ask: "tjs-world"}
+	r2 := rig.client(want)
+	r2.step(ctx2)
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if v := r2.view("a"); v != nil && v.Address == "tjs-world.play.test" {
+			return
+		}
+	}
+	t.Errorf("didn't get its address back: %+v", r2.view("a"))
+}
+
+// otherBox is a second machine speaking the protocol by hand.
+type otherBox struct {
+	t    *testing.T
+	rc   *relayConn
+	name string
+}
+
+func newOtherBox(t *testing.T, rig *relayRig) *otherBox {
+	raw := rig.boxes.dial()
+	c := tls.Client(raw, &tls.Config{RootCAs: rig.pool, ServerName: "relay.test"})
+	t.Cleanup(func() { rawClose{c, raw}.Close() })
+	b := &otherBox{t: t, rc: newRelayConn(c)}
+	if m := b.ask("hello", ""); m.Op != "ready" {
+		t.Fatalf("second server: %+v", m)
+	} else {
+		b.name = m.Name
+	}
+	return b
+}
+
+func (b *otherBox) ask(op, name string) relayMsg {
+	m := relayMsg{Op: op, Name: name}
+	if op == "hello" {
+		m.Version = relayProtocol
+	}
+	if err := b.rc.send(m); err != nil {
+		b.t.Fatal(err)
+	}
+	for {
+		got, err := b.rc.recv(5 * time.Second)
+		if err != nil {
+			b.t.Fatal(err)
+		}
+		if got.Op != "ping" {
+			return got
+		}
+	}
+}
+
+func (rig *relayRig) waitOffline(name string) {
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		rig.s.mu.Lock()
+		gone := rig.s.online[name] == nil
+		rig.s.mu.Unlock()
+		if gone {
+			return
+		}
+	}
+	rig.t.Fatalf("%s still online", name)
+}
+
+// Choosing an address while the server is stopped is kept for its next start.
+func TestSetRelayName(t *testing.T) {
+	a := testApp(t)
+	a.store.update(func(s *Settings) {
+		s.Servers = []*ServerConfig{{ID: "s", Name: "S", Port: 1, Installed: true, RelayToken: "t", RelayName: "mossy-otter"}}
+	})
+	a.mgr = newManager(a.cfg, a.store)
+	if err := a.mgr.setRelayName("s", "tjs-world"); err == nil || !strings.Contains(err.Error(), "first") {
+		t.Errorf("not using the relay: %v", err)
+	}
+	a.store.updateServer("s", func(c *ServerConfig) { c.Relay = true })
+	if err := a.mgr.setRelayName("s", "Bad Name"); err == nil {
+		t.Error("accepted a bad name")
+	}
+	if err := a.mgr.setRelayName("s", " TJs-World.play.basaltos.app "); err != nil || a.store.server("s").RelayAsk != "tjs-world" {
+		t.Errorf("pasted address: %v, saved %q", err, a.store.server("s").RelayAsk)
+	}
+	if c := a.store.server("s"); c.RelayToken != "t" {
+		t.Error("the token was dropped")
+	}
+	if err := a.mgr.setRelayName("s", ""); err != nil {
+		t.Fatal(err)
+	}
+	if c := a.store.server("s"); c.RelayAsk != "" || c.RelayToken != "" || c.RelayName != "" {
+		t.Errorf("a random address wasn't arranged: %+v", c)
 	}
 }

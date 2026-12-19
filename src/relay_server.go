@@ -5,17 +5,17 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
-	"encoding/base32"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"log"
+	"math/big"
 	"net"
 	"os"
 	"path/filepath"
-	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -35,7 +35,7 @@ type RelayConfig struct {
 	MaxPlay   int           // players at once per server
 	MonthMB   int64         // traffic per server per month
 	NewPerDay int           // new servers per address per day
-	Expire    time.Duration // accounts not seen for this long are removed
+	Expire    time.Duration // addresses of servers offline this long are freed
 }
 
 type relayAccount struct {
@@ -61,7 +61,7 @@ func (b *boxSession) send(m relayMsg) error {
 }
 
 type pendingConn struct {
-	name string
+	acct *relayAccount // not the name, which can change while a player waits
 	ch   chan net.Conn
 }
 
@@ -74,13 +74,14 @@ type relayServer struct {
 	online   map[string]*boxSession   // by name
 	pending  map[string]pendingConn   // by id
 	newByIP  map[string][]time.Time
+	renames  map[string][]time.Time // address changes per network, to stop name grabbing
 	banned   map[string]bool
 	dirty    bool
 }
 
 func newRelayServer(cfg RelayConfig) (*relayServer, error) {
 	s := &relayServer{cfg: cfg, now: time.Now, accounts: map[string]*relayAccount{}, online: map[string]*boxSession{},
-		pending: map[string]pendingConn{}, newByIP: map[string][]time.Time{}, banned: map[string]bool{}}
+		pending: map[string]pendingConn{}, newByIP: map[string][]time.Time{}, renames: map[string][]time.Time{}, banned: map[string]bool{}}
 	if b, err := os.ReadFile(cfg.State); err == nil {
 		var list []*relayAccount
 		if err := json.Unmarshal(b, &list); err != nil {
@@ -108,10 +109,10 @@ func runRelay(args []string) error {
 	fs.IntVar(&cfg.MaxPlay, "max-players", 10, "players at once per server")
 	monthGB := fs.Int64("month-gb", 50, "traffic per server per month, in GB")
 	fs.IntVar(&cfg.NewPerDay, "new-per-day", 3, "new servers per address per day")
-	expireDays := fs.Int("expire-days", 60, "remove servers not seen for this many days")
+	expireHours := fs.Int("expire-hours", 24, "free the address of a server offline for this many hours")
 	_ = fs.Parse(args)
 	cfg.MonthMB = *monthGB * 1000
-	cfg.Expire = time.Duration(*expireDays) * 24 * time.Hour
+	cfg.Expire = time.Duration(*expireHours) * time.Hour
 
 	s, err := newRelayServer(cfg)
 	if err != nil {
@@ -176,22 +177,73 @@ func tokenHash(t string) string {
 	return hex.EncodeToString(h[:])
 }
 
-var slugPart = regexp.MustCompile(`[^a-z0-9]+`)
+func pick(l []string) string {
+	n, _ := rand.Int(rand.Reader, big.NewInt(int64(len(l))))
+	return l[n.Int64()]
+}
 
-// relayName starts with what the person called their server, so it is easy
-// to tell friends, and ends with a few random letters, so nobody can guess
-// or claim someone else's.
-func relayName(want string) string {
-	slug := strings.Trim(slugPart.ReplaceAllString(strings.ToLower(want), "-"), "-")
-	if len(slug) > 20 {
-		slug = strings.Trim(slug[:20], "-")
+// randomName gives a short address nobody holds, such as mossy-otter. The
+// address is only what friends type; the token is what proves a server owns
+// it, so a guessable name gives nobody else control of it. Call with s.mu held.
+func (s *relayServer) randomName() string {
+	for i := 0; ; i++ {
+		n := pick(relayAdjectives) + "-" + pick(relayNouns)
+		if i >= 20 { // nearly every pair is taken: add a number
+			d, _ := rand.Int(rand.Reader, big.NewInt(900))
+			n += "-" + strconv.Itoa(int(d.Int64())+100)
+		}
+		if s.accounts[n] == nil && !s.banned[n] && !relayReserved[n] {
+			return n
+		}
 	}
-	if slug == "" {
-		slug = "server"
+}
+
+// claim gives account a the address want, if nobody else holds it. It
+// returns why not otherwise. ip is the network asking. Call with s.mu held.
+func (s *relayServer) claim(a *relayAccount, want, ip string) string {
+	if want == a.Name {
+		return ""
 	}
-	b := make([]byte, 3)
-	rand.Read(b)
-	return slug + "-" + strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(b))[:4]
+	if err := checkRelayName(want); err != nil {
+		return err.Error()
+	}
+	if s.banned[want] {
+		return "That address can't be used. Choose another."
+	}
+	if s.accounts[want] != nil {
+		return "Another server is using " + want + "." + s.cfg.Suffix + ". Choose another."
+	}
+	if !s.countRename(ip) {
+		return "Too many address changes from this network today. Try again tomorrow."
+	}
+	s.rename(a, want)
+	return ""
+}
+
+// rename moves an account to a new address. Players already in the game stay
+// connected. Call with s.mu held.
+func (s *relayServer) rename(a *relayAccount, name string) {
+	old := a.Name
+	delete(s.accounts, old)
+	a.Name = name
+	s.accounts[name] = a
+	if b := s.online[old]; b != nil {
+		delete(s.online, old)
+		b.name = name
+		s.online[name] = b
+	}
+	s.dirty = true
+	log.Printf("%s is now %s", old, name)
+}
+
+// countRename allows each network a few address changes a day, so nobody can
+// cycle through names to grab or squat them. Call with s.mu held.
+func (s *relayServer) countRename(ip string) bool {
+	if len(s.renames[ip]) >= 10 {
+		return false
+	}
+	s.renames[ip] = append(s.renames[ip], s.now())
+	return true
 }
 
 func randomToken() string {
@@ -212,17 +264,19 @@ func (s *relayServer) tidy() {
 			s.dirty = true
 		}
 	}
-	for ip, l := range s.newByIP {
-		var keep []time.Time
-		for _, t := range l {
-			if s.now().Sub(t) < 24*time.Hour {
-				keep = append(keep, t)
+	for _, m := range []map[string][]time.Time{s.newByIP, s.renames} {
+		for ip, l := range m {
+			var keep []time.Time
+			for _, t := range l {
+				if s.now().Sub(t) < 24*time.Hour {
+					keep = append(keep, t)
+				}
 			}
-		}
-		if keep == nil {
-			delete(s.newByIP, ip)
-		} else {
-			s.newByIP[ip] = keep
+			if keep == nil {
+				delete(m, ip)
+			} else {
+				m[ip] = keep
+			}
 		}
 	}
 }
@@ -311,8 +365,7 @@ func (s *relayServer) handleBox(c net.Conn) {
 	case "data":
 		s.mu.Lock()
 		p, ok := s.pending[m.ID]
-		a := s.accounts[p.name]
-		if ok && a != nil && a.TokenHash == tokenHash(m.Token) {
+		if ok && p.acct.TokenHash == tokenHash(m.Token) {
 			delete(s.pending, m.ID)
 		} else {
 			ok = false
@@ -339,6 +392,8 @@ func (s *relayServer) handleHello(c net.Conn, rc *relayConn, m relayMsg) {
 		return
 	}
 	now := s.now()
+	ip := remoteHost(c)
+	note := "" // why the address asked for wasn't given
 	s.mu.Lock()
 	var a *relayAccount
 	newToken := ""
@@ -356,21 +411,22 @@ func (s *relayServer) handleHello(c net.Conn, rc *relayConn, m relayMsg) {
 			return
 		}
 	} else {
-		ip := remoteHost(c)
 		if len(s.newByIP[ip]) >= s.cfg.NewPerDay {
 			s.mu.Unlock()
 			fail(fmt.Sprintf("This network has added %d servers to the relay today, the most allowed. Try again tomorrow.", s.cfg.NewPerDay))
 			return
 		}
 		s.newByIP[ip] = append(s.newByIP[ip], now)
-		name := relayName(m.Want)
-		for s.accounts[name] != nil {
-			name = relayName(m.Want)
-		}
+		name := s.randomName()
 		newToken = randomToken()
 		a = &relayAccount{Name: name, TokenHash: tokenHash(newToken), Created: now}
 		s.accounts[name] = a
 		log.Printf("new server %s", name)
+	}
+	// The address the person chose comes along with every hello, so a server
+	// gets it back after being away long enough to lose it, if it is still free.
+	if m.Ask != "" {
+		note = s.claim(a, m.Ask, ip)
 	}
 	if s.banned[a.Name] {
 		s.mu.Unlock()
@@ -397,7 +453,7 @@ func (s *relayServer) handleHello(c net.Conn, rc *relayConn, m relayMsg) {
 		}
 		s.mu.Unlock()
 	}()
-	if err := b.send(relayMsg{Op: "ready", Name: a.Name, Host: a.Name + "." + s.cfg.Suffix, Token: newToken,
+	if err := b.send(relayMsg{Op: "ready", Name: a.Name, Host: a.Name + "." + s.cfg.Suffix, Token: newToken, Message: note,
 		Players: s.cfg.MaxPlay, MonthMB: s.cfg.MonthMB, UsedMB: used / 1e6}); err != nil {
 		return
 	}
@@ -423,10 +479,27 @@ func (s *relayServer) handleHello(c net.Conn, rc *relayConn, m relayMsg) {
 		if err != nil {
 			return
 		}
-		if m.Op == "pong" {
+		switch m.Op {
+		case "pong":
 			s.mu.Lock()
 			a.LastSeen = s.now()
 			s.mu.Unlock()
+		case "rename":
+			s.mu.Lock()
+			why := ""
+			switch {
+			case m.Name != "":
+				why = s.claim(a, m.Name, ip)
+			case !s.countRename(ip):
+				why = "Too many address changes from this network today. Try again tomorrow."
+			default:
+				s.rename(a, s.randomName())
+			}
+			name := a.Name
+			s.mu.Unlock()
+			if b.send(relayMsg{Op: "renamed", Name: name, Host: name + "." + s.cfg.Suffix, Message: why}) != nil {
+				return
+			}
 		}
 	}
 }
@@ -488,7 +561,7 @@ func (s *relayServer) handlePlayer(c net.Conn) {
 	}
 	id := randomToken()[:24]
 	ch := make(chan net.Conn, 1)
-	s.pending[id] = pendingConn{name: name, ch: ch}
+	s.pending[id] = pendingConn{acct: a, ch: ch}
 	if joining {
 		b.players++
 	}

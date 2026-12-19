@@ -273,8 +273,30 @@ function settingsTab(body, server) {
     catch (x) { choice.querySelector("input[value=" + reach + "]").checked = true; toast(x.message); }
   }, false);
 
+  // The relay address: random unless the person picks one.
+  let running = false;
+  const relayIn = h("input", { type: "text", maxlength: 20, autocomplete: "off", spellcheck: false, "aria-label": "Relay address",
+    value: server.relayAsk || server.relayName || "", oninput: () => { relayIn.dataset.dirty = "1"; } });
+  const relayErr = h("p.error", { role: "alert", hidden: true });
+  const setRelayName = async name => {
+    relayErr.hidden = true;
+    try {
+      await api("PUT", path + "/relay-name", { name });
+      delete relayIn.dataset.dirty;
+      toast(running ? (name ? "Friends now join at " + name + ".play.basaltos.app" : "Changed to a new random address")
+        : name ? "Saved. The server takes this address when it starts." : "The server gets a new random address when it starts.");
+    } catch (x) { relayErr.textContent = x.message; relayErr.hidden = false; }
+  };
+  const relayForm = h("form.relayname", { hidden: true, onsubmit: e => { e.preventDefault(); setRelayName(relayIn.value.trim()); } },
+    h("label", {}, h("span", {}, "Relay address"), h("div.address", {}, relayIn, h("span", {}, ".play.basaltos.app"))),
+    relayErr,
+    h("div.row", {}, h("button.primary", { type: "submit" }, "Use this address"),
+      h("button", { type: "button", onclick: () => setRelayName("") }, "Pick a random one")),
+    h("p.hint", {}, "3 to 20 lowercase letters, numbers and dashes. When the server has been off for 24 hours its address is freed. " +
+      "A random one is then replaced; one you chose here comes back when the server starts, if nobody else took it."));
+
   body.append(basics,
-    h("section", {}, h("h2", {}, "Who can join"), choice, pubState),
+    h("section", {}, h("h2", {}, "Who can join"), choice, pubState, relayForm),
     h("section", {}, h("h2", {}, "Extra ports"),
       h("p", {}, "Some plugins listen on a port of their own, such as web maps and voice chat. It stays closed to other computers until you open it here."),
       found, rows, perr, vm,
@@ -289,6 +311,9 @@ function settingsTab(body, server) {
     const still = ["stopped", "crashed"].includes(s.status);
     if (!ready) { ready = true; mem.max = Math.max(sys.maxHeapMB, s.memoryMB); mem.value = s.memoryMB; showMem(); }
     port.disabled = mem.disabled = save.disabled = !still;
+    running = !still;
+    relayForm.hidden = reachOf(s) !== "relay";
+    if (!relayIn.dataset.dirty && document.activeElement !== relayIn) relayIn.value = s.relayAsk || s.relayName || "";
     const n = internetText(s);
     setText(pubState, reachOf(s) === "home" ? "" : !n ? "Friends outside your home can join while the server runs." :
       n.address ? "Friends outside your home join at " + n.address + (n.notice ? ". " + n.notice : "") : n.text);

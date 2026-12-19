@@ -67,8 +67,10 @@ Use the quickest one that covers the change.
   carries Minecraft: a connection whose first packet isn't a handshake is
   dropped. Boxes reach it over TLS 1.3 and verify its certificate; tokens are
   stored hashed on the relay. Keep its limits (players, monthly traffic, new
-  servers per network) and the ban list working, since it's open to anyone
-  (`relay_*.go`, `deploy/relay`).
+  servers and address changes per network) and the ban list working, since
+  it's open to anyone (`relay_*.go`, `deploy/relay`). The relay is updated in
+  minutes, boxes only when their owner installs a new ISO, so protocol changes
+  must stay additive: a box from any earlier release keeps working.
 - **The worlds partition is sacred.** Updates rewrite partitions 1 and 2 only,
   and their size can't change without breaking updates of existing machines.
 - **Settings are read by newer versions.** Add fields to `Settings`, don't
