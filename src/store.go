@@ -18,6 +18,8 @@ type Settings struct {
 	Servers []*ServerConfig `json:"servers"`
 	// Screen is the server whose console the attached monitor shows, if any.
 	Screen string `json:"screen,omitempty"`
+	// Tailscale is set once the machine has joined the person's Tailscale network.
+	Tailscale *TailscaleSettings `json:"tailscale,omitempty"`
 }
 
 type ServerConfig struct {
