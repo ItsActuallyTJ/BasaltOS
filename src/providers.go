@@ -567,11 +567,38 @@ func download(ctx context.Context, a *Artifact, path string, progress func(done,
 	return err
 }
 
+// stallTimeout is how long a download may go without receiving anything.
+// Without it a broken connection sat at 0% until the 30-minute limit.
+var stallTimeout = time.Minute
+
+var errStalled = errors.New("stalled")
+
 // downloadTo writes a to f and fails if the checksum does not match.
 func downloadTo(ctx context.Context, a *Artifact, f *os.File, progress func(done, total int64)) error {
 	if !strings.HasPrefix(a.URL, "https://") {
 		return errors.New("refusing a download that is not HTTPS")
 	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	idle := time.AfterFunc(stallTimeout, func() { cancel(errStalled) })
+	defer idle.Stop()
+	err := downloadBody(ctx, a, f, func(done, total int64) {
+		idle.Reset(stallTimeout)
+		if progress != nil {
+			progress(done, total)
+		}
+	})
+	if err != nil && errors.Is(context.Cause(ctx), errStalled) {
+		host := a.URL
+		if u, perr := url.Parse(a.URL); perr == nil {
+			host = u.Host
+		}
+		return fmt.Errorf("the download stopped: nothing arrived from %s for a minute. Check this PC's network connection, then try again", host)
+	}
+	return err
+}
+
+func downloadBody(ctx context.Context, a *Artifact, f *os.File, progress func(done, total int64)) error {
 	req, err := http.NewRequestWithContext(ctx, "GET", a.URL, nil)
 	if err != nil {
 		return err
