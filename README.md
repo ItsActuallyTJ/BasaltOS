@@ -63,9 +63,8 @@ hosting bill.
 **You need** a 64-bit PC with UEFI (most made since 2012), 4 GB of memory, a
 12 GB disk you can erase, and an Ethernet cable or Wi-Fi.
 
-1. **Get the installer.** The first download isn't out yet. Until then,
-   [build the ISO](CONTRIBUTING.md#build-the-installer) on Ubuntu or Debian, which
-   takes about five minutes.
+1. **Download the installer**, the `.iso` file in the
+   [latest release](https://github.com/ItsActuallyTJ/BasaltOS/releases/latest).
 2. **Write it to a USB stick** with [balenaEtcher](https://etcher.balena.io), or
    with Rufus in DD image mode. On a [Ventoy](https://www.ventoy.net) stick, just
    copy the ISO file onto it.
