@@ -45,6 +45,10 @@ type TailscaleView struct {
 	DNSName string   `json:"dnsName,omitempty"`
 	IPs     []string `json:"ips,omitempty"`
 	Tailnet string   `json:"tailnet,omitempty"`
+	// Secure is the ts.net name with a certificate browsers trust, once there
+	// is one; CertProblem says why there isn't.
+	Secure      string `json:"secure,omitempty"`
+	CertProblem string `json:"certProblem,omitempty"`
 }
 
 type Tailscale struct {

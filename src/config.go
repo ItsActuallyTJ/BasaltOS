@@ -12,6 +12,7 @@ type Config struct {
 	DataDir  string // survives updates: worlds and settings
 	RunDir   string // cleared on boot: the console socket
 	Listen   string // web UI address
+	TLS      string // the same over HTTPS
 	GameUser string // unprivileged account that game servers run as
 }
 
@@ -27,10 +28,12 @@ func loadConfig() Config {
 		c.DataDir = get("BASALT_DATA", "./dev-data")
 		c.RunDir = get("BASALT_RUN", filepath.Join(c.DataDir, "run"))
 		c.Listen = get("BASALT_LISTEN", "127.0.0.1:8080")
+		c.TLS = get("BASALT_LISTEN_TLS", "127.0.0.1:8443")
 	} else {
 		c.DataDir = get("BASALT_DATA", "/data")
 		c.RunDir = get("BASALT_RUN", "/run/basalt")
 		c.Listen = get("BASALT_LISTEN", ":80")
+		c.TLS = get("BASALT_LISTEN_TLS", ":443")
 	}
 	c.DataDir, _ = filepath.Abs(c.DataDir)
 	c.RunDir, _ = filepath.Abs(c.RunDir)

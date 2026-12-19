@@ -38,12 +38,29 @@ func (p PortRule) protos() []string {
 }
 
 // Ports BasaltOS itself needs, whatever the protocol.
-func reservedPort(cfg Config, p int) bool { return p < 1024 || p == 5353 || p == cfg.webPort() }
+func reservedPort(cfg Config, p int) bool {
+	return p < 1024 || p == 5353 || p == cfg.webPort() || p == cfg.tlsPort()
+}
 
 func (c Config) webPort() int {
 	_, s, _ := net.SplitHostPort(c.Listen)
 	p, _ := strconv.Atoi(s)
 	return p
+}
+
+// tlsPort is the web page's HTTPS port, or 0 without one.
+func (c Config) tlsPort() int {
+	_, s, _ := net.SplitHostPort(c.TLS)
+	p, _ := strconv.Atoi(s)
+	return p
+}
+
+// webPorts lists the ports the web page answers on.
+func (c Config) webPorts() []int {
+	if p := c.tlsPort(); p > 0 {
+		return []int{c.webPort(), p}
+	}
+	return []int{c.webPort()}
 }
 
 func checkPortNumber(cfg Config, p int) error {
@@ -128,7 +145,10 @@ const tailscalePort = 41641
 // firewallRules uses numbers for ping (1 and 58), because the image has no
 // /etc/protocols to look the names up in.
 func firewallRules(cfg Config, servers []*ServerConfig, x firewallExtras) string {
-	open := map[string]map[int]bool{"tcp": {cfg.webPort(): true}, "udp": {}}
+	open := map[string]map[int]bool{"tcp": {}, "udp": {}}
+	for _, p := range cfg.webPorts() {
+		open["tcp"][p] = true
+	}
 	if x.tailscale {
 		open["udp"][tailscalePort] = true
 	}
@@ -169,8 +189,12 @@ func firewallRules(cfg Config, servers []*ServerConfig, x firewallExtras) string
 	// A plugin runs as the game account. It has no business with the web page
 	// on this machine, at any of its addresses, so it can't guess passwords there.
 	if x.gameUID > 0 {
+		web := map[int]bool{}
+		for _, p := range cfg.webPorts() {
+			web[p] = true
+		}
 		fmt.Fprintf(&b, "\tchain leaving {\n\t\ttype filter hook output priority filter; policy accept;\n"+
-			"\t\tmeta skuid %d tcp dport %d fib daddr type local reject with tcp reset\n\t}\n", x.gameUID, cfg.webPort())
+			"\t\tmeta skuid %d tcp dport { %s } fib daddr type local reject with tcp reset\n\t}\n", x.gameUID, set(web))
 	}
 	b.WriteString("}\n")
 	return b.String()

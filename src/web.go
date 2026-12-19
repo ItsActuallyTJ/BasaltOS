@@ -30,6 +30,7 @@ type App struct {
 	stats   *Sampler
 	wifi    *Wifi
 	ts      *Tailscale
+	certs   *Certs // nil if HTTPS could not be set up
 	setupMu sync.Mutex
 	addonMu sync.Mutex // one add-on change at a time
 }
@@ -62,10 +63,26 @@ func runDaemon(cfg Config) error {
 	}
 	web := &http.Server{Handler: a.routes(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
 	local := &http.Server{Handler: a.consoleRoutes(), ReadHeaderTimeout: 10 * time.Second}
-	fail := make(chan error, 2)
+	fail := make(chan error, 3)
 	go func() { fail <- web.Serve(ln) }()
 	go func() { fail <- local.Serve(sock) }()
 	log.Printf("BasaltOS %s: web UI on %s", version, ln.Addr())
+	// HTTPS is a second door, not the only one: if it can't open, the page
+	// still works over plain HTTP.
+	if c, err := newCerts(cfg); err != nil {
+		log.Printf("https: %v", err)
+	} else if tl, err := net.Listen("tcp", cfg.TLS); err != nil {
+		log.Printf("https: %v", err)
+	} else {
+		a.certs = c
+		web.TLSConfig = c.tlsConfig()
+		go func() {
+			if err := web.ServeTLS(tl, "", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Printf("https: %v", err)
+			}
+		}()
+		log.Printf("web UI over HTTPS on %s", tl.Addr())
+	}
 	if cfg.Dev && st.view().Admin == nil {
 		log.Printf("setup code: %s", a.auth.code())
 	}
@@ -83,6 +100,9 @@ func runDaemon(cfg Config) error {
 		}
 	}
 	go a.ts.resume()
+	if a.certs != nil {
+		go a.certs.keepTailscaleCert(ctx, a.ts)
+	}
 	if !cfg.Dev {
 		go a.mgr.portmap.run(ctx)
 	}
@@ -274,7 +294,7 @@ func (a *App) setup(w http.ResponseWriter, r *http.Request) {
 		replyErr(w, 500, err)
 		return
 	}
-	a.auth.signIn(w)
+	a.auth.signIn(w, r)
 	done(w, nil)
 }
 
@@ -297,7 +317,7 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 		replyErr(w, 403, errors.New("That password is not right."))
 		return
 	}
-	a.auth.signIn(w)
+	a.auth.signIn(w, r)
 	done(w, nil)
 }
 

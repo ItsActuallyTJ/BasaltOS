@@ -91,6 +91,12 @@ in the server's settings.
 Use the address on the server page, such as `192.168.1.20`. Browsers can look up
 `basalt.local`, but many Minecraft clients and all consoles can't.
 
+**Is the web page secure?**
+It works over HTTPS as well as plain HTTP, so your password isn't sent in the
+clear. Use the "Secure page" address on the System page. Your browser warns the
+first time, because the machine makes its own certificate. With Tailscale and
+its HTTPS certificates turned on, you also get an address every browser trusts.
+
 **How is this different from a panel on Linux?**
 Panels such as Pterodactyl and Crafty are good, and more flexible. You also
 install, update and secure the Linux underneath. BasaltOS is for people who want
