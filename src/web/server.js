@@ -32,7 +32,9 @@ async function serverPage(id, tab, rest) {
     h("nav.tabs", { ariaLabel: "Server pages" }, tabs.map(([t, label]) => h("a", { href: "#/server/" + id + "/" + t, "aria-current": t === tab ? "page" : null }, label))),
     body);
 
-  const onState = { console: consoleTab, players: playersTab, addons: addonsTab, files: filesTab, performance: performanceTab, settings: settingsTab }[tab](body, first, rest) || (() => {});
+  // A Map, so a name from the address bar can only pick one of these.
+  const pages = new Map([["console", consoleTab], ["players", playersTab], ["addons", addonsTab], ["files", filesTab], ["performance", performanceTab], ["settings", settingsTab]]);
+  const onState = (pages.get(tab) || consoleTab)(body, first, rest) || (() => {});
 
   poll((o, e) => {
     if (!o) { notice.hidden = false; setText(notice, e.message); return; }
