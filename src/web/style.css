@@ -131,6 +131,13 @@ input.short { width: 10rem; display: block; }
 .off { margin-left: .5rem; padding: .05rem .5rem; background: var(--line); border-radius: 3px; font-size: .85rem; }
 .search { display: flex; gap: .6rem; margin-bottom: .6rem; }
 .search + .hint { max-width: 46rem; margin-bottom: 1rem; }
+.search.add { margin: .8rem 0 0; max-width: 46rem; flex-wrap: wrap; }
+.search.add input { flex: 2 1 14rem; min-width: 0; }
+.search.add input[maxlength="16"] { flex: 1 1 10rem; max-width: 16rem; }
+.search.add button { flex: none; }
+.search.add + .error:not(:empty) { margin-top: .4rem; }
+.wlon { margin-bottom: 1rem; max-width: 46rem; }
+.hint.lead { margin-bottom: .8rem; max-width: 46rem; }
 
 .crumbs { margin-bottom: 1rem; overflow-wrap: anywhere; }
 .filebar { margin-bottom: 1rem; }

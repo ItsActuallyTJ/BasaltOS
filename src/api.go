@@ -324,6 +324,27 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 		defer a.addonMu.Unlock()
 		done(w, a.mgr.addAddon(a.store.server(s.ID), r.URL.Query().Get("name"), t, ""))
 	}))
+	// ---- Players: whitelist, operators and bans
+	mux.HandleFunc("GET /api/servers/{id}/players", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		v, err := a.mgr.players(s.ID)
+		if err != nil {
+			replyErr(w, 409, err)
+			return
+		}
+		reply(w, 200, v)
+	}))
+	mux.HandleFunc("POST /api/servers/{id}/players", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var c PlayerChange
+		if !readBody(w, r, &c) {
+			return
+		}
+		v, err := a.mgr.changePlayers(r.Context(), s.ID, c)
+		if err != nil {
+			replyErr(w, 409, err)
+			return
+		}
+		reply(w, 200, v)
+	}))
 	mux.HandleFunc("POST /api/servers/{id}/addons/{action}", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
 		var req struct{ File string }
 		if readBody(w, r, &req) {

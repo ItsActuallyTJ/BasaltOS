@@ -1,6 +1,6 @@
 "use strict";
 
-// One server: console, plugins or mods, files, performance and settings.
+// One server: console, players, plugins or mods, files, performance and settings.
 
 const addonWord = { paper: "plugin", fabric: "mod" };
 const serverPath = id => "/servers/" + encodeURIComponent(id);
@@ -14,8 +14,12 @@ async function serverPage(id, tab, rest) {
   if (!first) { location.hash = "#/"; return; }
 
   const word = addonWord[first.kind];
-  const tabs = [["console", "Console"], word && ["addons", cap(word) + "s"], ["files", "Files"], ["performance", "Performance"], ["settings", "Settings"]].filter(Boolean);
-  if (!tabs.some(t => t[0] === tab)) tab = "console";
+  // Each tab with the function that draws it. The name in the address bar
+  // only ever picks one of these by comparison.
+  const tabs = [["console", "Console", consoleTab], ["players", "Players", playersTab], word && ["addons", cap(word) + "s", addonsTab],
+    ["files", "Files", filesTab], ["performance", "Performance", performanceTab], ["settings", "Settings", settingsTab]].filter(Boolean);
+  const page = tabs.find(t => t[0] === tab) || tabs[0];
+  tab = page[0];
 
   const kind = h("p.hint"), state = h("p.state"), notice = h("p.notice", { role: "alert", hidden: true });
   const act = (path, label, cls, msg) => h("button" + cls, {
@@ -32,7 +36,7 @@ async function serverPage(id, tab, rest) {
     h("nav.tabs", { ariaLabel: "Server pages" }, tabs.map(([t, label]) => h("a", { href: "#/server/" + id + "/" + t, "aria-current": t === tab ? "page" : null }, label))),
     body);
 
-  const onState = { console: consoleTab, addons: addonsTab, files: filesTab, performance: performanceTab, settings: settingsTab }[tab](body, first, rest) || (() => {});
+  const onState = page[2](body, first, rest) || (() => {});
 
   poll((o, e) => {
     if (!o) { notice.hidden = false; setText(notice, e.message); return; }
@@ -181,6 +185,112 @@ function addonsTab(body, server) {
     results);
   load();
   search();
+}
+
+// ---- Players --------------------------------------------------------------
+
+// playersTab edits the whitelist, operators and bans. A running server gets the
+// commands an operator would type; a stopped one has its files changed.
+function playersTab(body, server) {
+  const path = serverPath(server.id) + "/players";
+  const how = h("p.hint"), offline = h("p.notice", { hidden: true }), err = h("p.error", { role: "alert" });
+  const online = h("div"), wl = h("div"), ops = h("div"), bans = h("div");
+  const wlOn = h("input", { type: "checkbox" });
+  let last = "", busy = false;
+
+  const byName = list => [...list].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  const when = s => {
+    const d = new Date(String(s).replace(/^(\S+) (\S+) ([+-]\d\d)(\d\d)$/, "$1T$2$3:$4"));
+    return isNaN(d) ? s : d.toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" });
+  };
+
+  // send makes one change; a failure is thrown for the caller to show.
+  async function send(change, said) {
+    if (busy) throw new Error("Wait a moment for the last change to finish.");
+    busy = true;
+    try { draw(await api("POST", path, change)); if (said) toast(said); }
+    finally { busy = false; }
+  }
+  const tap = (change, said) => () => send(change, said).catch(e => toast(e.message));
+  const rows = (list, empty, extra) => list.length ? h("ul.rows", {}, byName(list).map(p => h("li", {}, ...extra(p)))) : h("p.empty", {}, empty);
+
+  function draw(v) {
+    const text = JSON.stringify(v);
+    if (text === last) return;
+    last = text;
+    const up = v.status === "running";
+    setText(how, up ? "Changes apply straight away." : "The server isn't running, so changes are saved to its files and apply when it starts.");
+    offline.hidden = !v.offline;
+    wlOn.checked = v.whitelistOn;
+    const more = v.onlineCount - v.online.length;
+    online.replaceChildren(!up ? h("p.empty", {}, "Nobody can play while the server is stopped.")
+      : !v.onlineCount ? h("p.empty", {}, "Nobody is playing right now.")
+      : h("div", {}, rows(v.online.map(name => ({ name })), "", p => [
+        h("div.grow", {}, h("b", {}, p.name)),
+        h("button.small", { onclick: tap({ action: "kick", name: p.name }, p.name + " was removed from the game") }, "Remove from game"),
+        h("button.small.danger", {
+          onclick: () => confirmBox("Ban " + p.name + "?", "They're removed from the game and can't join again until you unban them.", "Ban", false,
+            () => send({ action: "ban", name: p.name }, p.name + " is banned")),
+        }, "Ban"),
+      ]), more > 0 && h("p.hint", {}, "And " + more + " more. The game only lists some of the names.")));
+    wl.replaceChildren(rows(v.whitelist, v.whitelistOn ? "Nobody is on the whitelist, so nobody can join. Add players below." : "Nobody is on the whitelist yet.", p => [
+      h("div.grow", {}, h("b", {}, p.name)),
+      h("button.small", { onclick: tap({ action: "whitelist-remove", name: p.name }, p.name + " was taken off the whitelist") }, "Remove"),
+    ]));
+    ops.replaceChildren(rows(v.ops, "No operators yet.", p => [
+      h("div.grow", {}, h("b", {}, p.name)),
+      h("button.small", { onclick: tap({ action: "deop", name: p.name }, p.name + " is no longer an operator") }, "Remove"),
+    ]));
+    bans.replaceChildren(rows(v.banned, "Nobody is banned.", p => [
+      h("div.grow", {}, h("b", {}, p.name), p.since && h("span.hint", {}, " since " + when(p.since)), p.reason && h("div.hint", {}, p.reason)),
+      h("button.small", { onclick: tap({ action: "pardon", name: p.name }, p.name + " is unbanned") }, "Unban"),
+    ]));
+  }
+
+  // addForm is a name box and a button, plus a reason box for bans.
+  function addForm(action, button, said, reasonBox) {
+    const name = h("input", { placeholder: "Minecraft name", ariaLabel: "Minecraft name", autocomplete: "off", spellcheck: false, maxLength: 16, required: true });
+    const reason = reasonBox && h("input", { placeholder: "Reason (optional)", title: "Shown to them when they try to join", ariaLabel: "Reason", autocomplete: "off", maxLength: 200 });
+    const go = h("button", { type: "submit" }, button);
+    const problem = h("p.error", { role: "alert" });
+    name.addEventListener("input", () => setText(problem, ""));
+    return h("div", {}, h("form.search.add", {
+      onsubmit: async e => {
+        e.preventDefault();
+        const n = name.value.trim();
+        if (!n) return;
+        go.disabled = true;
+        setText(problem, "");
+        try {
+          await send({ action, name: n, reason: reason ? reason.value : "" }, said(n));
+          name.value = "";
+          if (reason) reason.value = "";
+        } catch (x) { setText(problem, x.message); }
+        go.disabled = false;
+        name.focus();
+      },
+    }, name, reason, go), problem);
+  }
+
+  wlOn.addEventListener("change", async () => {
+    const want = wlOn.checked;
+    try { await send({ action: want ? "whitelist-on" : "whitelist-off" }, want ? "Only players on the whitelist can join now" : "Anyone can join now"); }
+    catch (e) { wlOn.checked = !want; toast(e.message); }
+  });
+  setText(offline, "This server doesn't check accounts with Minecraft (online-mode is off in server.properties), so anyone can join under any name, even one on these lists.");
+
+  body.append(how, offline, err,
+    h("div.listhead", {}, h("h2", {}, "Playing now")), online,
+    h("div.listhead", {}, h("h2", {}, "Whitelist")),
+    h("label.check.wlon", {}, wlOn, h("span", {}, "Only players on the whitelist can join",
+      h("span.hint", {}, "Turning this on doesn't remove anyone already playing."))),
+    wl, addForm("whitelist-add", "Add to whitelist", n => n + " was added to the whitelist"),
+    h("div.listhead", {}, h("h2", {}, "Operators")),
+    h("p.hint.lead", {}, "Operators can use every command in the game, including stopping the server and banning players."),
+    ops, addForm("op", "Make operator", n => n + " is an operator now"),
+    h("div.listhead", {}, h("h2", {}, "Banned")),
+    bans, addForm("ban", "Ban", n => n + " is banned", true));
+  pollPath(path, 5, (v, e) => { setText(err, v ? "" : e.message); if (v && !busy) draw(v); });
 }
 
 // ---- Performance ----------------------------------------------------------
