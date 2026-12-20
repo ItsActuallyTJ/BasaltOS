@@ -78,6 +78,9 @@ type Manager struct {
 
 	firewallDown atomic.Bool
 	portmap      *Portmap
+	playersMu    sync.Mutex // one whitelist, operator or ban change at a time
+	// lookupPlayer finds a Minecraft account by name; tests replace it.
+	lookupPlayer func(ctx context.Context, name string) (proper, uuid string, err error)
 	relays       *Relays
 
 	mu       sync.Mutex // guards live, and makes create/start/delete one at a time

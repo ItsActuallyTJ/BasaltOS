@@ -5,3 +5,4 @@ mkosi.tools.manifest
 mkosi.local.conf
 src/dev-data/
 src/basalt
+/src/basaltos

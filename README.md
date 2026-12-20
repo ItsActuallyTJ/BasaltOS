@@ -32,6 +32,8 @@ hosting bill.
 - **Plugins and mods.** Search Modrinth and install with one click, including
   anything a plugin depends on. Or upload your own `.jar`.
 - **Your files, in the browser.** Edit configs, upload worlds, download anything.
+- **Who can play.** Manage the whitelist, operators and bans from the page,
+  without typing commands, whether the server is running or not.
 - **Locked down from the start.** Each server sees only its own files, and every
   port stays closed until you open it.
 - **Friends outside your home.** Choose "Through my router" and BasaltOS asks
@@ -144,7 +146,7 @@ copy of the game.
 - [x] Backups to a second disk or a USB drive
 - [ ] Backups to your own cloud storage
 - [x] Updates from the web page
-- [ ] Whitelist, operators and bans without typing commands
+- [x] Whitelist, operators and bans without typing commands
 - [ ] Discord alerts when a server crashes or the disk fills up
 
 Missing something? [Open an issue](https://github.com/ItsActuallyTJ/BasaltOS/issues).
