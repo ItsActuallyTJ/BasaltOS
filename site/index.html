@@ -60,6 +60,9 @@ section h2 { font-size: clamp(1.6rem, 3vw, 2.1rem); line-height: 1.15; letter-sp
 .dark { background: var(--rock); color: var(--fog); }
 .dark .lead, .dark dd { color: #b8c4c6; }
 .dark a { color: var(--lichen); }
+/* A button keeps its own colours, or its text vanishes into the lichen. */
+.dark .button { color: var(--rock); }
+.dark .button.primary:hover { background: var(--fog-light); border-color: var(--fog-light); color: var(--rock); }
 
 /* A real sequence, so it is numbered. */
 .steps { list-style: none; counter-reset: step; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 2rem 2.5rem; margin-top: 2.2rem; }
@@ -91,6 +94,7 @@ dl.facts dt { font-weight: 700; }
 .faq dt { font-weight: 700; }
 .faq dd { margin-top: .25rem; }
 
+.small { margin-top: .7rem; font-size: .9rem; color: #b8c4c6; }
 .note { border-left: 4px solid var(--lichen); padding: .2rem 0 .2rem 1.1rem; max-width: 46rem; margin-top: 2rem; }
 
 footer { background: var(--rock); color: #b8c4c6; font-size: .92rem; padding-block: 2.5rem; }
@@ -119,7 +123,7 @@ footer a { color: var(--fog); }
       <h1>Turn a spare PC into a Minecraft server</h1>
       <p>BasaltOS is a free, open source operating system that does one thing: run Minecraft servers. Install it from a USB stick, then run everything from a web page on any computer in the house. No Linux to learn, and no monthly bill.</p>
       <div class="actions">
-        <a class="button primary" href="https://github.com/ItsActuallyTJ/BasaltOS/releases/latest">Download</a>
+        <a class="button primary" href="https://github.com/ItsActuallyTJ/BasaltOS/releases/latest" data-download>Download</a>
         <a class="button" href="https://github.com/ItsActuallyTJ/BasaltOS">See the code</a>
       </div>
     </div>
@@ -199,8 +203,9 @@ footer a { color: var(--fog); }
 <section class="dark" id="get">
   <div class="wrap">
     <h2>Get BasaltOS</h2>
-    <p class="lead">Download the installer, the <code>.iso</code> file in the latest release, and write it to a USB stick. Once it's installed, new versions arrive from the web page.</p>
-    <div class="actions"><a class="button primary" href="https://github.com/ItsActuallyTJ/BasaltOS/releases/latest">Download BasaltOS</a></div>
+    <p class="lead">Download the installer, an <code>.iso</code> file, and write it to a USB stick. Once it's installed, new versions arrive from the web page.</p>
+    <div class="actions"><a class="button primary" href="https://github.com/ItsActuallyTJ/BasaltOS/releases/latest" data-download data-label="Download BasaltOS">Download BasaltOS</a></div>
+    <p class="small"><a href="https://github.com/ItsActuallyTJ/BasaltOS/releases/latest" data-release>Checksum, release notes and older versions</a></p>
     <dl class="facts">
       <div><dt>A PC</dt><dd>64-bit, with UEFI. Most made since 2012.</dd></div>
       <div><dt>Memory</dt><dd>4 GB for a few friends. 8 to 16 GB for big modpacks.</dd></div>
@@ -225,6 +230,26 @@ footer a { color: var(--fog); }
   </div>
 </section>
 </main>
+<script>
+// The buttons lead to the release page, which always works. Once GitHub says
+// which installer is newest, they download it directly. Pre-releases are left
+// out, since GitHub never calls one the latest.
+fetch("https://api.github.com/repos/ItsActuallyTJ/BasaltOS/releases/latest")
+  .then(r => r.ok ? r.json() : Promise.reject(r.status))
+  .then(rel => {
+    const iso = (rel.assets || []).find(a => /-installer\.iso$/.test(a.name));
+    if (!iso || !/^https:\/\/github\.com\//.test(iso.browser_download_url)) return;
+    const version = String(rel.tag_name || "").replace(/^v/, "");
+    const size = Math.round(iso.size / 1048576) + " MB";
+    for (const a of document.querySelectorAll("[data-download]")) {
+      a.href = iso.browser_download_url;
+      a.title = iso.name + ", " + size;
+      if (a.dataset.label) a.textContent = a.dataset.label + " " + version + " (" + size + ")";
+    }
+    for (const a of document.querySelectorAll("[data-release]")) a.href = rel.html_url;
+  })
+  .catch(() => {});
+</script>
 
 <footer>
   <div class="wrap">
