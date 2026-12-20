@@ -14,8 +14,12 @@ async function serverPage(id, tab, rest) {
   if (!first) { location.hash = "#/"; return; }
 
   const word = addonWord[first.kind];
-  const tabs = [["console", "Console"], ["players", "Players"], word && ["addons", cap(word) + "s"], ["files", "Files"], ["performance", "Performance"], ["settings", "Settings"]].filter(Boolean);
-  if (!tabs.some(t => t[0] === tab)) tab = "console";
+  // Each tab with the function that draws it. The name in the address bar
+  // only ever picks one of these by comparison.
+  const tabs = [["console", "Console", consoleTab], ["players", "Players", playersTab], word && ["addons", cap(word) + "s", addonsTab],
+    ["files", "Files", filesTab], ["performance", "Performance", performanceTab], ["settings", "Settings", settingsTab]].filter(Boolean);
+  const page = tabs.find(t => t[0] === tab) || tabs[0];
+  tab = page[0];
 
   const kind = h("p.hint"), state = h("p.state"), notice = h("p.notice", { role: "alert", hidden: true });
   const act = (path, label, cls, msg) => h("button" + cls, {
@@ -32,9 +36,7 @@ async function serverPage(id, tab, rest) {
     h("nav.tabs", { ariaLabel: "Server pages" }, tabs.map(([t, label]) => h("a", { href: "#/server/" + id + "/" + t, "aria-current": t === tab ? "page" : null }, label))),
     body);
 
-  // A Map, so a name from the address bar can only pick one of these.
-  const pages = new Map([["console", consoleTab], ["players", playersTab], ["addons", addonsTab], ["files", filesTab], ["performance", performanceTab], ["settings", settingsTab]]);
-  const onState = (pages.get(tab) || consoleTab)(body, first, rest) || (() => {});
+  const onState = page[2](body, first, rest) || (() => {});
 
   poll((o, e) => {
     if (!o) { notice.hidden = false; setText(notice, e.message); return; }
