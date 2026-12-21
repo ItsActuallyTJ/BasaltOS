@@ -96,6 +96,7 @@ draws the status screen.
 | `src/` | The program, using only Go's standard library |
 | `src/players.go` | A server's whitelist, operators and bans: commands while it runs, its own files while it is stopped |
 | `src/cloud.go` | Cloud backups: setup, which servers go up, uploading after the nightly backup, the size limit |
+| `src/cloud_restore.go` | Listing every machine's copies in the bucket, downloading and unsealing one, deleting one |
 | `src/cloudcrypt.go` | Sealing backups before upload (chunked AES-256-GCM) and recovery keys |
 | `src/s3.go` | A small S3 client with Signature Version 4, standard library only |
 | `src/version_change.go` | Moving a server to a newer version: a backup, then a restore with the new server files |

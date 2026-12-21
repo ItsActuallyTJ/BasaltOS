@@ -379,6 +379,29 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 		w.Header().Set("Cache-Control", "no-store")
 		reply(w, 200, map[string]string{"recoveryKey": k})
 	}))
+	mux.HandleFunc("GET /api/backups/cloud/backups", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		l, err := a.backups.cloudBackups()
+		if err != nil {
+			replyErr(w, http.StatusConflict, errors.New(cap1(strings.TrimSuffix(err.Error(), "."))+"."))
+			return
+		}
+		reply(w, 200, l)
+	}))
+	mux.HandleFunc("POST /api/backups/cloud/{machine}/{server}/{stamp}/restore", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req RestoreRequest
+		if readBody(w, r, &req) {
+			done(w, a.backups.restoreFromCloud(r.PathValue("machine"), r.PathValue("server"), r.PathValue("stamp"), req))
+		}
+	}))
+	mux.HandleFunc("POST /api/backups/cloud/{machine}/restore-all", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Eula bool }
+		if readBody(w, r, &req) {
+			done(w, a.backups.restoreCloudMachine(r.PathValue("machine"), req.Eula))
+		}
+	}))
+	mux.HandleFunc("DELETE /api/backups/cloud/{machine}/{server}/{stamp}", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		done(w, a.backups.deleteFromCloud(r.PathValue("machine"), r.PathValue("server"), r.PathValue("stamp")))
+	}))
 	mux.HandleFunc("POST /api/servers/{id}/version", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
 		var req struct {
 			Version string `json:"version"`

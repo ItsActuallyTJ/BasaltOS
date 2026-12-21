@@ -294,19 +294,53 @@ type DriveGroup struct {
 	Backups     []BackupView `json:"backups"`
 }
 
+// hereNow says which servers are on this machine: here also counts a server
+// restored from it, same only the server itself.
+func (b *Backups) hereNow() (here, same map[string]bool) {
+	here, same = map[string]bool{}, map[string]bool{}
+	for _, s := range b.store.view().Servers {
+		here[s.ID], same[s.ID] = true, true
+		if s.RestoredFrom != "" {
+			here[s.RestoredFrom] = true
+		}
+	}
+	return here, same
+}
+
+func backupView(s storedBackup) BackupView {
+	return BackupView{ID: s.server + "/" + s.stamp, Created: s.info.Created.Unix(), Reason: s.info.Reason,
+		SizeMB: max(s.info.Size/1e6, 1), Version: clipText(s.info.Server.Version, 30), Kind: s.info.Server.Kind, Basaltos: clipText(s.info.BasaltOS, 20)}
+}
+
+// groupBackups sorts one machine's backups into a group per server, in the
+// order given.
+func (b *Backups) groupBackups(machine, machineName string, list []storedBackup, here, same map[string]bool) []DriveGroup {
+	groups := map[string]*DriveGroup{}
+	var order []string
+	for _, s := range list {
+		g := groups[s.server]
+		if g == nil {
+			g = &DriveGroup{Machine: machine, MachineName: clipText(machineName, 40), ThisMachine: machine == b.machineID(),
+				Server: s.server, Name: clipText(s.info.Server.Name, 40), Here: here[s.server], Replace: same[s.server], Backups: []BackupView{}}
+			groups[s.server] = g
+			order = append(order, s.server)
+		}
+		g.Backups = append(g.Backups, backupView(s))
+	}
+	out := make([]DriveGroup, 0, len(order))
+	for _, id := range order {
+		out = append(out, *groups[id])
+	}
+	return out
+}
+
 // driveBackups lists every backup on the drive, of every machine.
 func (b *Backups) driveBackups() ([]DriveGroup, error) {
 	d := b.store.view().BackupDrive
 	out := []DriveGroup{}
 	err := b.withDrive(d, func(root string) error {
 		machines, _ := os.ReadDir(filepath.Join(root, driveFolder))
-		here, same := map[string]bool{}, map[string]bool{}
-		for _, s := range b.store.view().Servers {
-			here[s.ID], same[s.ID] = true, true
-			if s.RestoredFrom != "" {
-				here[s.RestoredFrom] = true
-			}
-		}
+		here, same := b.hereNow()
 		for _, m := range machines {
 			if !m.IsDir() || !machineRe.MatchString(m.Name()) {
 				continue
@@ -316,22 +350,7 @@ func (b *Backups) driveBackups() ([]DriveGroup, error) {
 			if raw, err := os.ReadFile(filepath.Join(base, "machine.json")); err == nil {
 				json.Unmarshal(raw, &mf)
 			}
-			groups := map[string]*DriveGroup{}
-			var order []string
-			for _, s := range storedIn(base) {
-				g := groups[s.server]
-				if g == nil {
-					g = &DriveGroup{Machine: m.Name(), MachineName: clipText(mf.Name, 40), ThisMachine: m.Name() == b.machineID(),
-						Server: s.server, Name: clipText(s.info.Server.Name, 40), Here: here[s.server], Replace: same[s.server], Backups: []BackupView{}}
-					groups[s.server] = g
-					order = append(order, s.server)
-				}
-				g.Backups = append(g.Backups, BackupView{ID: s.server + "/" + s.stamp, Created: s.info.Created.Unix(), Reason: s.info.Reason,
-					SizeMB: max(s.info.Size/1e6, 1), Version: clipText(s.info.Server.Version, 30), Kind: s.info.Server.Kind, Basaltos: clipText(s.info.BasaltOS, 20)})
-			}
-			for _, id := range order {
-				out = append(out, *groups[id])
-			}
+			out = append(out, b.groupBackups(m.Name(), mf.Name, storedIn(base), here, same)...)
 		}
 		return nil
 	})
@@ -376,11 +395,20 @@ func (b *Backups) importFromDrive(machine, server, stamp string) (*storedBackup,
 	return found, nil
 }
 
+// fetchFunc brings one backup from elsewhere into this machine's backups.
+// It is called with b.work held.
+type fetchFunc func(machine, server, stamp string) (*storedBackup, error)
+
 // restoreFromDrive brings a backup over from the drive and restores it.
 func (b *Backups) restoreFromDrive(machine, server, stamp string, r RestoreRequest) error {
 	if b.store.view().BackupDrive == nil {
 		return errors.New("Choose a backup drive first.")
 	}
+	return b.restoreFrom(b.importFromDrive, machine, server, stamp, r)
+}
+
+// restoreFrom fetches a backup, then restores it like one made here.
+func (b *Backups) restoreFrom(fetch fetchFunc, machine, server, stamp string, r RestoreRequest) error {
 	if r.Mode == "replace" && b.store.server(server) == nil {
 		return errors.New("That server isn't on this machine. Restore the backup as a new server instead.")
 	}
@@ -392,7 +420,7 @@ func (b *Backups) restoreFromDrive(machine, server, stamp string, r RestoreReque
 	}
 	b.setProblem(nil)
 	go func() {
-		_, err := b.importFromDrive(machine, server, stamp)
+		_, err := fetch(machine, server, stamp)
 		b.setJob(nil)
 		b.work.Unlock()
 		if err == nil {
@@ -408,12 +436,16 @@ func (b *Backups) restoreFromDrive(machine, server, stamp string, r RestoreReque
 // restoreMachine rebuilds every server of a machine from its newest backup
 // on the drive, as new servers here. Servers already here are left alone.
 func (b *Backups) restoreMachine(machine string, eula bool) error {
+	return b.restoreAllFrom(b.driveBackups, b.importFromDrive, machine, eula)
+}
+
+func (b *Backups) restoreAllFrom(list func() ([]DriveGroup, error), fetch fetchFunc, machine string, eula bool) error {
 	if !eula {
 		return errors.New("Accept the Minecraft EULA to restore these servers.")
 	}
-	groups, err := b.driveBackups()
+	groups, err := list()
 	if err != nil {
-		return errors.New(cap1(err.Error()) + ".")
+		return errors.New(cap1(strings.TrimSuffix(err.Error(), ".")) + ".")
 	}
 	var todo []DriveGroup
 	for _, g := range groups {
@@ -434,7 +466,7 @@ func (b *Backups) restoreMachine(machine string, eula bool) error {
 		var failed []string
 		for _, g := range todo {
 			_, stamp, _ := strings.Cut(g.Backups[0].ID, "/")
-			sb, err := b.importFromDrive(machine, g.Server, stamp)
+			sb, err := fetch(machine, g.Server, stamp)
 			if err == nil {
 				err = b.restoreNew(sb, g.Name)
 			}

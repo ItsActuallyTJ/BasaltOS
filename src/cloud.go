@@ -245,6 +245,7 @@ func (b *Backups) setCloudServer(id string, on bool) error {
 type cloudCopy struct {
 	server, stamp string
 	size          int64 // both files together
+	tar           int64 // the sealed archive alone
 	complete      bool  // its description arrived too, so the archive is whole
 	keys          []string
 }
@@ -274,6 +275,9 @@ func cloudCopies(objs []s3Object, base string) map[string]*cloudCopy {
 			out[server+"/"+stamp] = c
 		}
 		c.size += o.Size
+		if kind == "tar" {
+			c.tar = o.Size
+		}
 		c.keys = append(c.keys, o.Key)
 		if kind == "json" {
 			c.complete = true
@@ -383,6 +387,14 @@ func (b *Backups) cloudSyncLocked() {
 	}
 
 	used := b.trimCloud(ctx, c, copies, limit)
+	b.noteCopies(copies, used)
+	b.cloud.mu.Lock()
+	b.cloud.problem = strings.Join(problems, " ")
+	b.cloud.mu.Unlock()
+}
+
+// noteCopies records what this machine keeps in the bucket, for the page.
+func (b *Backups) noteCopies(copies map[string]*cloudCopy, used int64) {
 	newest := map[string]int64{}
 	for _, cc := range newestCopies(copies) {
 		if t, err := time.Parse(stampLayout, cc.stamp); err == nil {
@@ -391,7 +403,6 @@ func (b *Backups) cloudSyncLocked() {
 	}
 	b.cloud.mu.Lock()
 	b.cloud.last, b.cloud.used, b.cloud.newest = b.now(), used, newest
-	b.cloud.problem = strings.Join(problems, " ")
 	b.cloud.mu.Unlock()
 }
 

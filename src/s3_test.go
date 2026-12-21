@@ -48,6 +48,7 @@ type fakeS3 struct {
 	page    int // list this many keys at a time
 	fail    func(r *http.Request) *http.Response
 	puts    int
+	gets    int
 }
 
 func newFakeS3(bucket string) *fakeS3 {
@@ -171,6 +172,7 @@ func (f *fakeS3) RoundTrip(r *http.Request) (*http.Response, error) {
 		delete(f.objects, key)
 		return &http.Response{StatusCode: 204, Body: http.NoBody, Header: http.Header{}}, nil
 	case r.Method == "GET":
+		f.gets++
 		b, ok := f.objects[key]
 		if !ok {
 			return s3Fail(404, "NoSuchKey", "The specified key does not exist."), nil

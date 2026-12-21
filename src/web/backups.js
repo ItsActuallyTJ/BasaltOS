@@ -58,7 +58,7 @@ function backupsPage() {
     setText(driveProblem, d.problem || "");
     driveButtons.replaceChildren(
       h("button", { disabled: busy || !d.present, onclick: () => run(() => api("POST", "/backups/drive/copy"), "Copying backups to " + d.name) }, "Copy now"),
-      h("button", { disabled: busy || !d.present, onclick: showDriveBackups }, "Restore from the drive"),
+      h("button", { disabled: busy || !d.present, onclick: () => showRemote("drive", driveList) }, "Restore from the drive"),
       h("button", { onclick: chooseDrive }, "Choose another drive"),
       h("button.quiet", {
         onclick: () => confirmBox("Stop using " + d.name + "?", "Backups already on it stay there. New ones are only kept on this machine.", "Stop using it", false,
@@ -96,12 +96,15 @@ function backupsPage() {
     box.querySelector("button[type=submit]").hidden = true;
   }
 
-  async function showDriveBackups() {
-    driveList.hidden = false;
-    driveList.replaceChildren(h("p.hint", {}, "Reading the drive..."));
+  // showRemote lists the backups on the drive or in the cloud, of every
+  // machine that put them there, so one machine can rebuild another.
+  async function showRemote(src, list) {
+    const cloud = src === "cloud";
+    list.hidden = false;
+    list.replaceChildren(h("p.hint", {}, cloud ? "Reading your cloud storage..." : "Reading the drive..."));
     let groups;
-    try { groups = await api("GET", "/backups/drive/backups"); } catch (x) { driveList.replaceChildren(h("p.error", {}, x.message)); return; }
-    if (!groups.length) { driveList.replaceChildren(h("p.hint", {}, "There are no backups on the drive yet.")); return; }
+    try { groups = await api("GET", "/backups/" + src + "/backups"); } catch (x) { list.replaceChildren(h("p.error", {}, x.message)); return; }
+    if (!groups.length) { list.replaceChildren(h("p.hint", {}, cloud ? "There are no copies in the cloud yet." : "There are no backups on the drive yet.")); return; }
     const parts = [];
     let machine = null;
     for (const g of groups) {
@@ -109,29 +112,34 @@ function backupsPage() {
         machine = g.machine;
         const missing = groups.filter(x => x.machine === machine && !x.here).length;
         parts.push(h("div.grouphead", {}, h("h3", {}, g.thisMachine ? "From this machine" : "From " + (g.machineName || "another machine") + " (another machine)"),
-          !g.thisMachine && missing > 0 && h("button", { onclick: () => restoreAll(g.machine, g.machineName, missing) }, missing === 1 ? "Restore its server here" : "Restore all " + missing + " servers here")));
+          !g.thisMachine && missing > 0 && h("button", { onclick: () => restoreAll(src, list, g.machine, g.machineName, missing) }, missing === 1 ? "Restore its server here" : "Restore all " + missing + " servers here")));
       }
       const rows = g.backups.map(b => {
         const [server, stamp] = b.id.split("/");
-        const path = "/backups/drive/" + encodeURIComponent(g.machine) + "/" + encodeURIComponent(server) + "/" + encodeURIComponent(stamp);
+        const path = "/backups/" + src + "/" + encodeURIComponent(g.machine) + "/" + encodeURIComponent(server) + "/" + encodeURIComponent(stamp);
+        const remove = cloud && h("button.quiet", {
+          onclick: () => confirmBox("Delete this copy from the cloud?", "The copy of " + g.name + " from " + when(b.created) + " is deleted from your bucket for good. Backups on this machine stay." +
+            (g.thisMachine ? " If it's the newest, it is uploaded again after the next backup." : ""), "Delete", false,
+          async () => { await api("DELETE", path); toast("Deleted from the cloud."); showRemote(src, list); }),
+        }, "Delete");
         return h("tr", {},
           h("td", {}, g.name), h("td", {}, when(b.created), h("span.hint", {}, " " + ago(b.created))),
           h("td", {}, (kinds[b.kind] || b.kind) + " " + b.version), h("td.num", {}, gb(b.sizeMB)),
-          h("td.actions", {}, h("button", { onclick: () => restore(g.name, g.replace, b, path) }, "Restore")));
+          h("td.actions", {}, h("button", { onclick: () => restore(g.name, g.replace, b, path, list) }, "Restore"), remove || ""));
       });
       parts.push(h("table.list", {}, h("tbody", {}, ...rows)));
     }
-    driveList.replaceChildren(...parts);
+    list.replaceChildren(...parts);
   }
 
-  function restoreAll(machine, name, count) {
+  function restoreAll(src, list, machine, name, count) {
     const eula = h("input", { type: "checkbox" });
     const box = confirmBox("Restore " + (count === 1 ? "the server" : count + " servers") + " from " + (name || "the other machine") + "?",
-      "Each comes back as a new server from its newest backup on the drive, with its ports and how friends join. BasaltOS downloads the server files again, so this needs the internet.",
+      "Each comes back as a new server from its newest backup " + (src === "cloud" ? "in the cloud" : "on the drive") + ", with its ports and how friends join. BasaltOS downloads the server files again, so this needs the internet.",
       "Restore all", false, async () => {
-        await api("POST", "/backups/drive/" + encodeURIComponent(machine) + "/restore-all", { eula: eula.checked });
+        await api("POST", "/backups/" + src + "/" + encodeURIComponent(machine) + "/restore-all", { eula: eula.checked });
         toast("Restoring. The servers appear on the Servers page one by one.");
-        driveList.hidden = true;
+        list.hidden = true;
       });
     box.querySelector("form > p").after(h("label.check", {}, eula, h("span.hint", {}, "I have read and accept the ",
       h("a", { href: "https://aka.ms/MinecraftEULA", target: "_blank", rel: "noopener" }, "Minecraft End User License Agreement"), ".")));
@@ -139,8 +147,8 @@ function backupsPage() {
 
   // ---- The cloud
   const cloudState = h("p"), cloudList = h("div.cloudservers"), cloudProblem = h("p.error", { role: "alert" });
-  const cloudButtons = h("div.row");
-  const cloudSection = h("section", {}, h("h2", {}, "In the cloud"), cloudState, cloudList, cloudProblem, cloudButtons);
+  const cloudButtons = h("div.row"), cloudCopies = h("div.drivelist", { hidden: true });
+  const cloudSection = h("section", {}, h("h2", {}, "In the cloud"), cloudState, cloudList, cloudProblem, cloudButtons, cloudCopies);
   let cloudDrawn = "";
   const storages = [
     ["b2", "Backblaze B2", "https://s3.us-west-004.backblazeb2.com", "us-west-004", "The endpoint and region are on the bucket's page. Make an application key that can read and write this bucket only."],
@@ -156,6 +164,7 @@ function backupsPage() {
       setText(cloudState, "Keep copies of chosen servers in storage you own, such as Backblaze B2 or Cloudflare R2, so they survive even if this machine is lost. " +
         "BasaltOS encrypts them first, so the storage company can't read them, and keeps them under a limit so a free tier stays free.");
       cloudList.replaceChildren();
+      cloudCopies.hidden = true;
       setText(cloudProblem, c.on && !c.hasKey ? "The saved storage keys are missing. Set up cloud backups again." : "");
       cloudButtons.replaceChildren(h("button.primary", { onclick: () => setupCloud(c) }, "Set up cloud backups"));
       return;
@@ -173,10 +182,11 @@ function backupsPage() {
       return h("label.check", {}, box, h("span", {}, s.name,
         h("span.hint", {}, s.uploaded ? "In the cloud: the backup from " + when(s.uploaded) + "." : s.on ? "Uploaded after its next backup." : "Not uploaded.")));
     }));
-    if (!c.servers.length) cloudList.replaceChildren(h("p.hint", {}, "Create a server, then choose here whether it goes to the cloud."));
+    if (!c.servers.length) cloudList.replaceChildren(h("p.hint", {}, "Create a server, then choose here whether it goes to the cloud. To bring back servers from another machine, press Restore from the cloud."));
     setText(cloudProblem, c.problem || "");
     cloudButtons.replaceChildren(
       h("button", { disabled: busy || !c.servers.some(s => s.on), onclick: () => run(() => api("POST", "/backups/cloud/upload"), "Uploading to the cloud") }, "Upload now"),
+      h("button", { disabled: busy, onclick: () => showRemote("cloud", cloudCopies) }, "Restore from the cloud"),
       h("button", { onclick: showKey }, "Show recovery key"),
       h("button", { onclick: () => setupCloud(c) }, "Change settings"),
       h("button.quiet", {
@@ -281,7 +291,7 @@ function backupsPage() {
 
   // restore asks how to restore a backup, then starts it. canReplace says
   // the server it came from is on this machine.
-  function restore(serverName, canReplace, b, path) {
+  function restore(serverName, canReplace, b, path, list) {
     const g = { name: serverName, deleted: !canReplace };
     const name = h("input", { value: g.name + (canReplace ? " (restored)" : ""), maxLength: 40, required: true, autocomplete: "off" });
     const eula = h("input", { type: "checkbox" });
@@ -301,7 +311,7 @@ function backupsPage() {
         await api("POST", path + "/restore", { mode: how, name: name.value, eula: eula.checked });
         toast(how === "new" ? "Restoring as a new server. It appears on the Servers page." : "Restoring " + g.name + ".");
         drawn = "";
-        driveList.hidden = true;
+        if (list) list.hidden = true;
       });
     box.querySelector("form > p").after(choice, asNew);
     choice.addEventListener("change", () => { asNew.hidden = box.querySelector("input[name=how]:checked").value !== "new"; });
