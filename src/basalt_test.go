@@ -154,6 +154,12 @@ func TestOnlyTuningFlagsAreAccepted(t *testing.T) {
 // A stand-in for Java: a script that behaves like a game server.
 func runFake(t *testing.T, script string) (*Manager, *Live) {
 	t.Helper()
+	return runFakeWith(t, script, nil)
+}
+
+// runFakeWith lets a test change the manager before the server starts.
+func runFakeWith(t *testing.T, script string, setup func(*Manager)) (*Manager, *Live) {
+	t.Helper()
 	a := testApp(t)
 	bin := filepath.Join(t.TempDir(), "java")
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+script), 0o755); err != nil {
@@ -164,6 +170,9 @@ func runFake(t *testing.T, script string) (*Manager, *Live) {
 	})
 	a.mgr = newManager(a.cfg, a.store)
 	a.mgr.javas = map[int]string{21: bin}
+	if setup != nil {
+		setup(a.mgr)
+	}
 	os.MkdirAll(a.cfg.serverDir("s"), 0o755)
 	if err := a.mgr.start("s"); err != nil {
 		t.Skip(err) // a build machine with very little memory
@@ -214,7 +223,7 @@ func TestEarlyExitsAreReportedAsCrashes(t *testing.T) {
 	for _, script := range []string{"exit 0", "exit 3"} {
 		_, l := runFake(t, script)
 		l.waitFor(t, Crashed)
-		if l.message == "" {
+		if _, msg, _ := l.state(); msg == "" {
 			t.Error("no reason given")
 		}
 	}

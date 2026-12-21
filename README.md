@@ -42,6 +42,8 @@ hosting bill.
   router. Either way, the page shows the address to share.
 - **Know what's going on.** Live console, players online, tick speed, processor,
   memory and network.
+- **Back on its own.** A server that crashes starts again by itself, and big
+  modpacks can restart every day at a set time, with warnings in chat first.
 - **Cable or Wi-Fi.** Join Wi-Fi from the PC's own keyboard, and change networks
   later from the web page.
 - **Backups every night.** Servers are backed up while they run, and before an
@@ -147,6 +149,7 @@ copy of the game.
 - [ ] Backups to your own cloud storage
 - [x] Updates from the web page
 - [x] Whitelist, operators and bans without typing commands
+- [x] Restart after a crash, and a daily restart with warnings
 - [ ] Discord alerts when a server crashes or the disk fills up
 
 Missing something? [Open an issue](https://github.com/ItsActuallyTJ/BasaltOS/issues).

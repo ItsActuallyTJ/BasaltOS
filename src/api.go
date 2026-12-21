@@ -324,6 +324,21 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 		defer a.addonMu.Unlock()
 		done(w, a.mgr.addAddon(a.store.server(s.ID), r.URL.Query().Get("name"), t, ""))
 	}))
+	mux.HandleFunc("PUT /api/servers/{id}/restarts", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct {
+			CrashRestart bool   `json:"crashRestart"`
+			RestartAt    string `json:"restartAt"`
+		}
+		if !readBody(w, r, &req) {
+			return
+		}
+		if err := a.mgr.setRestarts(s.ID, req.CrashRestart, req.RestartAt); err != nil {
+			replyErr(w, 400, err)
+			return
+		}
+		reply(w, 200, map[string]bool{"ok": true})
+	}))
+
 	// ---- Players: whitelist, operators and bans
 	mux.HandleFunc("GET /api/servers/{id}/players", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
 		v, err := a.mgr.players(s.ID)

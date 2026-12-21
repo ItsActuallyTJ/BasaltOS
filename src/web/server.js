@@ -377,6 +377,21 @@ function settingsTab(body, server) {
 
   const lastBackup = h("p");
 
+  // Restarts: after a crash, and once a day.
+  const crashOn = h("input", { type: "checkbox", checked: server.crashRestart });
+  const dailyOn = h("input", { type: "checkbox", checked: !!server.restartAt });
+  const dailyAt = h("input.short", { type: "time", step: 60, required: true, value: server.restartAt || "05:00", "aria-label": "Daily restart time" });
+  const saveRestarts = async said => {
+    dailyAt.disabled = !dailyOn.checked;
+    try {
+      await api("PUT", path + "/restarts", { crashRestart: crashOn.checked, restartAt: dailyOn.checked ? dailyAt.value : "" });
+      toast(said());
+    } catch (x) { toast(x.message); }
+  };
+  crashOn.addEventListener("change", () => saveRestarts(() => crashOn.checked ? "It starts again after a crash" : "It stays stopped after a crash"));
+  dailyOn.addEventListener("change", () => saveRestarts(() => dailyOn.checked ? "It restarts every day at " + dailyAt.value : "No daily restart"));
+  dailyAt.addEventListener("change", () => { if (dailyAt.value) saveRestarts(() => "It restarts every day at " + dailyAt.value); });
+
   // Who can join
   const pubState = h("p.hint");
   let reach = reachOf(server);
@@ -419,6 +434,11 @@ function settingsTab(body, server) {
     h("section", {}, h("h2", {}, "Backups"), lastBackup,
       h("div.row", {}, h("button", { onclick: async () => { try { await api("POST", "/backups/run", { server: server.id }); toast("Backing up " + server.name); } catch (x) { toast(x.message); } } }, "Back up now"),
         h("a.button", { href: "#/backups" }, "See backups and restore"))),
+    h("section", {}, h("h2", {}, "Restarts"),
+      h("label.check", {}, crashOn, h("span", {}, "Start it again if it crashes",
+        h("span.hint", {}, "BasaltOS waits 10 seconds, and stops trying after 3 crashes in 10 minutes."))),
+      h("label.check", {}, dailyOn, h("span", {}, "Restart it every day at ", dailyAt,
+        h("span.hint", {}, "Big modpacks run smoother after a daily restart. Players get warnings in chat 15, 5 and 1 minute before. The time is in your time zone.")))),
     h("section", {}, h("h2", {}, "Delete"), h("div.row", {}, del)));
 
   let ready = false;
@@ -428,6 +448,12 @@ function settingsTab(body, server) {
     port.disabled = mem.disabled = save.disabled = !still;
     running = !still;
     setText(lastBackup, s.lastBackup ? "Last backed up " + ago(s.lastBackup) + "." : "Not backed up yet.");
+    if (![crashOn, dailyOn, dailyAt].includes(document.activeElement)) {
+      crashOn.checked = s.crashRestart;
+      dailyOn.checked = !!s.restartAt;
+      if (s.restartAt) dailyAt.value = s.restartAt;
+      dailyAt.disabled = !dailyOn.checked;
+    }
     relayForm.hidden = reachOf(s) !== "relay";
     if (!relayIn.dataset.dirty && document.activeElement !== relayIn) relayIn.value = s.relayAsk || s.relayName || "";
     const n = internetText(s);
