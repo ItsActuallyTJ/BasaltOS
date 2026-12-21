@@ -84,7 +84,9 @@ Use the quickest one that covers the change.
   unpacked through `os.Root` before the game account owns the folder, links
   and devices are skipped, and it may not unpack to more than it claims. A
   replaced server keeps its old folder until the new one is complete, and is
-  backed up first (`backups.go`, `restore.go`).
+  backed up first (`backups.go`, `restore.go`). A version change is that same
+  restore with new server files, and only ever moves forward, since Minecraft
+  can't open a world in an older version (`version_change.go`).
 - **A backup drive is the person's, and never the system disk.** It is found
   by its file system's id, mounted only while backups are copied or read,
   and only this machine's folder on it is ever trimmed. Erasing one needs the

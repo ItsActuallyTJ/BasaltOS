@@ -50,10 +50,20 @@ type ServerConfig struct {
 	Addons       map[string]string `json:"addons,omitempty"`       // jar file to Modrinth project
 	RestoredFrom string            `json:"restoredFrom,omitempty"` // the server a backup made this one from
 	// Off so that servers made before this setting existed restart too.
-	CrashRestartOff bool      `json:"crashRestartOff,omitempty"`
-	RestartAt       string    `json:"restartAt,omitempty"` // daily, "15:04" in Settings.Zone; empty for never
-	EulaAccepted    time.Time `json:"eulaAccepted"`
-	Created         time.Time `json:"created"`
+	CrashRestartOff bool   `json:"crashRestartOff,omitempty"`
+	RestartAt       string `json:"restartAt,omitempty"` // daily, "15:04" in Settings.Zone; empty for never
+	// What it ran before its last version change, and the backup made then.
+	Previous     *VersionChange `json:"previous,omitempty"`
+	EulaAccepted time.Time      `json:"eulaAccepted"`
+	Created      time.Time      `json:"created"`
+}
+
+type VersionChange struct {
+	Version string    `json:"version"`
+	Build   string    `json:"build,omitempty"`
+	Loader  string    `json:"loader,omitempty"`
+	Backup  string    `json:"backup"` // its stamp
+	At      time.Time `json:"at"`
 }
 
 type Store struct {

@@ -377,6 +377,42 @@ function settingsTab(body, server) {
 
   const lastBackup = h("p");
 
+  // Version: a newer Minecraft, or the newest build of the same one.
+  const word = addonWord[server.kind];
+  const verNow = h("p"), back = h("div.goback"), verErr = h("p.error", { role: "alert", hidden: true });
+  const verPick = h("select", { "aria-label": "Minecraft version" }, h("option", {}, "Loading versions..."));
+  const verGo = h("button", { type: "submit", disabled: true }, "Change version");
+  const cmpVer = (a, b) => {
+    const x = a.split(".").map(Number), y = b.split(".").map(Number);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
+    return 0;
+  };
+  let now = server, backKey = "", haveList = false;
+  api("GET", "/versions/" + server.kind).then(list => {
+    list = list.filter(v => cmpVer(v.id, server.version) >= 0);
+    const pick = (list.find(v => v.default) || list[0] || {}).id;
+    verPick.replaceChildren(...list.map(v => h("option", { value: v.id, selected: v.id === pick },
+      v.id + (v.id === server.version ? " (newest build)" : v.channel && v.channel !== "stable" ? " (" + v.channel + ")" : ""))));
+    haveList = list.length > 0;
+    verGo.disabled = !haveList || ["installing", "stopping"].includes(now.status);
+  }).catch(x => { verPick.replaceChildren(h("option", {}, "Couldn't load the versions")); verErr.textContent = x.message; verErr.hidden = false; });
+  const verForm = h("form.page", {
+    onsubmit: e => {
+      e.preventDefault();
+      const v = verPick.value, same = v === now.version;
+      confirmBox(same ? "Update to the newest build?" : "Change to Minecraft " + v + "?",
+        "BasaltOS backs the server up, stops it if it's running, and sets up " + (same ? "the newest build" : "Minecraft " + v) +
+        " with the same world" + (word ? ", " + word + "s" : "") + " and settings, then starts it again if it was running." +
+        (same ? "" : " Once the world has been opened in " + v + ", it can't go back to " + now.version + " on its own, but you can go back to the backup." +
+          (word ? " " + cap(word) + "s made for " + now.version + " may need updating." : "")),
+        same ? "Update" : "Change version", false, async () => {
+          await api("POST", path + "/version", { version: v });
+          toast("Changing the version. The console shows how it's going.");
+          location.hash = "#/server/" + server.id + "/console";
+        });
+    },
+  }, h("label", {}, h("span", {}, "Change to"), verPick), verErr, h("div.row", {}, verGo));
+
   // Restarts: after a crash, and once a day.
   const crashOn = h("input", { type: "checkbox", checked: server.crashRestart });
   const dailyOn = h("input", { type: "checkbox", checked: !!server.restartAt });
@@ -434,6 +470,7 @@ function settingsTab(body, server) {
     h("section", {}, h("h2", {}, "Backups"), lastBackup,
       h("div.row", {}, h("button", { onclick: async () => { try { await api("POST", "/backups/run", { server: server.id }); toast("Backing up " + server.name); } catch (x) { toast(x.message); } } }, "Back up now"),
         h("a.button", { href: "#/backups" }, "See backups and restore"))),
+    h("section", {}, h("h2", {}, "Version"), verNow, verForm, back),
     h("section", {}, h("h2", {}, "Restarts"),
       h("label.check", {}, crashOn, h("span", {}, "Start it again if it crashes",
         h("span.hint", {}, "BasaltOS waits 10 seconds, and stops trying after 3 crashes in 10 minutes."))),
@@ -448,6 +485,25 @@ function settingsTab(body, server) {
     port.disabled = mem.disabled = save.disabled = !still;
     running = !still;
     setText(lastBackup, s.lastBackup ? "Last backed up " + ago(s.lastBackup) + "." : "Not backed up yet.");
+    now = s;
+    setText(verNow, (kinds[s.kind] || s.kind) + " for Minecraft " + s.version + (s.build ? ", " + s.build : "") + ".");
+    verGo.disabled = !haveList || ["installing", "stopping"].includes(s.status);
+    const p = s.previous, key = p ? JSON.stringify(p) : "";
+    if (key !== backKey) {
+      backKey = key;
+      back.replaceChildren(...!p ? [] : [
+        h("p.hint", {}, "Before the last change it ran Minecraft " + p.version + (p.build ? ", " + p.build : "") + ". BasaltOS backed it up then, so you can go back if something's wrong."),
+        h("div.row", {}, h("button", {
+          onclick: () => confirmBox("Go back to Minecraft " + p.version + "?",
+            "BasaltOS puts back the backup from just before the change, made " + new Date(p.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) +
+            ". Anything played since then is backed up first, then replaced.", "Go back", false, async () => {
+              await api("POST", "/backups/" + server.id + "/" + p.backup + "/restore", { mode: "replace" });
+              toast("Going back to Minecraft " + p.version + ". The console shows how it's going.");
+              location.hash = "#/server/" + server.id + "/console";
+            }),
+        }, "Go back to " + p.version)),
+      ]);
+    }
     if (![crashOn, dailyOn, dailyAt].includes(document.activeElement)) {
       crashOn.checked = s.crashRestart;
       dailyOn.checked = !!s.restartAt;

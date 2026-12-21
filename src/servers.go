@@ -1020,6 +1020,8 @@ type ServerView struct {
 	// Restarts
 	CrashRestart bool   `json:"crashRestart"`
 	RestartAt    string `json:"restartAt,omitempty"`
+	// What it ran before its last version change, to offer going back.
+	Previous *VersionChange `json:"previous,omitempty"`
 }
 
 func (m *Manager) views() []ServerView {
@@ -1038,7 +1040,7 @@ func (m *Manager) views() []ServerView {
 			Port: s.Port, MemoryMB: s.MemoryMB, Status: l.status, Message: l.message, Progress: l.progress,
 			Seconds: int(time.Since(l.since).Seconds()), Players: l.players, Ports: append([]PortRule{}, s.Ports...), Changed: l.changed, Public: s.Public, Relay: s.Relay,
 			RelayName: s.RelayName, RelayAsk: s.RelayAsk, LastBackup: last[s.ID],
-			CrashRestart: !s.CrashRestartOff, RestartAt: s.RestartAt}
+			CrashRestart: !s.CrashRestartOff, RestartAt: s.RestartAt, Previous: s.Previous}
 		if l.status.alive() {
 			v.ReservedMB = memoryLimit(s.MemoryMB)
 		}
