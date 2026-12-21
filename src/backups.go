@@ -131,7 +131,7 @@ type Backups struct {
 	resolve  func(ctx context.Context, s BackupServer) (*Artifact, error)
 	mount    func(dev, fstype, options string, fn func(dir string) error) error
 	driveDev func(d *BackupDrive) (string, error)
-	// cloudHTTP talks to the cloud storage; tests replace it. nil means httpClient.
+	// cloudHTTP talks to the cloud storage; tests replace it. nil means cloudClient.
 	cloudHTTP *http.Client
 	cloud     cloudState
 

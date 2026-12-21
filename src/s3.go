@@ -15,12 +15,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -95,6 +98,42 @@ func checkS3(c *S3) error {
 		return errors.New("That secret doesn't look right. Copy it again from your storage's website.")
 	}
 	c.Endpoint = u.Scheme + "://" + u.Host
+	return nil
+}
+
+// cloudClient talks to the person's storage. It has no overall time limit,
+// since a 64 MB part can take minutes on a slow upload, but it gives up on
+// a server that won't answer. The endpoint is typed by the person, so it may
+// not reach this machine itself or the link-local range, where cloud
+// metadata services and other machines' setup pages live. The check runs
+// on the address actually dialled, after DNS, so a name can't be pointed
+// there later. Private networks stay allowed for storage run at home.
+var cloudClient = &http.Client{Transport: &http.Transport{
+	DialContext: (&net.Dialer{
+		Timeout:   30 * time.Second,
+		KeepAlive: 30 * time.Second,
+		Control:   func(_, address string, _ syscall.RawConn) error { return storageAddress(address) },
+	}).DialContext,
+	ForceAttemptHTTP2:     true,
+	MaxIdleConns:          4,
+	IdleConnTimeout:       90 * time.Second,
+	TLSHandshakeTimeout:   30 * time.Second,
+	ResponseHeaderTimeout: 5 * time.Minute,
+}}
+
+func storageAddress(address string) error {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return err
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return err
+	}
+	ip = ip.Unmap()
+	if ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsInterfaceLocalMulticast() {
+		return errors.New("that address is this machine or a link-local one, not storage")
+	}
 	return nil
 }
 
@@ -209,7 +248,7 @@ func (c *S3) request(ctx context.Context, method, key string, q url.Values, body
 	c.sign(req, payload)
 	client := c.client
 	if client == nil {
-		client = httpClient
+		client = cloudClient
 	}
 	res, err := client.Do(req)
 	if err != nil {

@@ -287,3 +287,21 @@ func TestS3Errors(t *testing.T) {
 		t.Errorf("good settings: %v %q", err, good.Endpoint)
 	}
 }
+
+func TestStorageAddress(t *testing.T) {
+	for addr, ok := range map[string]bool{
+		"203.0.113.7:443":       true,
+		"192.168.1.20:443":      true, // storage run at home
+		"[2001:db8::1]:443":     true,
+		"127.0.0.1:443":         false,
+		"[::1]:443":             false,
+		"0.0.0.0:443":           false,
+		"169.254.169.254:80":    false,
+		"[fe80::1]:443":         false,
+		"[::ffff:127.0.0.1]:80": false,
+	} {
+		if err := storageAddress(addr); (err == nil) != ok {
+			t.Errorf("%s: got %v, want allowed=%v", addr, err, ok)
+		}
+	}
+}
