@@ -297,7 +297,7 @@ func (b *Backups) replace(sb *storedBackup) error {
 	src := sb.info.Server
 	next := *s
 	next.Kind, next.Version, next.Loader, next.Addons = src.Kind, src.Version, src.Loader, src.Addons
-	return b.rebuild(s, l, &next, art, sb, rebuildWords{
+	return b.rebuild(s, l, &next, art, b.archiveFor(sb), rebuildWords{
 		doing: "Restoring", start: "Restoring the backup from " + sb.info.Created.In(b.zone()).Format("Jan 2, 15:04"),
 		failed: "The restore didn't work", done: "Restored",
 	}, func(c *ServerConfig) {
@@ -312,7 +312,7 @@ type rebuildWords struct{ doing, start, failed, done string }
 // in art, and starts it again if it was running. The old folder stays until
 // the new one is complete, and comes back if anything fails. apply records
 // the change in the server's settings.
-func (b *Backups) rebuild(s *ServerConfig, l *Live, next *ServerConfig, art *Artifact, sb *storedBackup, w rebuildWords, apply func(*ServerConfig)) error {
+func (b *Backups) rebuild(s *ServerConfig, l *Live, next *ServerConfig, art *Artifact, u unpacker, w rebuildWords, apply func(*ServerConfig)) error {
 	m := b.mgr
 	l.mu.Lock()
 	wasRunning := l.status.alive()
@@ -332,7 +332,7 @@ func (b *Backups) rebuild(s *ServerConfig, l *Live, next *ServerConfig, art *Art
 	}
 	l.set(Installing, "")
 	l.addLine("[BasaltOS] " + w.start)
-	err := m.buildFolder(l, next, art, b.archiveFor(sb))
+	err := m.buildFolder(l, next, art, u)
 	if err != nil {
 		os.RemoveAll(dir)
 		if rerr := os.Rename(aside, dir); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {

@@ -66,6 +66,7 @@ type VersionChange struct {
 	Loader  string    `json:"loader,omitempty"`
 	Backup  string    `json:"backup"` // its stamp
 	At      time.Time `json:"at"`
+	Pack    bool      `json:"pack,omitempty"` // the change was a modpack update
 }
 
 type Store struct {

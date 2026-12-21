@@ -97,7 +97,7 @@ func (b *Backups) change(id, ver string, art *Artifact) error {
 	if art.Build != "" {
 		what += ", " + art.Build
 	}
-	return b.rebuild(s, l, &next, art, sb, rebuildWords{
+	return b.rebuild(s, l, &next, art, b.archiveFor(sb), rebuildWords{
 		doing: "Changing the version", start: "Setting up " + what + " with this server's world and settings",
 		failed: "Changing the version didn't work", done: "Now running " + what,
 	}, func(c *ServerConfig) {

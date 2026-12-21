@@ -330,7 +330,31 @@ func skipInPack(rel string) bool {
 // unpack writes the pack into a new server's folder before the game account
 // owns it. The folder is reached through os.Root all the same, so a name in
 // the zip can never point outside it, and links in the zip are left out.
-func (pk *pack) unpack(dir string) error {
+func (pk *pack) unpack(dir string) error { return pk.unpackWith(dir, nil) }
+
+// entries calls fn with each file and folder of the pack that BasaltOS would
+// unpack, by its path inside the pack.
+func (pk *pack) entries(fn func(rel string, e *zip.File)) error {
+	z, err := zip.OpenReader(pk.file)
+	if err != nil {
+		return err
+	}
+	defer z.Close()
+	for _, e := range z.File {
+		p := packPath(e.Name)
+		if p == "" || !strings.HasPrefix(p+"/", pk.prefix) {
+			continue
+		}
+		if rel := strings.TrimPrefix(p, pk.prefix); rel != "" && !skipInPack(rel) {
+			fn(rel, e)
+		}
+	}
+	return nil
+}
+
+// unpackWith is unpack, with place deciding where each file goes: its path,
+// another one, or "" to leave it out.
+func (pk *pack) unpackWith(dir string, place func(rel string) string) error {
 	z, err := zip.OpenReader(pk.file)
 	if err != nil {
 		return err
@@ -369,6 +393,11 @@ func (pk *pack) unpack(dir string) error {
 		rel := strings.TrimPrefix(p, pk.prefix)
 		if rel == "" || skipInPack(rel) {
 			continue
+		}
+		if place != nil {
+			if rel = place(rel); rel == "" {
+				continue
+			}
 		}
 		mode := e.Mode()
 		if mode.IsDir() {
