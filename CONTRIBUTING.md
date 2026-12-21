@@ -95,6 +95,7 @@ draws the status screen.
 |---|---|
 | `src/` | The program, using only Go's standard library |
 | `src/players.go` | A server's whitelist, operators and bans: commands while it runs, its own files while it is stopped |
+| `src/version_change.go` | Moving a server to a newer version: a backup, then a restore with the new server files |
 | `src/restarts.go` | Starting a crashed server again, and daily restarts with warnings in chat |
 | `src/portmap.go` | "Open to the internet": asks the router for port forwards, by NAT-PMP or UPnP |
 | `src/tailscale.go` | Joining the person's own Tailscale network, for relays they run elsewhere |

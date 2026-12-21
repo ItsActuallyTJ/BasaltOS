@@ -324,6 +324,19 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 		defer a.addonMu.Unlock()
 		done(w, a.mgr.addAddon(a.store.server(s.ID), r.URL.Query().Get("name"), t, ""))
 	}))
+	mux.HandleFunc("POST /api/servers/{id}/version", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct {
+			Version string `json:"version"`
+		}
+		if !readBody(w, r, &req) {
+			return
+		}
+		if err := a.backups.changeVersion(s.ID, req.Version); err != nil {
+			replyErr(w, 409, err)
+			return
+		}
+		reply(w, 202, map[string]bool{"ok": true})
+	}))
 	mux.HandleFunc("PUT /api/servers/{id}/restarts", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
 		var req struct {
 			CrashRestart bool   `json:"crashRestart"`

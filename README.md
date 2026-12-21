@@ -42,6 +42,9 @@ hosting bill.
   router. Either way, the page shows the address to share.
 - **Know what's going on.** Live console, players online, tick speed, processor,
   memory and network.
+- **New versions without starting over.** Move a server to a newer Minecraft
+  version or build. BasaltOS backs it up first, keeps the world, plugins and
+  settings, and lets you go back if the new version doesn't work out.
 - **Back on its own.** A server that crashes starts again by itself, and big
   modpacks can restart every day at a set time, with warnings in chat first.
 - **Cable or Wi-Fi.** Join Wi-Fi from the PC's own keyboard, and change networks

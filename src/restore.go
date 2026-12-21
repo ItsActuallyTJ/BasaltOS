@@ -294,45 +294,64 @@ func (b *Backups) replace(sb *storedBackup) error {
 	if bin, _ := pickJava(art.Java, m.javas); bin == "" {
 		return fmt.Errorf("Minecraft %s needs Java %d, which this version of BasaltOS does not include", sb.info.Server.Version, art.Java)
 	}
-	wasRunning := st.alive()
+	src := sb.info.Server
+	next := *s
+	next.Kind, next.Version, next.Loader, next.Addons = src.Kind, src.Version, src.Loader, src.Addons
+	return b.rebuild(s, l, &next, art, sb, rebuildWords{
+		doing: "Restoring", start: "Restoring the backup from " + sb.info.Created.In(b.zone()).Format("Jan 2, 15:04"),
+		failed: "The restore didn't work", done: "Restored",
+	}, func(c *ServerConfig) {
+		c.Kind, c.Version, c.Loader, c.Addons = src.Kind, src.Version, src.Loader, src.Addons
+		c.Previous = nil // it is back on what the backup had
+	})
+}
+
+type rebuildWords struct{ doing, start, failed, done string }
+
+// rebuild makes a server's folder afresh from a backup, with the server files
+// in art, and starts it again if it was running. The old folder stays until
+// the new one is complete, and comes back if anything fails. apply records
+// the change in the server's settings.
+func (b *Backups) rebuild(s *ServerConfig, l *Live, next *ServerConfig, art *Artifact, sb *storedBackup, w rebuildWords, apply func(*ServerConfig)) error {
+	m := b.mgr
+	l.mu.Lock()
+	wasRunning := l.status.alive()
+	l.mu.Unlock()
 	if wasRunning {
 		b.setJob(&BackupJob{Server: s.ID, Name: s.Name, Doing: "Stopping the server"})
 		if err := m.stop(s.ID, true); err != nil {
 			return err
 		}
 	}
-	b.setJob(&BackupJob{Server: s.ID, Name: s.Name, Doing: "Restoring"})
+	b.setJob(&BackupJob{Server: s.ID, Name: s.Name, Doing: w.doing})
 	dir := b.cfg.serverDir(s.ID)
 	aside := dir + ".before-restore"
 	os.RemoveAll(aside) // from an earlier restore that was cut short
 	if err := os.Rename(dir, aside); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	src := sb.info.Server
-	next := *s
-	next.Kind, next.Version, next.Loader, next.Addons = src.Kind, src.Version, src.Loader, src.Addons
 	l.set(Installing, "")
-	l.addLine("[BasaltOS] Restoring the backup from " + sb.info.Created.In(b.zone()).Format("Jan 2, 15:04"))
-	err = m.buildFolder(l, &next, art, b.archiveFor(sb))
+	l.addLine("[BasaltOS] " + w.start)
+	err := m.buildFolder(l, next, art, b.archiveFor(sb))
 	if err != nil {
 		os.RemoveAll(dir)
 		if rerr := os.Rename(aside, dir); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
-			log.Printf("restore: putting the old folder back: %v", rerr)
+			log.Printf("rebuild: putting the old folder back: %v", rerr)
 		}
 		l.set(Stopped, "")
-		l.addLine("[BasaltOS] The restore didn't work, so the server is as it was: " + err.Error())
+		l.addLine("[BasaltOS] " + w.failed + ", so the server is as it was: " + err.Error())
 		if wasRunning {
 			_ = m.start(s.ID)
 		}
 		return err
 	}
 	err = b.store.updateServer(s.ID, func(c *ServerConfig) {
-		c.Kind, c.Version, c.Loader, c.Addons = src.Kind, src.Version, src.Loader, src.Addons
+		apply(c)
 		c.Build, c.Channel, c.Java, c.Flags, c.Installed = art.Build, art.Channel, art.Java, art.Flags, true
 	})
 	os.RemoveAll(aside)
 	l.set(Stopped, "")
-	l.addLine("[BasaltOS] Restored")
+	l.addLine("[BasaltOS] " + w.done)
 	if err == nil && wasRunning {
 		err = m.start(s.ID)
 	}
