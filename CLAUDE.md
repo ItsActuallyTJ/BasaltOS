@@ -93,6 +93,14 @@ Use the quickest one that covers the change.
   person to type its name, and refuses a disk in use. Dev mode never touches
   a drive, since it runs on someone's own PC (`drive.go`,
   `backups_drive.go`). A backup from a drive is as hostile as any other.
+- **Cloud backups use the person's own storage and keys, never the project's.**
+  Off by default, and only servers they pick go up. Every file is sealed on the
+  box (`cloudcrypt.go`) with a key derived from a recovery key that is shown to
+  them once and kept in `/data/system/cloud.json` (0600) with the storage
+  secret; neither is ever in the settings, a log or a URL. The bucket stays
+  under the person's limit (9 GB by default) and a server's newest copy is
+  never trimmed (`cloud.go`). Test against the fake S3 in `s3_test.go`, never
+  a real bucket.
 - **The worlds partition is sacred.** Updates rewrite partitions 1 and 2 only,
   and their size can't change without breaking updates of existing machines.
 - **Settings are read by newer versions.** Add fields to `Settings`, don't
@@ -155,6 +163,6 @@ the Release workflow makes a hidden "Test build" draft.
 
 ## Next
 
-Backups to any S3-compatible storage with the person's *own* keys. Never storage that the
-project pays for. Off by default, encrypted before upload, and capped at 9 GB
-by default to stay inside the usual free tiers.
+Restoring from cloud backups (#34): list what this bucket holds for every
+machine, download and unseal a copy into this machine's backups, then restore
+it the usual way, as hostile as any other archive.

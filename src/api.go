@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"io"
 	"mime"
@@ -323,6 +324,60 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 		a.addonMu.Lock()
 		defer a.addonMu.Unlock()
 		done(w, a.mgr.addAddon(a.store.server(s.ID), r.URL.Query().Get("name"), t, ""))
+	}))
+	mux.HandleFunc("PUT /api/servers/{id}/cloud", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct {
+			On bool `json:"on"`
+		}
+		if !readBody(w, r, &req) {
+			return
+		}
+		if err := a.backups.setCloudServer(s.ID, req.On); err != nil {
+			replyErr(w, 409, err)
+			return
+		}
+		reply(w, 200, map[string]bool{"ok": true})
+	}))
+	mux.HandleFunc("PUT /api/backups/cloud", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req CloudRequest
+		if !readBody(w, r, &req) {
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+		defer cancel()
+		key, err := a.backups.cloudSetup(ctx, req)
+		if errors.Is(err, errNeedKey) {
+			reply(w, 409, map[string]any{"error": err.Error(), "needKey": true})
+			return
+		}
+		if err != nil {
+			replyErr(w, 400, err)
+			return
+		}
+		reply(w, 200, map[string]string{"recoveryKey": key})
+	}))
+	mux.HandleFunc("DELETE /api/backups/cloud", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		if err := a.backups.cloudOff(); err != nil {
+			replyErr(w, 500, err)
+			return
+		}
+		reply(w, 200, map[string]bool{"ok": true})
+	}))
+	mux.HandleFunc("POST /api/backups/cloud/upload", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		if err := a.backups.cloudNow(); err != nil {
+			replyErr(w, 409, err)
+			return
+		}
+		reply(w, 202, map[string]bool{"ok": true})
+	}))
+	mux.HandleFunc("GET /api/backups/cloud/key", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		k, err := a.backups.recoveryKey()
+		if err != nil {
+			replyErr(w, 404, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		reply(w, 200, map[string]string{"recoveryKey": k})
 	}))
 	mux.HandleFunc("POST /api/servers/{id}/version", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
 		var req struct {
