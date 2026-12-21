@@ -27,7 +27,7 @@ func TestDefaultGateway(t *testing.T) {
 }
 
 func TestNatpmpMessages(t *testing.T) {
-	req := natpmpMapRequest(25565, time.Hour)
+	req := natpmpMapRequest(25565, false, time.Hour)
 	want := []byte{0, 2, 0, 0, 0x63, 0xdd, 0x63, 0xdd, 0, 0, 0x0e, 0x10}
 	if !bytes.Equal(req, want) {
 		t.Errorf("request %x, want %x", req, want)
@@ -128,7 +128,7 @@ func fakeRouterUPnP(f *fakeUPnP) *upnp {
 func TestUPnPRequests(t *testing.T) {
 	f := &fakeUPnP{}
 	u := fakeRouterUPnP(f)
-	if _, err := u.add(25565, "BasaltOS <Friday & co>"); err != nil {
+	if _, err := u.add(25565, false, "BasaltOS <Friday & co>"); err != nil {
 		t.Fatal(err)
 	}
 	got := f.seen[0]
@@ -145,16 +145,16 @@ func TestUPnPRequests(t *testing.T) {
 
 	// A router that only keeps permanent forwards gets one without a lease.
 	f = &fakeUPnP{fault: map[string][]int{"AddPortMapping": {725}}}
-	if _, err := fakeRouterUPnP(f).add(25565, "x"); err != nil || !strings.Contains(f.seen[1], "<NewLeaseDuration>0</NewLeaseDuration>") {
+	if _, err := fakeRouterUPnP(f).add(25565, false, "x"); err != nil || !strings.Contains(f.seen[1], "<NewLeaseDuration>0</NewLeaseDuration>") {
 		t.Errorf("got %v, requests %v", err, f.seen)
 	}
 	// Another device already has the port.
 	f = &fakeUPnP{fault: map[string][]int{"AddPortMapping": {718}}}
-	if _, err := fakeRouterUPnP(f).add(25565, "x"); !errors.Is(err, errPortTaken) {
+	if _, err := fakeRouterUPnP(f).add(25565, false, "x"); !errors.Is(err, errPortTaken) {
 		t.Errorf("got %v", err)
 	}
 	f = &fakeUPnP{fault: map[string][]int{"AddPortMapping": {606}}}
-	if _, err := fakeRouterUPnP(f).add(25565, "x"); err == nil || err.Error() != "Refused" {
+	if _, err := fakeRouterUPnP(f).add(25565, false, "x"); err == nil || err.Error() != "Refused" {
 		t.Errorf("got %v", err)
 	}
 }
@@ -165,13 +165,28 @@ type fakeRouter struct {
 	taken  bool
 	added  []int
 	gone   []int
+	udp    []int // added over UDP
+	udpBad bool
 	failed bool
 }
 
 func (r *fakeRouter) externalIP() (net.IP, error) { return net.ParseIP(r.ext), nil }
 func (r *fakeRouter) local() net.IP               { return net.ParseIP("192.168.4.60") }
-func (r *fakeRouter) remove(port int) error       { r.gone = append(r.gone, port); return nil }
-func (r *fakeRouter) add(port int, _ string) (time.Duration, error) {
+func (r *fakeRouter) remove(port int, udp bool) error {
+	if udp {
+		port = -port
+	}
+	r.gone = append(r.gone, port)
+	return nil
+}
+func (r *fakeRouter) add(port int, udp bool, _ string) (time.Duration, error) {
+	if udp {
+		if r.udpBad {
+			return 0, errors.New("no UDP")
+		}
+		r.udp = append(r.udp, port)
+		return time.Hour, nil
+	}
 	if r.taken {
 		return 0, errPortTaken
 	}
@@ -284,5 +299,37 @@ func TestPortmapProblems(t *testing.T) {
 	p.step(now.Add(61 * time.Second))
 	if looks != 2 {
 		t.Errorf("looked %d times, want 2", looks)
+	}
+}
+
+// A server Bedrock players can join is forwarded over UDP too, on the same
+// number, and a router that won't do UDP still leaves Java players a way in.
+func TestPortmapBedrock(t *testing.T) {
+	want := map[string]wantedForward{"a": {port: 25565, name: "A", udp: true}}
+	r := &fakeRouter{ext: "203.0.113.7"}
+	p := newPortmap(func() map[string]wantedForward { return want })
+	p.discover = func() (router, error) { return r, nil }
+	now := time.Unix(1e9, 0)
+	p.step(now)
+	if v := p.view("a"); len(r.udp) != 1 || r.udp[0] != 25565 || len(r.added) != 1 || v.Address != "203.0.113.7" || v.Problem != "" {
+		t.Fatalf("tcp %v udp %v view %+v", r.added, r.udp, v)
+	}
+	// Bedrock switched off: both go, then only TCP comes back.
+	want["a"] = wantedForward{port: 25565, name: "A"}
+	p.step(now.Add(time.Second))
+	if len(r.gone) != 2 || r.gone[0]+r.gone[1] != 0 || len(r.udp) != 1 || len(r.added) != 2 {
+		t.Errorf("gone %v udp %v tcp %v", r.gone, r.udp, r.added)
+	}
+	r2 := &fakeRouter{ext: "203.0.113.7", udpBad: true}
+	p2 := newPortmap(func() map[string]wantedForward {
+		return map[string]wantedForward{"a": {port: 25565, name: "A", udp: true}}
+	})
+	p2.discover = func() (router, error) { return r2, nil }
+	p2.step(now)
+	if v := p2.view("a"); v.Address == "" || !strings.Contains(v.Problem, "Bedrock players can't join from outside") {
+		t.Errorf("udp refused: %+v", v)
+	}
+	if req := natpmpMapRequest(19132, true, time.Hour); req[1] != 1 {
+		t.Errorf("NAT-PMP asked for opcode %d, want 1 (UDP)", req[1])
 	}
 }

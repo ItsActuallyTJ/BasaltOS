@@ -65,10 +65,13 @@ function noteHost(sys) {
   lanHost = sys.address || sys.behindNAT ? "" : (sys.addresses || []).find(a => !a.includes(":")) || "";
 }
 
-function joinAddress(port) {
+function joinHost() {
   const typed = location.hostname;
-  const host = /^[0-9.]+$/.test(typed) ? typed : lanHost || typed;
-  return port === 25565 ? host : host + ":" + port;
+  return /^[0-9.]+$/.test(typed) ? typed : lanHost || typed;
+}
+
+function joinAddress(port) {
+  return port === 25565 ? joinHost() : joinHost() + ":" + port;
 }
 
 // Who can join: the home network only, through the router, or through

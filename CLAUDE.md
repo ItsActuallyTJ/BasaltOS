@@ -45,13 +45,19 @@ Use the quickest one that covers the change.
   the backup (`pack_update.go`): it never writes into a folder with a
   `level.dat`, never replaces the server's own settings and lists, and keeps
   mods added on the Mods tab.
+- **Bedrock players come in through Geyser and Floodgate, as ordinary
+  plugins or mods** in the game's sandbox, downloaded from GeyserMC's releases
+  (Modrinth, or download.geysermc.org for Floodgate on Paper) with their
+  checksums. BasaltOS changes one setting, `clone-remote-port`, so Bedrock
+  uses the server's own port number over UDP and no new port is needed
+  (`bedrock.go`).
 - **Wi-Fi passwords stay private.** iwd keeps the networks it knows in
   `/data/system/wifi`, bound to `/var/lib/iwd`, so updates keep them. Files there
   are 0600, and passwords are checked before they reach a file iwd reads.
 - **Ports are closed by default.** Anything that opens one goes through
   `firewallRules`. The router forwards a port only for a server set to "Through
-  my router", only its game port, and only while it runs
-  (`portmap.go`). BasaltOS talks only to the router itself, never asks the
+  my router", only its game port (over UDP too when Bedrock players can join),
+  and only while it runs (`portmap.go`). BasaltOS talks only to the router itself, never asks the
   whole network, and never uses a service outside the home for this. The game
   account can't connect to the web page at any of the machine's addresses.
 - **Tailscale is the person's, and off by default.** It joins their own
@@ -176,6 +182,6 @@ the Release workflow makes a hidden "Test build" draft.
 
 ## Next
 
-Bedrock players through Geyser (#40): an optional per-server switch that
-adds Geyser and Floodgate from their official downloads, opens the Bedrock
-UDP port through `firewallRules`, and shows Bedrock players how to join.
+Purpur, Quilt and Forge (#42): more server kinds, each downloaded from its
+own project with its published checksum. Forge matters most, for older
+modpacks; its installer runs in the game's sandbox like NeoForge's.

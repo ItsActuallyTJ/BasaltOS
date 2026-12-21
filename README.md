@@ -151,7 +151,12 @@ install, update and secure the Linux underneath. BasaltOS is for people who want
 a machine that only does this, and would rather not see the Linux part.
 
 **Does it work with Forge, NeoForge or Bedrock?** NeoForge and Fabric, yes,
-modpacks included. Forge and Bedrock, not yet. Java Edition 1.18 and newer.
+modpacks included. Forge, not yet. Java Edition 1.18 and newer. Bedrock
+players on phones, tablets and Windows can join Paper, Fabric and NeoForge
+servers: tick "Let Bedrock players join" in a server's settings, and BasaltOS
+adds Geyser and Floodgate from GeyserMC. They join on the same port as
+everyone else, at home, through your router or over Tailscale, but not through
+BasaltOS Relay.
 
 **Does it come with Minecraft?**
 No. Your machine downloads the server from Mojang, PaperMC or Fabric after you
@@ -167,6 +172,9 @@ copy of the game.
 - [x] Whitelist, operators and bans without typing commands
 - [x] Restart after a crash, and a daily restart with warnings
 - [x] Discord alerts when a server crashes or the disk fills up
+- [x] Bedrock players on phones, tablets and Windows, through Geyser
+- [ ] Purpur, Quilt and Forge servers
+- [ ] Bedrock players through BasaltOS Relay
 
 Missing something? [Open an issue](https://github.com/ItsActuallyTJ/BasaltOS/issues).
 

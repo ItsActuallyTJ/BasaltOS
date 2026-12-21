@@ -35,8 +35,8 @@ const (
 // router is one way of asking the router for a forward.
 type router interface {
 	externalIP() (net.IP, error)
-	add(port int, desc string) (time.Duration, error) // how long it lasts
-	remove(port int) error
+	add(port int, udp bool, desc string) (time.Duration, error) // how long it lasts
+	remove(port int, udp bool) error
 	local() net.IP // this machine's address, as the router sees it
 }
 
@@ -52,16 +52,19 @@ type InternetView struct {
 }
 
 type forward struct {
-	port    int
-	renew   time.Time // ask again from then on
-	mapped  bool      // the router holds it, so remove it when done
-	address string
-	problem string
+	port      int
+	udp       bool      // also over UDP, for Bedrock players
+	renew     time.Time // ask again from then on
+	mapped    bool      // the router holds it, so remove it when done
+	udpMapped bool
+	address   string
+	problem   string
 }
 
 type wantedForward struct {
 	port int
 	name string
+	udp  bool // Bedrock players join on the same number over UDP
 }
 
 type Portmap struct {
@@ -123,13 +126,15 @@ func (p *Portmap) step(now time.Time) {
 		id     string
 		port   int
 		name   string
+		udp    bool
 		mapped bool // the router holds it from before, even if renewing fails
+		udpMap bool
 	}
 	var drops []forward
 	var jobs []job
 	p.mu.Lock()
 	for id, f := range p.fwd {
-		if w, ok := want[id]; !ok || w.port != f.port {
+		if w, ok := want[id]; !ok || w.port != f.port || w.udp != f.udp {
 			drops = append(drops, *f)
 			delete(p.fwd, id)
 		}
@@ -137,11 +142,11 @@ func (p *Portmap) step(now time.Time) {
 	for id, w := range want {
 		f := p.fwd[id]
 		if f == nil {
-			f = &forward{port: w.port}
+			f = &forward{port: w.port, udp: w.udp}
 			p.fwd[id] = f
 		}
 		if !now.Before(f.renew) {
-			jobs = append(jobs, job{id, w.port, w.name, f.mapped})
+			jobs = append(jobs, job{id, w.port, w.name, w.udp, f.mapped, f.udpMapped})
 		}
 	}
 	p.mu.Unlock()
@@ -150,11 +155,12 @@ func (p *Portmap) step(now time.Time) {
 		p.drop(&drops[i])
 	}
 	for _, j := range jobs {
-		res := forward{port: j.port}
+		res := forward{port: j.port, udp: j.udp}
 		p.open(&res, j.name, now)
 		res.mapped = res.mapped || j.mapped
+		res.udpMapped = res.udpMapped || j.udpMap
 		p.mu.Lock()
-		if f := p.fwd[j.id]; f != nil && f.port == j.port {
+		if f := p.fwd[j.id]; f != nil && f.port == j.port && f.udp == j.udp {
 			*f = res
 		}
 		p.mu.Unlock()
@@ -169,7 +175,7 @@ func (p *Portmap) open(f *forward, name string, now time.Time) {
 		f.problem = fmt.Sprintf("Your router didn't answer a request to forward port %d. Turn on UPnP or NAT-PMP in its settings, or forward port %d to this machine by hand.", f.port, f.port)
 		return
 	}
-	life, err := r.add(f.port, "BasaltOS "+name)
+	life, err := r.add(f.port, false, "BasaltOS "+name)
 	if err != nil {
 		p.r = nil // look for the router again next time
 		if errors.Is(err, errPortTaken) {
@@ -184,6 +190,19 @@ func (p *Portmap) open(f *forward, name string, now time.Time) {
 		life = leaseTime // renewing early also notices a router that restarted
 	}
 	f.renew = now.Add(life / 2)
+	bedrock := ""
+	if f.udp {
+		if _, err := r.add(f.port, true, "BasaltOS "+name+" (Bedrock)"); err != nil {
+			bedrock = fmt.Sprintf(" Bedrock players can't join from outside yet: your router didn't forward port %d over UDP (%v). Forward UDP port %d to %s by hand in the router's settings.", f.port, err, f.port, r.local())
+		} else {
+			f.udpMapped = true
+		}
+	}
+	defer func() {
+		if bedrock != "" {
+			f.problem = strings.TrimSpace(f.problem + bedrock)
+		}
+	}()
 	ip, err := r.externalIP()
 	switch {
 	case err != nil || ip == nil || ip.IsUnspecified():
@@ -215,8 +234,13 @@ func (p *Portmap) drop(f *forward) {
 		p.router(time.Now()) // a failed renewal forgot the router; the forward is still there
 	}
 	if f.mapped && p.r != nil {
-		if err := p.r.remove(f.port); err != nil {
+		if err := p.r.remove(f.port, false); err != nil {
 			log.Printf("port forwarding: removing port %d: %v", f.port, err)
+		}
+	}
+	if f.udpMapped && p.r != nil {
+		if err := p.r.remove(f.port, true); err != nil {
+			log.Printf("port forwarding: removing UDP port %d: %v", f.port, err)
 		}
 	}
 }
@@ -349,30 +373,33 @@ func (n *natpmp) externalIP() (net.IP, error) {
 	return net.IPv4(b[8], b[9], b[10], b[11]), nil
 }
 
-func natpmpMapRequest(port int, life time.Duration) []byte {
+func natpmpMapRequest(port int, udp bool, life time.Duration) []byte {
 	req := make([]byte, 12)
 	req[1] = 2 // TCP
+	if udp {
+		req[1] = 1
+	}
 	binary.BigEndian.PutUint16(req[4:], uint16(port))
 	binary.BigEndian.PutUint16(req[6:], uint16(port))
 	binary.BigEndian.PutUint32(req[8:], uint32(life/time.Second))
 	return req
 }
 
-func (n *natpmp) add(port int, _ string) (time.Duration, error) {
-	b, err := n.call(natpmpMapRequest(port, leaseTime), 16)
+func (n *natpmp) add(port int, udp bool, _ string) (time.Duration, error) {
+	b, err := n.call(natpmpMapRequest(port, udp, leaseTime), 16)
 	if err != nil {
 		return 0, err
 	}
 	if got := int(binary.BigEndian.Uint16(b[10:12])); got != port {
 		// The router offered a different outside port: someone has this one.
-		_, _ = n.call(natpmpMapRequest(port, 0), 16)
+		_, _ = n.call(natpmpMapRequest(port, udp, 0), 16)
 		return 0, errPortTaken
 	}
 	return time.Duration(binary.BigEndian.Uint32(b[12:16])) * time.Second, nil
 }
 
-func (n *natpmp) remove(port int) error {
-	_, err := n.call(natpmpMapRequest(port, 0), 16)
+func (n *natpmp) remove(port int, udp bool) error {
+	_, err := n.call(natpmpMapRequest(port, udp, 0), 16)
 	return err
 }
 
@@ -575,10 +602,17 @@ func (u *upnp) externalIP() (net.IP, error) {
 	return net.ParseIP(v["NewExternalIPAddress"]), nil
 }
 
-func (u *upnp) add(port int, desc string) (time.Duration, error) {
+func upnpProto(udp bool) string {
+	if udp {
+		return "UDP"
+	}
+	return "TCP"
+}
+
+func (u *upnp) add(port int, udp bool, desc string) (time.Duration, error) {
 	p := strconv.Itoa(port)
 	args := func(life time.Duration) [][2]string {
-		return [][2]string{{"NewRemoteHost", ""}, {"NewExternalPort", p}, {"NewProtocol", "TCP"}, {"NewInternalPort", p},
+		return [][2]string{{"NewRemoteHost", ""}, {"NewExternalPort", p}, {"NewProtocol", upnpProto(udp)}, {"NewInternalPort", p},
 			{"NewInternalClient", u.me.String()}, {"NewEnabled", "1"}, {"NewPortMappingDescription", desc},
 			{"NewLeaseDuration", strconv.Itoa(int(life / time.Second))}}
 	}
@@ -596,7 +630,7 @@ func (u *upnp) add(port int, desc string) (time.Duration, error) {
 	return leaseTime, err
 }
 
-func (u *upnp) remove(port int) error {
-	_, err := u.soap("DeletePortMapping", [][2]string{{"NewRemoteHost", ""}, {"NewExternalPort", strconv.Itoa(port)}, {"NewProtocol", "TCP"}})
+func (u *upnp) remove(port int, udp bool) error {
+	_, err := u.soap("DeletePortMapping", [][2]string{{"NewRemoteHost", ""}, {"NewExternalPort", strconv.Itoa(port)}, {"NewProtocol", upnpProto(udp)}})
 	return err
 }

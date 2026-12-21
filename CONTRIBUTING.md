@@ -100,6 +100,7 @@ draws the status screen.
 | `src/cloudcrypt.go` | Sealing backups before upload (chunked AES-256-GCM) and recovery keys |
 | `src/s3.go` | A small S3 client with Signature Version 4, standard library only |
 | `src/packs.go`, `src/pack_update.go` | Reading and unpacking a modpack's server files, and updating a server to a new release of its pack |
+| `src/bedrock.go` | Letting Bedrock players in: installing Geyser and Floodgate, and giving Geyser the server's own port |
 | `src/alerts.go` | Discord alerts: the webhook, which messages go out, and how often |
 | `src/version_change.go` | Moving a server to a newer version: a backup, then a restore with the new server files |
 | `src/restarts.go` | Starting a crashed server again, and daily restarts with warnings in chat |
