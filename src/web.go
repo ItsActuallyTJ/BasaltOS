@@ -62,6 +62,7 @@ func runDaemon(cfg Config) error {
 		}()
 		return nil
 	})
+	a.upd.alerts = a.mgr.alerts
 	a.upd.resume()
 	if err := a.mgr.refreshFirewall(); err != nil {
 		log.Print(err) // the web page must still come up, so it can be fixed
@@ -123,6 +124,7 @@ func runDaemon(cfg Config) error {
 	}
 	go a.ts.resume()
 	go a.upd.run(ctx)
+	go a.mgr.alerts.run(ctx)
 	go a.backups.run(ctx)
 	go a.restart.run(ctx)
 	if a.certs != nil {

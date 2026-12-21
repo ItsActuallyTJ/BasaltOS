@@ -26,6 +26,7 @@ type Settings struct {
 	BackupDrive *BackupDrive       `json:"backupDrive,omitempty"`
 	MachineID   string             `json:"machineID,omitempty"` // names this machine's folder on a backup drive
 	Cloud       CloudSettings      `json:"cloud"`
+	Alerts      AlertSettings      `json:"alerts"`
 }
 
 type ServerConfig struct {

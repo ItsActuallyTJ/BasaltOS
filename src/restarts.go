@@ -30,7 +30,16 @@ func (m *Manager) afterExit(id string, done chan struct{}) {
 	<-done
 	l := m.get(id)
 	s := m.store.server(id)
-	if l == nil || s == nil || s.CrashRestartOff || !s.WantRunning {
+	if l == nil || s == nil {
+		return
+	}
+	l.mu.Lock()
+	crashed, why, gone := l.status == Crashed, l.message, l.deleted
+	l.mu.Unlock()
+	if crashed && !gone && (s.CrashRestartOff || !s.WantRunning) {
+		m.alerts.send("crash", "crash "+id, discordEscape(s.Name)+": "+why+" Restarting after a crash is off, so it stays stopped.")
+	}
+	if s.CrashRestartOff || !s.WantRunning {
 		return
 	}
 	rule := m.crash
@@ -47,13 +56,15 @@ func (m *Manager) afterExit(id string, done chan struct{}) {
 		}
 	}
 	l.crashes = recent
-	why := l.message
+	why = l.message
 	l.mu.Unlock()
 	if len(recent) > rule.tries {
+		m.alerts.send("crash", "gave up "+id, fmt.Sprintf("%s crashed %d times within %d minutes, so BasaltOS stopped starting it again. Its console shows why.", discordEscape(s.Name), len(recent), int(rule.window.Minutes())))
 		l.addLine(fmt.Sprintf("[BasaltOS] It crashed %d times within %d minutes, so BasaltOS won't start it again by itself", len(recent), int(rule.window.Minutes())))
 		l.set(Crashed, fmt.Sprintf("It crashed %d times within %d minutes, so BasaltOS stopped starting it again. The console shows why. Start it yourself once it's fixed.", len(recent), int(rule.window.Minutes())))
 		return
 	}
+	m.alerts.send("crash", "crash "+id, fmt.Sprintf("%s: %s BasaltOS is starting it again.", discordEscape(s.Name), why))
 	l.addLine(fmt.Sprintf("[BasaltOS] Starting it again in %d seconds (try %d of %d)", int(rule.wait.Seconds()), len(recent), rule.tries))
 	l.mu.Lock()
 	l.message = strings.TrimSuffix(why, ".") + fmt.Sprintf(". BasaltOS starts it again in %d seconds.", int(rule.wait.Seconds()))

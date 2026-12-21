@@ -53,6 +53,7 @@ type Updates struct {
 	client   *http.Client
 	restart  func() error
 	esp      func(fn func(dir string) error) error // mounts the boot partition for fn
+	alerts   *Alerts                               // nil until the daemon sets it
 
 	mu    sync.Mutex
 	v     UpdateView
@@ -270,6 +271,7 @@ func (u *Updates) lookUp(ctx context.Context) error {
 	if f != nil {
 		u.v.Available, u.v.Page, u.v.Test = f.m.Version, best.Page, best.Prerelease
 		u.v.SizeMB = (f.m.Image.Size + f.m.Updater.Size) / 1e6
+		u.alerts.send("update", "update "+f.m.Version, fmt.Sprintf("BasaltOS %s is ready to install. Open the System page and press the update button when it suits you; servers stop while it installs.", f.m.Version))
 	}
 	return nil
 }

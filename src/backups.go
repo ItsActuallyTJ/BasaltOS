@@ -761,6 +761,7 @@ func (b *Backups) all(reason string, changedOnly bool) {
 	}
 	if failed != nil {
 		b.setProblem(errors.New("Some servers weren't backed up. " + strings.Join(failed, "; ")))
+		b.mgr.alerts.send("backup", "backup", "Some servers weren't backed up. "+discordEscape(strings.Join(failed, "; "))+".")
 	} else {
 		b.setProblem(nil)
 	}

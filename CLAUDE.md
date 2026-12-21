@@ -106,6 +106,12 @@ Use the quickest one that covers the change.
   against its description's size and SHA-256, then restored as warily as any
   other archive (`cloud_restore.go`). Test against the fake S3 in `s3_test.go`,
   never a real bucket.
+- **Discord alerts are the person's, and off by default.** Only a Discord
+  webhook URL is accepted, and messages always go to discord.com. The
+  webhook lives in `/data/system/discord.json` (0600), never in the settings
+  or the page. Messages can't mention anyone, names in them are escaped, and
+  each alert is rationed so a crash loop can't flood the channel
+  (`alerts.go`).
 - **The worlds partition is sacred.** Updates rewrite partitions 1 and 2 only,
   and their size can't change without breaking updates of existing machines.
 - **Settings are read by newer versions.** Add fields to `Settings`, don't
@@ -170,5 +176,6 @@ the Release workflow makes a hidden "Test build" draft.
 
 ## Next
 
-Discord alerts (#39): tell a Discord channel, through a webhook the person
-pastes in, when a server crashes, a backup fails or an update is ready.
+Bedrock players through Geyser (#40): an optional per-server switch that
+adds Geyser and Floodgate from their official downloads, opens the Bedrock
+UDP port through `firewallRules`, and shows Bedrock players how to join.

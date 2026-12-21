@@ -106,7 +106,8 @@ function systemPage() {
     h("section", {}, h("h2", {}, "Processor threads"), cores),
     h("div.columns", {}, h("section", {}, h("h2", {}, "Hardware"), hard), h("section", {}, h("h2", {}, "BasaltOS"), soft), h("section", {}, h("h2", {}, "Network"), where)),
     h("div.columns", {}, h("section.wifi", {}, h("h2", {}, "Wi-Fi"), wifiSection()), h("section", {}, h("h2", {}, "Tailscale"), tailscaleSection()),
-      h("section", {}, h("h2", {}, "Updates"), updatesSection())));
+      h("section", {}, h("h2", {}, "Updates"), updatesSection())),
+    h("section", {}, h("h2", {}, "Discord alerts"), alertsSection()));
   let drawn = "";
   pollPath("/machine", 2, (m, e) => {
     setText(err, e ? e.message : "");
