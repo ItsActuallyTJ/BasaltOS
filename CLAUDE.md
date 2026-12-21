@@ -41,7 +41,10 @@ Use the quickest one that covers the change.
 - **An uploaded modpack is data, never code.** BasaltOS runs nothing from it
   and drops its start scripts and installers. Names in the zip go through
   `os.Root`, and links in it are skipped. No CurseForge key ships in the repo: its terms
-  forbid sharing one.
+  forbid sharing one. Updating a pack is a restore with the new pack laid over
+  the backup (`pack_update.go`): it never writes into a folder with a
+  `level.dat`, never replaces the server's own settings and lists, and keeps
+  mods added on the Mods tab.
 - **Wi-Fi passwords stay private.** iwd keeps the networks it knows in
   `/data/system/wifi`, bound to `/var/lib/iwd`, so updates keep them. Files there
   are 0600, and passwords are checked before they reach a file iwd reads.
@@ -167,6 +170,5 @@ the Release workflow makes a hidden "Test build" draft.
 
 ## Next
 
-Updating a modpack from its new server files (#53): keep the world, the
-settings and the person's own additions, and swap the pack's mods and configs,
-with a backup first so it can be undone.
+Discord alerts (#39): tell a Discord channel, through a webhook the person
+pastes in, when a server crashes, a backup fails or an update is ready.

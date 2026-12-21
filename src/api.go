@@ -415,6 +415,20 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 		}
 		reply(w, 202, map[string]bool{"ok": true})
 	}))
+	// A modpack's new server files, uploaded to /api/packs first.
+	mux.HandleFunc("POST /api/servers/{id}/pack", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct {
+			Pack string `json:"pack"`
+		}
+		if !readBody(w, r, &req) {
+			return
+		}
+		if err := a.backups.updatePack(s.ID, req.Pack); err != nil {
+			replyErr(w, 409, err)
+			return
+		}
+		reply(w, 202, map[string]bool{"ok": true})
+	}))
 	mux.HandleFunc("PUT /api/servers/{id}/restarts", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
 		var req struct {
 			CrashRestart bool   `json:"crashRestart"`

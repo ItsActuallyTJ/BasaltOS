@@ -413,6 +413,39 @@ function settingsTab(body, server) {
     },
   }, h("label", {}, h("span", {}, "Change to"), verPick), verErr, h("div.row", {}, verGo));
 
+  // Modpack: the pack's new server files, with the world kept.
+  const packFile = h("input", { type: "file", accept: ".zip,application/zip", "aria-label": "The modpack's new server files" });
+  const packText = h("p.hint", {}, "Download the new server files zip from the modpack's page, the same kind you made this server from.");
+  packFile.addEventListener("change", async () => {
+    const f = packFile.files[0];
+    if (!f) return;
+    packFile.disabled = true;
+    setText(packText, "Uploading " + f.name + "...");
+    let info;
+    try {
+      info = await upload("POST", "/packs?name=" + encodeURIComponent(f.name), f, p => setText(packText, "Uploading " + f.name + ": " + p + "%"));
+    } catch (x) {
+      setText(packText, x.message);
+      return;
+    } finally {
+      packFile.disabled = false;
+      packFile.value = "";
+    }
+    const what = (info.loader ? "NeoForge " + info.loader : kinds[info.kind]) + " for Minecraft " + info.version;
+    setText(packText, f.name + ": " + what + ", with " + info.mods + (info.mods === 1 ? " mod." : " mods."));
+    confirmBox("Update the modpack to " + f.name + "?",
+      "BasaltOS backs the server up, stops it if it's running, and swaps the pack's mods and configs for the new ones, on " + what +
+      ". The world, players, server settings, whitelist, operators and bans stay, and so do mods added on the Mods tab." +
+      " Changes you made to the pack's config files have to be made again. If anything's wrong, you can go back afterwards.",
+      "Update the modpack", false, async () => {
+        await api("POST", path + "/pack", { pack: info.id });
+        toast("Updating the modpack. The console shows how it's going.");
+        location.hash = "#/server/" + server.id + "/console";
+      });
+  });
+  const packSection = ["neoforge", "fabric"].includes(server.kind) &&
+    h("section", {}, h("h2", {}, "Modpack"), h("label", {}, h("span", {}, "New server files"), packFile, packText));
+
   // Restarts: after a crash, and once a day.
   const crashOn = h("input", { type: "checkbox", checked: server.crashRestart });
   const dailyOn = h("input", { type: "checkbox", checked: !!server.restartAt });
@@ -471,6 +504,7 @@ function settingsTab(body, server) {
       h("div.row", {}, h("button", { onclick: async () => { try { await api("POST", "/backups/run", { server: server.id }); toast("Backing up " + server.name); } catch (x) { toast(x.message); } } }, "Back up now"),
         h("a.button", { href: "#/backups" }, "See backups and restore"))),
     h("section", {}, h("h2", {}, "Version"), verNow, verForm, back),
+    packSection || "",
     h("section", {}, h("h2", {}, "Restarts"),
       h("label.check", {}, crashOn, h("span", {}, "Start it again if it crashes",
         h("span.hint", {}, "BasaltOS waits 10 seconds, and stops trying after 3 crashes in 10 minutes."))),
@@ -492,16 +526,17 @@ function settingsTab(body, server) {
     if (key !== backKey) {
       backKey = key;
       back.replaceChildren(...!p ? [] : [
-        h("p.hint", {}, "Before the last change it ran Minecraft " + p.version + (p.build ? ", " + p.build : "") + ". BasaltOS backed it up then, so you can go back if something's wrong."),
+        h("p.hint", {}, (p.pack ? "Before the modpack update it ran Minecraft " : "Before the last change it ran Minecraft ") + p.version +
+          (p.loader ? ", NeoForge " + p.loader : p.build ? ", " + p.build : "") + ". BasaltOS backed it up then, so you can go back if something's wrong."),
         h("div.row", {}, h("button", {
-          onclick: () => confirmBox("Go back to Minecraft " + p.version + "?",
+          onclick: () => confirmBox(p.pack ? "Go back to the modpack from before?" : "Go back to Minecraft " + p.version + "?",
             "BasaltOS puts back the backup from just before the change, made " + new Date(p.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) +
             ". Anything played since then is backed up first, then replaced.", "Go back", false, async () => {
               await api("POST", "/backups/" + server.id + "/" + p.backup + "/restore", { mode: "replace" });
-              toast("Going back to Minecraft " + p.version + ". The console shows how it's going.");
+              toast((p.pack ? "Going back to the modpack from before" : "Going back to Minecraft " + p.version) + ". The console shows how it's going.");
               location.hash = "#/server/" + server.id + "/console";
             }),
-        }, "Go back to " + p.version)),
+        }, p.pack ? "Undo the modpack update" : "Go back to " + p.version)),
       ]);
     }
     if (![crashOn, dailyOn, dailyAt].includes(document.activeElement)) {

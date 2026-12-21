@@ -99,6 +99,7 @@ draws the status screen.
 | `src/cloud_restore.go` | Listing every machine's copies in the bucket, downloading and unsealing one, deleting one |
 | `src/cloudcrypt.go` | Sealing backups before upload (chunked AES-256-GCM) and recovery keys |
 | `src/s3.go` | A small S3 client with Signature Version 4, standard library only |
+| `src/packs.go`, `src/pack_update.go` | Reading and unpacking a modpack's server files, and updating a server to a new release of its pack |
 | `src/version_change.go` | Moving a server to a newer version: a backup, then a restore with the new server files |
 | `src/restarts.go` | Starting a crashed server again, and daily restarts with warnings in chat |
 | `src/portmap.go` | "Open to the internet": asks the router for port forwards, by NAT-PMP or UPnP |

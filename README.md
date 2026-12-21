@@ -28,7 +28,9 @@ hosting bill.
   and how much memory it gets. BasaltOS downloads it, picks the right Java and
   starts it.
 - **Modpacks.** Upload a modpack's server files, for example All the Mods from
-  CurseForge. BasaltOS installs the NeoForge version the pack asks for.
+  CurseForge. BasaltOS installs the NeoForge version the pack asks for. When
+  the pack updates, upload its new server files: the mods and configs are
+  swapped, the world and settings stay, and you can go back if it goes wrong.
 - **Plugins and mods.** Search Modrinth and install with one click, including
   anything a plugin depends on. Or upload your own `.jar`.
 - **Your files, in the browser.** Edit configs, upload worlds, download anything.
