@@ -391,6 +391,9 @@ func (b *Backups) cloudSyncLocked() {
 	b.cloud.mu.Lock()
 	b.cloud.problem = strings.Join(problems, " ")
 	b.cloud.mu.Unlock()
+	if problems != nil {
+		b.mgr.alerts.send("backup", "cloud", "Cloud backups: "+discordEscape(strings.Join(problems, " ")))
+	}
 }
 
 // noteCopies records what this machine keeps in the bucket, for the page.

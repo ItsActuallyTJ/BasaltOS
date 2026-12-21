@@ -145,6 +145,7 @@ func (b *Backups) copyToDriveLocked() {
 		b.setDrive(func(st *DriveStatus) {
 			st.Problem = "The backup drive isn't plugged in. Backups are copied to it as soon as it is."
 		})
+		b.mgr.alerts.send("backup", "drive missing", "The backup drive "+discordEscape(d.Name)+" isn't plugged in, so backups aren't being copied to it. They're copied as soon as it is.")
 		return
 	}
 	b.setJob(&BackupJob{Name: d.Name, Doing: "Copying backups to"})
@@ -197,6 +198,12 @@ func (b *Backups) copyToDriveLocked() {
 			st.LastCopy = b.now().Unix()
 		}
 	})
+	b.mu.Lock()
+	p := b.drive.Problem
+	b.mu.Unlock()
+	if p != "" {
+		b.mgr.alerts.send("backup", "drive", discordEscape(p))
+	}
 	if err != nil {
 		log.Printf("copying backups to the drive: %v", err)
 	}

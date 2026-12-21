@@ -43,7 +43,9 @@ hosting bill.
   for a free address like `mossy-otter.play.basaltos.app` that works behind any
   router. Either way, the page shows the address to share.
 - **Know what's going on.** Live console, players online, tick speed, processor,
-  memory and network.
+  memory and network. Paste in a Discord webhook to get a message when a
+  server crashes, a backup fails, the disk is nearly full or an update is
+  ready, and if you like, when players join.
 - **New versions without starting over.** Move a server to a newer Minecraft
   version or build. BasaltOS backs it up first, keeps the world, plugins and
   settings, and lets you go back if the new version doesn't work out.
@@ -164,7 +166,7 @@ copy of the game.
 - [x] Updates from the web page
 - [x] Whitelist, operators and bans without typing commands
 - [x] Restart after a crash, and a daily restart with warnings
-- [ ] Discord alerts when a server crashes or the disk fills up
+- [x] Discord alerts when a server crashes or the disk fills up
 
 Missing something? [Open an issue](https://github.com/ItsActuallyTJ/BasaltOS/issues).
 

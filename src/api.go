@@ -415,6 +415,21 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 		}
 		reply(w, 202, map[string]bool{"ok": true})
 	}))
+	mux.HandleFunc("GET /api/alerts", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, a.mgr.alerts.view())
+	}))
+	mux.HandleFunc("PUT /api/alerts", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req AlertRequest
+		if readBody(w, r, &req) {
+			done(w, a.mgr.alerts.setup(req))
+		}
+	}))
+	mux.HandleFunc("DELETE /api/alerts", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		done(w, a.mgr.alerts.off())
+	}))
+	mux.HandleFunc("POST /api/alerts/test", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		done(w, a.mgr.alerts.test(r.Context()))
+	}))
 	// A modpack's new server files, uploaded to /api/packs first.
 	mux.HandleFunc("POST /api/servers/{id}/pack", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
 		var req struct {

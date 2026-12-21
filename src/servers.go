@@ -47,6 +47,8 @@ const (
 // Live is the part of a server that is not saved: what it is doing now.
 type Live struct {
 	id string
+	// onPlayer hears players join and leave; set before the game starts.
+	onPlayer func(name, verb string)
 
 	mu       sync.Mutex
 	status   Status
@@ -85,6 +87,7 @@ type Manager struct {
 	// lookupPlayer finds a Minecraft account by name; tests replace it.
 	lookupPlayer func(ctx context.Context, name string) (proper, uuid string, err error)
 	relays       *Relays
+	alerts       *Alerts
 
 	mu       sync.Mutex // guards live, and makes create/start/delete one at a time
 	live     map[string]*Live
@@ -96,6 +99,7 @@ type Manager struct {
 
 func newManager(cfg Config, st *Store) *Manager {
 	m := &Manager{cfg: cfg, store: st, javas: installedJavas(), packs: newPacks(cfg), live: map[string]*Live{}, fetch: download, crash: defaultCrashRule}
+	m.alerts = newAlerts(cfg, st)
 	m.portmap = newPortmap(m.wantedForwards)
 	m.relays = newRelays(cfg, m.wantedRelays, m.saveRelay)
 	for _, s := range st.view().Servers {
@@ -496,6 +500,11 @@ func (m *Manager) start(id string) error {
 	l.pid, l.changed, l.tick, l.tickNext, l.tickAsked = 0, false, nil, nil, time.Time{}
 	l.mu.Unlock()
 	l.addLine(fmt.Sprintf("[BasaltOS] Starting %s %s with Java %d", s.Kind, s.Version, major))
+	l.onPlayer = func(name, verb string) {
+		if s := m.store.server(id); s != nil {
+			m.alerts.send("players", "", fmt.Sprintf("%s %s %s.", discordEscape(name), verb, discordEscape(s.Name)))
+		}
+	}
 	go l.watch(cmd, pr, done)
 	go m.afterExit(id, done)
 	if err := m.store.updateServer(id, func(c *ServerConfig) { c.WantRunning = true }); err != nil {
@@ -521,6 +530,9 @@ func (l *Live) watch(cmd *exec.Cmd, out *os.File, done chan struct{}) {
 				continue
 			}
 			l.addLine(line)
+			if m := joinLine.FindStringSubmatch(line); m != nil && l.onPlayer != nil {
+				l.onPlayer(m[1], m[2])
+			}
 			if readyLine.MatchString(line) {
 				l.mu.Lock()
 				if l.status == Starting {

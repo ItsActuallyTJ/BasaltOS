@@ -255,6 +255,8 @@ td.actions { text-align: right; white-space: nowrap; }
 td.actions > * { margin-left: .35rem; }
 dialog fieldset { border: 0; padding: 0; margin: .8rem 0; }
 dialog fieldset legend { font-weight: 700; margin-bottom: .4rem; }
+.alertkinds { margin: .8rem 0; }
+.alertkinds .check { margin: .35rem 0; }
 .check select { display: inline-block; width: auto; margin: 0 .3rem; padding: .15rem .4rem; }
 .backups > section { margin-top: 2.2rem; }
 .drives .drive { border-top: 1px solid var(--line); padding: .8rem 0; }
