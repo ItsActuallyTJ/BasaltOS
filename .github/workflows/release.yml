@@ -1,7 +1,8 @@
 name: Release
 
 # Push a tag like v0.4.0 to build the installer and attach it to a draft
-# release, which stays hidden until you publish it. The ISO goes to the release
+# release, which stays hidden until you publish it. The tag is the version:
+# nothing in the repository needs changing first. The ISO goes to the release
 # and not to the workflow's own storage, where it would exceed the free limit.
 #
 # To try a branch without releasing it, press "Run workflow" on the Actions
@@ -22,11 +23,18 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - name: Check that the tag matches the version
+        with:
+          fetch-depth: 0 # to check the tag is on main
+      # Everything after this reads the version from mkosi.conf, so writing
+      # the tag's version there names the image, the program and the update.
+      - name: Take the version from the tag
         if: github.event_name == 'push'
         run: |
-          version=$(sed -n 's/^ImageVersion=//p' mkosi.conf)
-          test "v$version" = "$GITHUB_REF_NAME" || { echo "::error::The tag is $GITHUB_REF_NAME but mkosi.conf says $version"; exit 1; }
+          version=${GITHUB_REF_NAME#v}
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::$GITHUB_REF_NAME isn't a version tag. Use one like v0.4.3, or v0.4.3-rc1 for a test version."; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$GITHUB_REF_NAME isn't on main. Merge first, pull, then tag main."; exit 1; }
+          sed -i "s/^ImageVersion=.*/ImageVersion=$version/" mkosi.conf
+          grep -x "ImageVersion=$version" mkosi.conf
       - run: sudo apt-get update && sudo apt-get install -y debian-archive-keyring qemu-system-x86 qemu-utils ovmf xorriso mtools dosfstools zstd fdisk jq e2fsprogs
       - run: sudo chmod 666 /dev/kvm
       - run: scripts/build.sh --iso

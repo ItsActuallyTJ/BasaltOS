@@ -137,13 +137,15 @@ screenshots. Open `site/index.html` in a browser to see changes. Merging to
 
 ## Releases
 
-1. Set `ImageVersion=` in `mkosi.conf` and merge it.
-2. Push a tag such as `v0.4.0`. GitHub builds the ISO, tries the update in a
-   VM, signs it and drafts a release. A tag such as `v0.4.1-rc1` makes a test
-   version, which boxes see only with "Offer test versions" on.
-3. Install that ISO on a real PC before publishing. Boxes are offered the
+1. On an up-to-date `main`, push a tag such as `v0.4.0`. The tag is the
+   version: GitHub writes it into the build, builds the ISO, tries the update
+   in a VM, signs it and drafts a release. A tag that isn't on `main` is
+   refused. A tag such as `v0.4.1-rc1` makes a test version, which boxes see
+   only with "Offer test versions" on. `ImageVersion=` in `mkosi.conf` only
+   names builds made by hand.
+2. Install that ISO on a real PC before publishing. Boxes are offered the
    update as soon as the release is published, not while it is a draft.
-4. The ISO contains Debian packages under the GPL and other licenses. Make their
+3. The ISO contains Debian packages under the GPL and other licenses. Make their
    source available along with it.
 
 The update is signed with `BASALT_UPDATE_KEY`, a secret of the repository holding
