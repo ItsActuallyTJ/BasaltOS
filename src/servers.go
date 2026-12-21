@@ -476,6 +476,12 @@ func (m *Manager) start(id string) error {
 	if err := m.syncPort(s); err != nil {
 		return err
 	}
+	if s.Bedrock {
+		// A plugin or the person may have put Geyser back on its own port.
+		if err := m.geyserSettings(s, ""); err != nil {
+			log.Printf("geyser settings for %s: %v", id, err)
+		}
+	}
 	clearOldUnit(m.cfg, id)
 	cmd := serverCommand(m.cfg, s, java)
 	stdin, err := cmd.StdinPipe()
@@ -689,7 +695,7 @@ func (m *Manager) wantedForwards() map[string]wantedForward {
 		if l := m.get(s.ID); s.Public && l != nil {
 			l.mu.Lock()
 			if l.status.alive() {
-				out[s.ID] = wantedForward{port: s.Port, name: s.Name}
+				out[s.ID] = wantedForward{port: s.Port, name: s.Name, udp: s.Bedrock}
 			}
 			l.mu.Unlock()
 		}
@@ -1025,6 +1031,7 @@ type ServerView struct {
 	Changed    bool          `json:"changed"` // restart to apply
 	Public     bool          `json:"public"`
 	Relay      bool          `json:"relay"`
+	Bedrock    bool          `json:"bedrock"`
 	RelayName  string        `json:"relayName,omitempty"` // the address the relay gave, before .play.basaltos.app
 	RelayAsk   string        `json:"relayAsk,omitempty"`
 	LastBackup int64         `json:"lastBackup,omitempty"` // Unix seconds
@@ -1050,7 +1057,7 @@ func (m *Manager) views() []ServerView {
 		l.mu.Lock()
 		v := ServerView{ID: s.ID, Name: s.Name, Kind: s.Kind, Version: s.Version, Build: s.Build, Channel: s.Channel,
 			Port: s.Port, MemoryMB: s.MemoryMB, Status: l.status, Message: l.message, Progress: l.progress,
-			Seconds: int(time.Since(l.since).Seconds()), Players: l.players, Ports: append([]PortRule{}, s.Ports...), Changed: l.changed, Public: s.Public, Relay: s.Relay,
+			Seconds: int(time.Since(l.since).Seconds()), Players: l.players, Ports: append([]PortRule{}, s.Ports...), Changed: l.changed, Public: s.Public, Relay: s.Relay, Bedrock: s.Bedrock,
 			RelayName: s.RelayName, RelayAsk: s.RelayAsk, LastBackup: last[s.ID],
 			CrashRestart: !s.CrashRestartOff, RestartAt: s.RestartAt, Previous: s.Previous}
 		if l.status.alive() {

@@ -430,6 +430,17 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/alerts/test", a.protect(func(w http.ResponseWriter, r *http.Request) {
 		done(w, a.mgr.alerts.test(r.Context()))
 	}))
+	mux.HandleFunc("PUT /api/servers/{id}/bedrock", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct {
+			On bool `json:"on"`
+		}
+		if !readBody(w, r, &req) {
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+		defer cancel()
+		done(w, a.mgr.setBedrock(ctx, s.ID, req.On))
+	}))
 	// A modpack's new server files, uploaded to /api/packs first.
 	mux.HandleFunc("POST /api/servers/{id}/pack", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
 		var req struct {

@@ -61,6 +61,9 @@ function consoleTab(body, server) {
   const id = server.id;
   const addr = h("code"), join = h("div.join", { hidden: true }, h("span", {}, "Players join at"), addr,
     h("button", { onclick: () => copyText(addr) }, "Copy"));
+  // Bedrock asks for the address and the port in two boxes.
+  const bedHost = h("code"), bedPort = h("code");
+  const bedrock = h("div.join", { hidden: true }, h("span", {}, "Bedrock players add a server with address"), bedHost, h("span", {}, "and port"), bedPort);
   const outAddr = h("code"), outText = h("span"), outCopy = h("button", { onclick: () => copyText(outAddr) }, "Copy");
   const outside = h("div.join.outside", { hidden: true }, outText, outAddr, outCopy);
   const log = h("div.log", { tabIndex: 0, role: "log", ariaLabel: "Server console" });
@@ -74,7 +77,7 @@ function consoleTab(body, server) {
     at = Math.min(history.length, Math.max(0, at + (e.key === "ArrowUp" ? -1 : 1)));
     line.value = history[at] || "";
   });
-  body.append(join, outside, log, h("form.cmd", {
+  body.append(join, bedrock, outside, log, h("form.cmd", {
     onsubmit: async e => {
       e.preventDefault();
       const text = line.value.trim();
@@ -105,6 +108,9 @@ function consoleTab(body, server) {
     const up = s.status === "running";
     join.hidden = !up;
     setText(addr, joinAddress(s.port));
+    bedrock.hidden = !up || !s.bedrock;
+    setText(bedHost, joinHost());
+    setText(bedPort, String(s.port));
     const n = internetText(s);
     outside.hidden = !up || !n;
     if (n) {
@@ -461,6 +467,27 @@ function settingsTab(body, server) {
   dailyOn.addEventListener("change", () => saveRestarts(() => dailyOn.checked ? "It restarts every day at " + dailyAt.value : "No daily restart"));
   dailyAt.addEventListener("change", () => { if (dailyAt.value) saveRestarts(() => "It restarts every day at " + dailyAt.value); });
 
+  // Bedrock players, through Geyser and Floodgate.
+  const bedOn = h("input", { type: "checkbox", checked: !!server.bedrock });
+  const bedText = h("p.hint");
+  bedOn.addEventListener("change", async () => {
+    const want = bedOn.checked;
+    bedOn.disabled = true;
+    setText(bedText, want ? "Downloading Geyser and Floodgate from GeyserMC..." : "Removing Geyser and Floodgate...");
+    try {
+      await api("PUT", path + "/bedrock", { on: want });
+      toast(want ? "Bedrock players can join after the next restart" : "Bedrock players can't join after the next restart");
+    } catch (x) { bedOn.checked = !want; toast(x.message); }
+    bedOn.disabled = false;
+    setText(bedText, "");
+  });
+  const bedSection = ["paper", "fabric", "neoforge"].includes(server.kind) && h("section", {}, h("h2", {}, "Bedrock players"),
+    h("label.check", {}, bedOn, h("span", {}, "Let Bedrock players join", h("span.hint", {},
+      "Players on phones, tablets and Windows join through Geyser and Floodgate, which BasaltOS downloads from GeyserMC. They use the same port as everyone else. Consoles can't add servers by themselves."))),
+    bedText,
+    h("p.hint", {}, "In Bedrock, they choose Play, Servers, Add Server, and type this machine's address and the server's port. " +
+      "Their names start with a dot, so add them to the whitelist as .Name. They can join at home, through your router or over Tailscale, but not through BasaltOS Relay."));
+
   // Who can join
   const pubState = h("p.hint");
   let reach = reachOf(server);
@@ -493,6 +520,7 @@ function settingsTab(body, server) {
 
   body.append(basics,
     h("section", {}, h("h2", {}, "Who can join"), choice, pubState, relayForm),
+    bedSection || "",
     h("section", {}, h("h2", {}, "Extra ports"),
       h("p", {}, "Some plugins listen on a port of their own, such as web maps and voice chat. It stays closed to other computers until you open it here."),
       found, rows, perr, vm,
@@ -546,6 +574,7 @@ function settingsTab(body, server) {
       dailyAt.disabled = !dailyOn.checked;
     }
     relayForm.hidden = reachOf(s) !== "relay";
+    if (document.activeElement !== bedOn && !bedOn.disabled) bedOn.checked = !!s.bedrock;
     if (!relayIn.dataset.dirty && document.activeElement !== relayIn) relayIn.value = s.relayAsk || s.relayName || "";
     const n = internetText(s);
     setText(pubState, reachOf(s) === "home" ? "" : !n ? "Friends outside your home can join while the server runs." :
