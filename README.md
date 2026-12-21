@@ -53,6 +53,10 @@ hosting bill.
   update or a delete, on the machine and on a USB drive or second disk if you
   plug one in. Restore one in place, as a new server next to it, or rebuild a
   dead machine's servers on a new one from the drive.
+- **Cloud backups in storage you own.** Pick servers to copy to Backblaze B2,
+  Cloudflare R2 or any S3-compatible storage, with your own keys. They are
+  encrypted on the machine first, and kept under a limit (9 GB unless you
+  change it) so a free tier stays free.
 - **Updates with one button.** When a new version is out, the web page offers
   it. One press backs up your worlds, updates and starts everything again.
   Every update is signed and checked before anything changes.
@@ -116,6 +120,11 @@ PC, choose the same drive and press **Restore all servers here**: each server
 comes back from its newest backup, with its ports and how friends join. The
 backups are ordinary `.tar.gz` files, so any computer can open them too.
 
+With cloud backups on, a new PC can do the same from your bucket: set up cloud
+backups with the same storage and the recovery key you saved, then press
+**Restore from the cloud**. Without that key nobody can open the copies, not
+even the BasaltOS project, so keep it somewhere other than the PC.
+
 **I already run a relay on a rented server. Can I keep it?**
 Yes. If your relay reaches your home over Tailscale, join your Tailscale network
 from the System page with an auth key, and point the relay at the address
@@ -149,7 +158,7 @@ copy of the game.
 
 - [x] Backups on the machine itself, with restore
 - [x] Backups to a second disk or a USB drive
-- [ ] Backups to your own cloud storage
+- [x] Backups to your own cloud storage
 - [x] Updates from the web page
 - [x] Whitelist, operators and bans without typing commands
 - [x] Restart after a crash, and a daily restart with warnings

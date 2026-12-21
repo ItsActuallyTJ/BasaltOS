@@ -99,8 +99,10 @@ Use the quickest one that covers the change.
   them once and kept in `/data/system/cloud.json` (0600) with the storage
   secret; neither is ever in the settings, a log or a URL. The bucket stays
   under the person's limit (9 GB by default) and a server's newest copy is
-  never trimmed (`cloud.go`). Test against the fake S3 in `s3_test.go`, never
-  a real bucket.
+  never trimmed (`cloud.go`). A copy downloaded from the bucket is checked
+  against its description's size and SHA-256, then restored as warily as any
+  other archive (`cloud_restore.go`). Test against the fake S3 in `s3_test.go`,
+  never a real bucket.
 - **The worlds partition is sacred.** Updates rewrite partitions 1 and 2 only,
   and their size can't change without breaking updates of existing machines.
 - **Settings are read by newer versions.** Add fields to `Settings`, don't
@@ -163,6 +165,6 @@ the Release workflow makes a hidden "Test build" draft.
 
 ## Next
 
-Restoring from cloud backups (#34): list what this bucket holds for every
-machine, download and unseal a copy into this machine's backups, then restore
-it the usual way, as hostile as any other archive.
+Updating a modpack from its new server files (#53): keep the world, the
+settings and the person's own additions, and swap the pack's mods and configs,
+with a backup first so it can be undone.
