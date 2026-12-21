@@ -36,7 +36,7 @@ func TestNewPagesNeedSignIn(t *testing.T) {
 		"POST /api/servers/s/addons/upload", "POST /api/servers/s/addons/delete", "GET /api/servers/s/files", "GET /api/servers/s/files/text",
 		"PUT /api/servers/s/files/text", "GET /api/servers/s/files/download", "PUT /api/servers/s/files/upload", "POST /api/servers/s/files/folder",
 		"POST /api/servers/s/files/rename", "DELETE /api/servers/s/files",
-		"GET /api/wifi", "POST /api/wifi/join", "POST /api/wifi/forget", "POST /api/packs", "GET /api/servers/s/players", "POST /api/servers/s/players",
+		"GET /api/wifi", "POST /api/wifi/join", "POST /api/wifi/forget", "POST /api/packs", "GET /api/servers/s/players", "PUT /api/servers/s/restarts", "POST /api/servers/s/players",
 		"GET /api/tailscale", "POST /api/tailscale/join", "POST /api/tailscale/leave"} {
 		m, p, _ := strings.Cut(c, " ")
 		if w := call(h, m, p, "{}"); w.Code != 401 {

@@ -33,6 +33,7 @@ type App struct {
 	certs   *Certs // nil if HTTPS could not be set up
 	upd     *Updates
 	backups *Backups
+	restart *Restarts
 	setupMu sync.Mutex
 	addonMu sync.Mutex // one add-on change at a time
 }
@@ -47,6 +48,7 @@ func runDaemon(cfg Config) error {
 	}
 	a := &App{cfg: cfg, store: st, auth: newAuth(), mgr: newManager(cfg, st), stats: &Sampler{}, wifi: newWifi(cfg), ts: newTailscale(cfg, st)}
 	a.backups = newBackups(cfg, st, a.mgr)
+	a.restart = newRestarts(a.mgr, a.backups)
 	a.mgr.lastBackup = a.backups.lastBackup
 	a.upd = newUpdates(cfg, st, func() error {
 		// Every server is backed up once it has stopped, so a world is safe
@@ -122,6 +124,7 @@ func runDaemon(cfg Config) error {
 	go a.ts.resume()
 	go a.upd.run(ctx)
 	go a.backups.run(ctx)
+	go a.restart.run(ctx)
 	if a.certs != nil {
 		go a.certs.keepTailscaleCert(ctx, a.ts)
 	}

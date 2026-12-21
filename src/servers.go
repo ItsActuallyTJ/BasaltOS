@@ -68,6 +68,8 @@ type Live struct {
 
 	size   int64 // of its folder
 	sizeAt time.Time
+
+	crashes []time.Time // recent crashes, for giving up on a server that keeps crashing
 }
 
 type Manager struct {
@@ -79,6 +81,7 @@ type Manager struct {
 	firewallDown atomic.Bool
 	portmap      *Portmap
 	playersMu    sync.Mutex // one whitelist, operator or ban change at a time
+	crash        crashRule  // when a crashed server is started again
 	// lookupPlayer finds a Minecraft account by name; tests replace it.
 	lookupPlayer func(ctx context.Context, name string) (proper, uuid string, err error)
 	relays       *Relays
@@ -92,7 +95,7 @@ type Manager struct {
 }
 
 func newManager(cfg Config, st *Store) *Manager {
-	m := &Manager{cfg: cfg, store: st, javas: installedJavas(), packs: newPacks(cfg), live: map[string]*Live{}, fetch: download}
+	m := &Manager{cfg: cfg, store: st, javas: installedJavas(), packs: newPacks(cfg), live: map[string]*Live{}, fetch: download, crash: defaultCrashRule}
 	m.portmap = newPortmap(m.wantedForwards)
 	m.relays = newRelays(cfg, m.wantedRelays, m.saveRelay)
 	for _, s := range st.view().Servers {
@@ -494,6 +497,7 @@ func (m *Manager) start(id string) error {
 	l.mu.Unlock()
 	l.addLine(fmt.Sprintf("[BasaltOS] Starting %s %s with Java %d", s.Kind, s.Version, major))
 	go l.watch(cmd, pr, done)
+	go m.afterExit(id, done)
 	if err := m.store.updateServer(id, func(c *ServerConfig) { c.WantRunning = true }); err != nil {
 		log.Printf("save: %v", err) // it is running all the same
 	}
@@ -1013,6 +1017,9 @@ type ServerView struct {
 	RelayAsk   string        `json:"relayAsk,omitempty"`
 	LastBackup int64         `json:"lastBackup,omitempty"` // Unix seconds
 	Internet   *InternetView `json:"internet,omitempty"`   // the router forward, while there is one
+	// Restarts
+	CrashRestart bool   `json:"crashRestart"`
+	RestartAt    string `json:"restartAt,omitempty"`
 }
 
 func (m *Manager) views() []ServerView {
@@ -1030,7 +1037,8 @@ func (m *Manager) views() []ServerView {
 		v := ServerView{ID: s.ID, Name: s.Name, Kind: s.Kind, Version: s.Version, Build: s.Build, Channel: s.Channel,
 			Port: s.Port, MemoryMB: s.MemoryMB, Status: l.status, Message: l.message, Progress: l.progress,
 			Seconds: int(time.Since(l.since).Seconds()), Players: l.players, Ports: append([]PortRule{}, s.Ports...), Changed: l.changed, Public: s.Public, Relay: s.Relay,
-			RelayName: s.RelayName, RelayAsk: s.RelayAsk, LastBackup: last[s.ID]}
+			RelayName: s.RelayName, RelayAsk: s.RelayAsk, LastBackup: last[s.ID],
+			CrashRestart: !s.CrashRestartOff, RestartAt: s.RestartAt}
 		if l.status.alive() {
 			v.ReservedMB = memoryLimit(s.MemoryMB)
 		}
