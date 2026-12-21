@@ -158,8 +158,10 @@ Use the quickest one that covers the change.
 
 ## Releasing
 
-Set `ImageVersion=` in `mkosi.conf`, merge, then push a tag such as `v0.4.0`.
-GitHub builds the ISO and drafts a release. Test that ISO on a real PC before
+Push a tag such as `v0.4.0` on an up-to-date `main`. The tag is the version:
+the Release workflow writes it into `mkosi.conf` for the build and refuses a
+tag that isn't on `main`, so no version change needs merging first. GitHub
+builds the ISO and drafts a release. Test that ISO on a real PC before
 publishing it. For an ISO of any branch without a release, "Run workflow" on
 the Release workflow makes a hidden "Test build" draft.
 
