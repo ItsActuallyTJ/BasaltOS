@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net/http"
 	"os"
 	"path"
 	"path/filepath"
@@ -116,6 +117,7 @@ type BackupsView struct {
 	Problem string        `json:"problem,omitempty"`
 	Groups  []BackupGroup `json:"groups"`
 	Drive   *DriveInfo    `json:"drive,omitempty"`
+	Cloud   *CloudView    `json:"cloud"`
 }
 
 type Backups struct {
@@ -129,6 +131,9 @@ type Backups struct {
 	resolve  func(ctx context.Context, s BackupServer) (*Artifact, error)
 	mount    func(dev, fstype, options string, fn func(dir string) error) error
 	driveDev func(d *BackupDrive) (string, error)
+	// cloudHTTP talks to the cloud storage; tests replace it. nil means httpClient.
+	cloudHTTP *http.Client
+	cloud     cloudState
 
 	work sync.Mutex // one backup or restore at a time
 
@@ -625,6 +630,7 @@ func (b *Backups) view() BackupsView {
 	v.Problem = b.problem
 	b.mu.Unlock()
 	v.Drive = b.driveInfo()
+	v.Cloud = b.cloudView()
 	groups := map[string]*BackupGroup{}
 	for _, s := range set.Servers {
 		groups[s.ID] = &BackupGroup{Server: s.ID, Name: s.Name, Backups: []BackupView{}}
@@ -759,6 +765,9 @@ func (b *Backups) all(reason string, changedOnly bool) {
 		b.setProblem(nil)
 	}
 	b.copyToDriveLocked() // also catches up on anything the drive missed
+	if reason == "nightly" {
+		b.cloudSyncLocked() // not before an update: that would make it wait for an upload
+	}
 }
 
 // changedSince looks for any file newer than t, or a running server.

@@ -138,6 +138,9 @@ input.short { width: 10rem; display: block; }
 .search.add + .error:not(:empty) { margin-top: .4rem; }
 .wlon { margin-bottom: 1rem; max-width: 46rem; }
 .goback:not(:empty) { margin-top: 1.2rem; }
+.recoverykey { margin: 1rem 0; padding: .8rem 1rem; background: var(--fog-light, #f4f6f5); border: 2px solid currentColor; overflow-wrap: anywhere; }
+.recoverykey code { font: 700 1.05rem "Red Hat Mono", monospace; user-select: all; letter-spacing: .02em; }
+.cloudservers { margin: .8rem 0; }
 .goback .hint { margin-bottom: .6rem; }
 .hint.lead { margin-bottom: .8rem; max-width: 46rem; }
 

@@ -25,6 +25,7 @@ type Settings struct {
 	Zone        string             `json:"zone,omitempty"` // the person's time zone, from their browser
 	BackupDrive *BackupDrive       `json:"backupDrive,omitempty"`
 	MachineID   string             `json:"machineID,omitempty"` // names this machine's folder on a backup drive
+	Cloud       CloudSettings      `json:"cloud"`
 }
 
 type ServerConfig struct {
@@ -52,6 +53,7 @@ type ServerConfig struct {
 	// Off so that servers made before this setting existed restart too.
 	CrashRestartOff bool   `json:"crashRestartOff,omitempty"`
 	RestartAt       string `json:"restartAt,omitempty"` // daily, "15:04" in Settings.Zone; empty for never
+	Cloud           bool   `json:"cloud,omitempty"`     // its newest backup goes to the person's cloud storage
 	// What it ran before its last version change, and the backup made then.
 	Previous     *VersionChange `json:"previous,omitempty"`
 	EulaAccepted time.Time      `json:"eulaAccepted"`
