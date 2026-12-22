@@ -16,8 +16,10 @@ async function serverPage(id, tab, rest) {
   const word = addonWord[first.kind];
   // Each tab with the function that draws it. The name in the address bar
   // only ever picks one of these by comparison.
-  const tabs = [["console", "Console", consoleTab], ["players", "Players", playersTab], word && ["addons", cap(word) + "s", addonsTab],
-    ["files", "Files", filesTab], ["performance", "Performance", performanceTab], ["settings", "Settings", settingsTab]].filter(Boolean);
+  // Moderators get the console, players and graphs; the rest is for admins.
+  const admin = atLeast("admin");
+  const tabs = [["console", "Console", consoleTab], ["players", "Players", playersTab], admin && word && ["addons", cap(word) + "s", addonsTab],
+    admin && ["files", "Files", filesTab], ["performance", "Performance", performanceTab], admin && ["settings", "Settings", settingsTab]].filter(Boolean);
   const page = tabs.find(t => t[0] === tab) || tabs[0];
   tab = page[0];
 

@@ -27,6 +27,10 @@ type Settings struct {
 	MachineID   string             `json:"machineID,omitempty"` // names this machine's folder on a backup drive
 	Cloud       CloudSettings      `json:"cloud"`
 	Alerts      AlertSettings      `json:"alerts"`
+	// People who can sign in, and links waiting to be used. Admin above is
+	// the single password of earlier versions, moved into People at start.
+	People  []*User   `json:"people,omitempty"`
+	Invites []*Invite `json:"invites,omitempty"`
 }
 
 type ServerConfig struct {
@@ -47,6 +51,7 @@ type ServerConfig struct {
 	Public       bool              `json:"public,omitempty"`     // ask the router to forward the game port while it runs
 	Relay        bool              `json:"relay,omitempty"`      // reachable through BasaltOS Relay while it runs
 	Bedrock      bool              `json:"bedrock,omitempty"`    // Geyser and Floodgate let Bedrock players in
+	CreatedBy    string            `json:"createdBy,omitempty"`  // the person who made it, who may always use it
 	RelayProxy   bool              `json:"relayProxy,omitempty"` // relay players' addresses go to the game by the PROXY protocol
 	RelayToken   string            `json:"relayToken,omitempty"`
 	RelayName    string            `json:"relayName,omitempty"`

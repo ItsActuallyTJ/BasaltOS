@@ -169,14 +169,16 @@ function systemPage() {
       toast("Saving worlds first. This can take a minute.");
     }),
   }, label);
-  shell("System", h("div.serverhead", {}, h("h1", {}, "System"), h("div.actions", {},
+  // Restarting the machine and changing its network, updates and alerts are the owner's.
+  const owner = atLeast("owner");
+  shell("System", h("div.serverhead", {}, h("h1", {}, "System"), owner && h("div.actions", {},
     power("reboot", "Restart machine", "Every world is saved first. Players are disconnected, and servers that are running come back by themselves."),
     power("poweroff", "Shut down machine", "Every world is saved first. You'll need to press the power button to turn it on again."))), err, h("div.charts", {}, cpu, mem, net, disk),
     h("section", {}, h("h2", {}, "Processor threads"), cores),
     h("div.columns", {}, h("section", {}, h("h2", {}, "Hardware"), hard), h("section", {}, h("h2", {}, "BasaltOS"), soft), h("section", {}, h("h2", {}, "Network"), where)),
-    h("div.columns", {}, h("section.wifi", {}, h("h2", {}, "Wi-Fi"), wifiSection()), h("section", {}, h("h2", {}, "Tailscale"), tailscaleSection()),
+    owner && h("div.columns", {}, h("section.wifi", {}, h("h2", {}, "Wi-Fi"), wifiSection()), h("section", {}, h("h2", {}, "Tailscale"), tailscaleSection()),
       h("section", {}, h("h2", {}, "Updates"), updatesSection())),
-    h("section", {}, h("h2", {}, "Discord alerts"), alertsSection()));
+    owner && h("section", {}, h("h2", {}, "Discord alerts"), alertsSection()));
   let drawn = "";
   pollPath("/machine", 2, (m, e) => {
     setText(err, e ? e.message : "");

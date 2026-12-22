@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -152,6 +153,7 @@ type CreateRequest struct {
 	Pack     string `json:"pack"` // an uploaded modpack, which then decides kind and version
 	Public   bool   `json:"public"`
 	Relay    bool   `json:"relay"`
+	by       string // the person making it
 }
 
 var notSlug = regexp.MustCompile(`[^a-z0-9]+`)
@@ -218,7 +220,7 @@ func (m *Manager) create(ctx context.Context, r CreateRequest) (string, error) {
 		return "", err
 	}
 	now := time.Now().UTC()
-	s := &ServerConfig{Name: r.Name, Kind: r.Kind, Version: r.Version, MemoryMB: r.MemoryMB, Port: r.Port,
+	s := &ServerConfig{Name: r.Name, Kind: r.Kind, Version: r.Version, MemoryMB: r.MemoryMB, Port: r.Port, CreatedBy: r.by,
 		Public: r.Public && !r.Relay, Relay: r.Relay, EulaAccepted: now}
 	var u unpacker
 	var done func()
@@ -693,6 +695,12 @@ func (m *Manager) remove(id string) error {
 	l.closeSubs()
 	m.history.forget(id)
 	err := m.store.update(func(s *Settings) {
+		for _, u := range s.People {
+			u.Servers = slices.DeleteFunc(u.Servers, func(v string) bool { return v == id })
+		}
+		for _, v := range s.Invites {
+			v.Servers = slices.DeleteFunc(v.Servers, func(v string) bool { return v == id })
+		}
 		for i, c := range s.Servers {
 			if c.ID == id {
 				s.Servers = append(s.Servers[:i], s.Servers[i+1:]...)

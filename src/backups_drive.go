@@ -475,7 +475,7 @@ func (b *Backups) restoreAllFrom(list func() ([]DriveGroup, error), fetch fetchF
 			_, stamp, _ := strings.Cut(g.Backups[0].ID, "/")
 			sb, err := fetch(machine, g.Server, stamp)
 			if err == nil {
-				err = b.restoreNew(sb, g.Name)
+				err = b.restoreNew(sb, g.Name, "") // the owner restores a whole machine
 			}
 			if err != nil {
 				failed = append(failed, g.Name+": "+strings.TrimSuffix(err.Error(), "."))

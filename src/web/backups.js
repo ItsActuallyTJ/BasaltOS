@@ -256,13 +256,15 @@ function backupsPage() {
         h("button", { type: "button", onclick: () => navigator.clipboard.writeText(key).then(() => toast("Copied"), () => toast("Couldn't copy. Select the key and copy it.")) }, "Copy")));
   }
 
+  // The schedule, the drive and the cloud are the owner's; admins see their servers' backups.
+  const owner = atLeast("owner");
   main.append(h("h1", {}, "Backups"),
     h("section", {}, h("h2", {}, "On this machine"),
       h("p", {}, "BasaltOS backs up your servers while they run, without stopping them. Worlds, settings, plugins and mods are kept. Server files it can download again are left out."),
-      h("label.check", {}, enabled, h("span", {}, "Back up every night at ", hour, h("span.hint", {}, "Servers nothing changed in since their last backup are skipped."))),
-      next, used, job, bar, problem, h("div.row", {}, all)),
-    driveSection,
-    cloudSection,
+      owner && h("label.check", {}, enabled, h("span", {}, "Back up every night at ", hour, h("span.hint", {}, "Servers nothing changed in since their last backup are skipped."))),
+      next, owner && used, job, bar, problem, owner && h("div.row", {}, all)),
+    owner && driveSection,
+    owner && cloudSection,
     groups);
 
   const draw = (g, v) => {
@@ -327,7 +329,7 @@ function backupsPage() {
     if (v.job && v.job.total) bar.value = Math.min(99, 100 * v.job.done / v.job.total);
     if (!problem.textContent || v.problem) setText(problem, v.problem || "");
     all.disabled = !!v.job;
-    drawDrive(v.drive, !!v.job);
+    if (owner) drawDrive(v.drive, !!v.job);
     if (v.cloud) drawCloud(v.cloud, !!v.job);
     const sig = JSON.stringify([v.groups, !!v.job]);
     if (sig === drawn) return;

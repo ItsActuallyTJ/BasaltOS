@@ -133,9 +133,18 @@ Use the quickest one that covers the change.
   and their size can't change without breaking updates of existing machines.
 - **Settings are read by newer versions.** Add fields to `Settings`, don't
   rename or remove them.
+- **People sign in with their own name and password, and a role.** Owners
+  can do everything; admins run the servers they're given or made; moderators
+  start and stop theirs and use the console and Players tab (`people.go`).
+  New people come in with a one-time link that lasts a day, and only a hash of
+  it is kept. Roles are read afresh on every request. There is always at least
+  one owner, and P on the machine's own screen shows a code that sets a new
+  owner password without touching anyone else.
 - New API routes go behind `a.protect`, `a.withServer` or `a.withFiles`, and
-  into the sign-in tests. Every route that changes something needs the
-  `X-Basalt` header, which the shared handler checks.
+  into the sign-in tests. They are owner-only until listed in `routeNeeds`;
+  a route that names a server in its path also needs that server. Every
+  route that changes something needs the `X-Basalt` header, which the
+  shared handler checks.
 - In the web page, put text in with `h()` and `setText`, never `innerHTML`.
 
 ## Traps we already fell into
@@ -196,5 +205,4 @@ the Release workflow makes a hidden "Test build" draft.
 The v0.5 milestone, "Easier for new owners": game settings on the page
 (#67), a first-run checklist (#68) and every page on a phone (#69). After it
 come "Plugins and mods that stay current" (#70 to #73) and "Run it like a
-host" (#74 to #76). Raspberry Pi 5 (#44) and more than one person signing in
-(#45) are for later: ask before starting either.
+host" (#74 to #76). Raspberry Pi 5 (#44) is for later: ask before starting it.
