@@ -202,6 +202,7 @@ copy of the game.
 - [ ] Scheduled messages and commands
 - [ ] Who played when
 - [ ] Manage the machine from outside your home without Tailscale
+- [ ] SFTP, for file clients like FileZilla and WinSCP
 
 **Later:** Raspberry Pi 5.
 
