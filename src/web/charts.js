@@ -182,7 +182,7 @@ function systemPage() {
     h("div.columns", {}, h("section", {}, h("h2", {}, "Hardware"), hard), h("section", {}, h("h2", {}, "BasaltOS"), soft), h("section", {}, h("h2", {}, "Network"), where)),
     owner && h("div.columns", {}, h("section.wifi", {}, h("h2", {}, "Wi-Fi"), wifiSection()), h("section", {}, h("h2", {}, "Tailscale"), tailscaleSection()),
       h("section", {}, h("h2", {}, "Updates"), updatesSection())),
-    owner && h("section", {}, h("h2", {}, "Discord alerts"), alertsSection()));
+    owner && h("section", {}, h("h2", {}, "Discord alerts"), alertsSection()), owner && checklistReturn());
   let drawn = "";
   pollPath("/machine", 2, (m, e) => {
     setText(err, e ? e.message : "");
