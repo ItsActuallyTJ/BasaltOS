@@ -74,7 +74,7 @@ func unescapeProperty(s string) string {
 			b.WriteRune('\t')
 		case 'u':
 			if i+4 < len(rs) {
-				if n, err := strconv.ParseUint(string(rs[i+1:i+5]), 16, 32); err == nil {
+				if n, err := strconv.ParseUint(string(rs[i+1:i+5]), 16, 16); err == nil { // four hex digits: at most 0xffff
 					b.WriteRune(rune(n))
 					i += 4
 					continue
