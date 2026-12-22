@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -42,6 +43,7 @@ type SavedNetwork struct {
 }
 
 type WifiStatus struct {
+	Roam      bool           `json:"roam"`      // looks for other networks and access points while connected
 	Problem   string         `json:"problem"`   // why Wi-Fi can't be used at all, in plain words
 	Connected string         `json:"connected"` // the network in use, if any
 	Joining   string         `json:"joining"`
@@ -58,6 +60,9 @@ type Wifi struct {
 	adapter  func() bool
 	usb      func(iface string) bool // whether an adapter is plugged in by USB
 	wait     time.Duration           // between looks while waiting on iwd
+	restart  func() error            // restarts iwd; tests replace it
+	roam     func() bool             // the person's choice; off means stay put once connected
+	conf     string                  // BasaltOS's own iwd settings, used while roaming is on
 	mu       sync.Mutex
 	joining  string
 	failed   string
@@ -65,7 +70,9 @@ type Wifi struct {
 }
 
 func newWifi(cfg Config) *Wifi {
-	return &Wifi{dir: filepath.Join(cfg.DataDir, "system", "wifi"), dev: cfg.Dev, call: busctl, adapter: hasWifi, usb: onUSB, wait: 250 * time.Millisecond}
+	return &Wifi{dir: filepath.Join(cfg.DataDir, "system", "wifi"), dev: cfg.Dev, call: busctl, adapter: hasWifi, usb: onUSB, wait: 250 * time.Millisecond,
+		conf:    filepath.Join(cfg.DataDir, "system", "iwd-main.conf"),
+		restart: func() error { return exec.Command("systemctl", "restart", "iwd.service").Run() }}
 }
 
 func busctl(args ...string) ([]byte, error) {
@@ -163,9 +170,10 @@ func bars(dbm100 int) int {
 }
 
 // status says what the machine's Wi-Fi is doing. With scan, it also asks for
-// a fresh look around now and then, since someone is watching the list.
+// a fresh look around now and then, since someone is watching the list. A
+// machine that isn't connected always looks, so it can be set up.
 func (w *Wifi) status(scan bool) WifiStatus {
-	st := WifiStatus{Networks: []WifiNetwork{}, Saved: []SavedNetwork{}}
+	st := WifiStatus{Networks: []WifiNetwork{}, Saved: []SavedNetwork{}, Roam: w.roaming()}
 	w.mu.Lock()
 	st.Joining, st.Error = w.joining, w.failed
 	w.mu.Unlock()
@@ -243,7 +251,7 @@ func (w *Wifi) status(scan bool) WifiStatus {
 		}
 	}
 
-	if scan && st.Joining == "" && !sp.boolean("Scanning") {
+	if (scan || st.Connected == "") && st.Joining == "" && !sp.boolean("Scanning") {
 		w.mu.Lock()
 		due := time.Since(w.lastScan) > 15*time.Second
 		if due {
@@ -292,7 +300,9 @@ func (w *Wifi) useOne(objs objects) string {
 }
 
 // keepOne applies useOne now and then, because iwd switches on an adapter
-// that is plugged in later and joins with it too.
+// that is plugged in later and joins with it too. With roaming off it also
+// keeps the network in use the only one that joins by itself, which covers
+// machines set up before BasaltOS did that when joining.
 func (w *Wifi) keepOne(ctx context.Context) {
 	if w.dev {
 		return
@@ -302,7 +312,10 @@ func (w *Wifi) keepOne(ctx context.Context) {
 	for {
 		if w.adapter() {
 			if objs, err := w.objects(); err == nil {
-				w.useOne(objs)
+				dev := w.useOne(objs)
+				if name := connectedTo(objs, dev); name != "" && !w.roaming() {
+					w.pin(name)
+				}
 			}
 		}
 		select {
@@ -432,6 +445,9 @@ func (w *Wifi) join(name, password string, hidden bool) error {
 	w.mu.Unlock()
 	go func() {
 		err := w.connect(st.station, target, name, password, security, hidden)
+		if err == nil && !w.roaming() {
+			w.pin(name)
+		}
 		w.mu.Lock()
 		w.joining = ""
 		if err != nil {
@@ -439,6 +455,80 @@ func (w *Wifi) join(name, password string, hidden bool) error {
 		}
 		w.mu.Unlock()
 	}()
+	return nil
+}
+
+// roaming is the person's choice; without one, the machine stays put.
+func (w *Wifi) roaming() bool { return w.roam != nil && w.roam() }
+
+func (w *Wifi) noteFailure(err error) {
+	w.mu.Lock()
+	w.failed = err.Error()
+	w.mu.Unlock()
+}
+
+// connectedTo names the network a station is using, or "".
+func connectedTo(objs objects, station string) string {
+	sp := objs[station][iwd+".Station"]
+	if sp.str("State") != "connected" {
+		return ""
+	}
+	return objs[sp.str("ConnectedNetwork")][iwd+".Network"].str("Name")
+}
+
+// pin lets only the named network join by itself; "" lets every saved one.
+// iwd keeps this in each network's file, so it lasts past restarts.
+func (w *Wifi) pin(name string) {
+	objs, err := w.objects()
+	if err != nil {
+		return
+	}
+	for _, p := range objs.with(iwd + ".KnownNetwork") {
+		k := objs[p][iwd+".KnownNetwork"]
+		want := name == "" || k.str("Name") == name
+		if k.boolean("AutoConnect") != want {
+			_, _ = w.call("set-property", iwd, p, iwd+".KnownNetwork", "AutoConnect", "b", strconv.FormatBool(want))
+		}
+	}
+}
+
+// roamingConf is the image's iwd settings (mkosi.extra/etc/iwd/main.conf)
+// without the part that stops roaming scans.
+const roamingConf = `# Written by BasaltOS because roaming is turned on in the System page.
+[DriverQuirks]
+PowerSaveDisable=*
+`
+
+// setRoam applies the person's choice: iwd restarts with or without roaming
+// scans, and saved networks other than the current one stop or start
+// joining by themselves. Wi-Fi drops for a few seconds while iwd restarts.
+func (w *Wifi) setRoam(on bool) error {
+	if w.dev {
+		return errors.New("Wi-Fi isn't available in dev mode.")
+	}
+	var err error
+	if on {
+		err = writeFileAtomic(w.conf, []byte(roamingConf), 0o644)
+	} else if err = os.Remove(w.conf); errors.Is(err, os.ErrNotExist) {
+		err = nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := w.restart(); err != nil {
+		return errors.New("Wi-Fi couldn't restart with the new setting. Restart the machine to use it.")
+	}
+	// Once iwd is back, reconnected to the network it knows.
+	connected := ""
+	for i := 0; i < 120 && connected == ""; i++ {
+		time.Sleep(w.wait)
+		connected = w.status(false).Connected
+	}
+	if on {
+		w.pin("")
+	} else if connected != "" {
+		w.pin(connected)
+	}
 	return nil
 }
 

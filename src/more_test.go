@@ -40,7 +40,7 @@ func TestNewPagesNeedSignIn(t *testing.T) {
 		"GET /api/tailscale", "POST /api/tailscale/join", "POST /api/tailscale/leave",
 		"GET /api/people", "PUT /api/people/x", "DELETE /api/people/x", "POST /api/people/x/reset", "POST /api/invites", "DELETE /api/invites/x", "PUT /api/account",
 		"POST /api/servers/s/files/unpack", "GET /api/servers/s/files/archive", "GET /api/servers/s/files/zip", "POST /api/servers/s/world",
-		"GET /api/servers/s/game", "PUT /api/servers/s/game", "PUT /api/servers/s/icon", "DELETE /api/servers/s/icon"} {
+		"GET /api/servers/s/game", "PUT /api/servers/s/game", "PUT /api/servers/s/icon", "DELETE /api/servers/s/icon", "PUT /api/wifi/roam"} {
 		m, p, _ := strings.Cut(c, " ")
 		if w := call(h, m, p, "{}"); w.Code != 401 {
 			t.Errorf("%s: got %d, want 401", c, w.Code)

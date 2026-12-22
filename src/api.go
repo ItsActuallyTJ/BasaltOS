@@ -287,8 +287,34 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 	}))
 
 	// ---- Wi-Fi
+	// The page only looks around when asked to (or when roaming, or not
+	// connected): each scan takes the radio off the network for a moment.
 	mux.HandleFunc("GET /api/wifi", a.protect(func(w http.ResponseWriter, r *http.Request) {
-		reply(w, 200, a.wifi.status(true))
+		reply(w, 200, a.wifi.status(r.URL.Query().Get("scan") == "1" || a.store.view().WifiRoam))
+	}))
+	mux.HandleFunc("PUT /api/wifi/roam", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			On bool `json:"on"`
+		}
+		if !readBody(w, r, &req) {
+			return
+		}
+		if a.cfg.Dev {
+			replyErr(w, 409, errors.New("Wi-Fi isn't available in dev mode."))
+			return
+		}
+		if err := a.store.update(func(s *Settings) { s.WifiRoam = req.On }); err != nil {
+			replyErr(w, 500, err)
+			return
+		}
+		// Wi-Fi drops while iwd restarts, which may be how this page is
+		// reached, so the answer goes first.
+		go func() {
+			if err := a.wifi.setRoam(req.On); err != nil {
+				a.wifi.noteFailure(err)
+			}
+		}()
+		done(w, nil)
 	}))
 	mux.HandleFunc("POST /api/wifi/join", a.protect(a.wifiJoin))
 	mux.HandleFunc("POST /api/wifi/forget", a.protect(func(w http.ResponseWriter, r *http.Request) {

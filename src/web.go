@@ -117,6 +117,7 @@ func runDaemon(cfg Config) error {
 	go a.stats.run(ctx, a.mgr)
 	go a.mgr.history.run(ctx, a.stats, a.mgr)
 	go a.mgr.guardFirewall(ctx)
+	a.wifi.roam = func() bool { return a.store.view().WifiRoam }
 	go a.wifi.keepOne(ctx)
 	a.ts.changed = func() {
 		if err := a.mgr.refreshFirewall(); err != nil {
