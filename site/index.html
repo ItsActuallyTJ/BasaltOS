@@ -24,6 +24,9 @@
   --page: min(68rem, 100% - 2 * clamp(1.1rem, 5vw, 3rem));
 }
 * { box-sizing: border-box; }
+/* The Download button and the menu glide down the page, unless motion is turned down. */
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+section[id] { scroll-margin-top: 1rem; }
 html { background: var(--fog); color: var(--rock); font: 400 1.0625rem/1.6 B612, system-ui, sans-serif; }
 body { margin: 0; }
 h1, h2, h3, p, ol, ul, dl, dd, figure { margin: 0; padding: 0; }
@@ -34,9 +37,10 @@ code { font-family: var(--mono); font-size: .95em; }
 .wrap { width: var(--page); margin-inline: auto; }
 
 header { background: var(--rock); color: var(--fog); }
-header .wrap { display: flex; align-items: center; justify-content: space-between; padding-block: .85rem; }
+header .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem 1rem; padding-block: .85rem; }
 .brand { display: flex; align-items: center; gap: .6rem; font-weight: 700; font-size: 1.15rem; color: inherit; text-decoration: none; }
 .brand img { width: 28px; height: 28px; background: var(--fog); border-radius: 3px; padding: 2px; }
+header nav { display: flex; gap: clamp(.8rem, 3vw, 1.3rem); }
 header nav a { color: var(--fog); }
 
 .button { display: inline-block; font-weight: 700; line-height: 1.2; color: var(--rock); text-decoration: none;
@@ -95,6 +99,7 @@ dl.facts dt { font-weight: 700; }
 .faq dd { margin-top: .25rem; }
 
 .small { margin-top: .7rem; font-size: .9rem; color: #b8c4c6; }
+#contact { border-top: 1px solid var(--line); }
 .note { border-left: 4px solid var(--lichen); padding: .2rem 0 .2rem 1.1rem; max-width: 46rem; margin-top: 2rem; }
 
 footer { background: var(--rock); color: #b8c4c6; font-size: .92rem; padding-block: 2.5rem; }
@@ -112,7 +117,7 @@ footer a { color: var(--fog); }
 <header>
   <div class="wrap">
     <a class="brand" href="/"><img src="icon.svg" alt="">BasaltOS</a>
-    <nav><a href="https://github.com/ItsActuallyTJ/BasaltOS">GitHub</a></nav>
+    <nav><a href="#get">Download</a><a href="#contact">Contact</a><a href="https://github.com/ItsActuallyTJ/BasaltOS">GitHub</a></nav>
   </div>
 </header>
 
@@ -123,7 +128,7 @@ footer a { color: var(--fog); }
       <h1>Turn a spare PC into a Minecraft server</h1>
       <p>BasaltOS is a free, open source operating system that does one thing: run Minecraft servers. Install it from a USB stick, then run everything from a web page on any computer in the house. No Linux to learn, and no monthly bill.</p>
       <div class="actions">
-        <a class="button primary" href="https://github.com/ItsActuallyTJ/BasaltOS/releases/latest" data-download>Download</a>
+        <a class="button primary" href="#get">Download</a>
         <a class="button" href="https://github.com/ItsActuallyTJ/BasaltOS">See the code</a>
       </div>
     </div>
@@ -232,10 +237,21 @@ footer a { color: var(--fog); }
     </dl>
   </div>
 </section>
+
+<section id="contact">
+  <div class="wrap">
+    <h2>Get in touch</h2>
+    <p class="lead">Questions, ideas, or BasaltOS running on a PC we'd never have guessed? Say hello.</p>
+    <dl class="facts contact">
+      <div><dt>Email</dt><dd><a href="mailto:tj@basaltos.app">tj@basaltos.app</a></dd></div>
+      <div><dt>GitHub</dt><dd><a href="https://github.com/ItsActuallyTJ/BasaltOS/issues">Report a bug or ask for a feature</a>, or browse the <a href="https://github.com/ItsActuallyTJ/BasaltOS">code</a>.</dd></div>
+    </dl>
+  </div>
+</section>
 </main>
 <script>
-// The buttons lead to the release page, which always works. Once GitHub says
-// which installer is newest, they download it directly. Pre-releases are left
+// The button in Get BasaltOS leads to the release page, which always works.
+// Once GitHub says which installer is newest, it downloads it directly. Pre-releases are left
 // out, since GitHub never calls one the latest.
 fetch("https://api.github.com/repos/ItsActuallyTJ/BasaltOS/releases/latest")
   .then(r => r.ok ? r.json() : Promise.reject(r.status))
