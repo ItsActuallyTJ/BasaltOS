@@ -84,6 +84,8 @@ type Manager struct {
 	store *Store
 	javas map[int]string
 	packs *Packs
+	// history: each server's numbers over the last week
+	history *History
 
 	firewallDown atomic.Bool
 	portmap      *Portmap
@@ -106,6 +108,7 @@ func newManager(cfg Config, st *Store) *Manager {
 	m := &Manager{cfg: cfg, store: st, javas: installedJavas(), packs: newPacks(cfg), live: map[string]*Live{}, fetch: download, crash: defaultCrashRule}
 	m.alerts = newAlerts(cfg, st)
 	m.portmap = newPortmap(m.wantedForwards)
+	m.history = newHistory(cfg)
 	m.relays = newRelays(cfg, m.wantedRelays, m.saveRelay)
 	m.relays.admit, m.relays.arrived = m.relayAdmit, m.relayArrived
 	for _, s := range st.view().Servers {
@@ -688,6 +691,7 @@ func (m *Manager) remove(id string) error {
 	}
 	delete(m.live, id)
 	l.closeSubs()
+	m.history.forget(id)
 	err := m.store.update(func(s *Settings) {
 		for i, c := range s.Servers {
 			if c.ID == id {

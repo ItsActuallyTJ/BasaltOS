@@ -193,6 +193,6 @@ the Release workflow makes a hidden "Test build" draft.
 
 ## Next
 
-Graphs over time (#43): keep a history of players, memory, processor and
-tick speed for each server, and show day and week graphs on the Performance
-tab.
+Nothing is queued. The open ideas are ARM machines such as the Raspberry
+Pi 5 (#44) and more than one person signing in (#45). Ask before starting
+either.

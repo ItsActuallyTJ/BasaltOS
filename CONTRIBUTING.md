@@ -110,6 +110,7 @@ draws the status screen.
 | `src/tailscale.go` | Joining the person's own Tailscale network, for relays they run elsewhere |
 | `src/tls.go` | The web page over HTTPS: the machine's own certificate, or Tailscale's |
 | `src/relay_*.go` | BasaltOS Relay: the protocol, the relay server (`basalt relay`) and the box's side |
+| `src/history.go` | A week of each server's numbers, five minutes to a point, kept in `/data/system/history` for the day and week graphs |
 | `src/relay_guests.go` | Relay players' real addresses: turning away banned ones, naming them in the console, bans by address, the PROXY header |
 | `src/backups.go`, `src/restore.go` | Backups of servers while they run, keeping and trimming them, and restoring |
 | `src/drive.go`, `src/backups_drive.go` | Backup drives: finding, erasing and mounting them, copying backups over, and restoring from them, another machine's too |

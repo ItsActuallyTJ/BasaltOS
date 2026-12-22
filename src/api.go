@@ -65,6 +65,10 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 		reply(w, 200, map[string]any{"history": a.stats.server(s.ID), "tick": l.askTick(s.Version), "tickSupported": supportsTick(s.Version),
 			"limitMB": memoryLimit(s.MemoryMB), "folderMB": a.mgr.folderSize(s.ID) >> 20, "every": int(sampleEvery / time.Second)})
 	}))
+	mux.HandleFunc("GET /api/servers/{id}/history", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		v := a.mgr.history.view(s.ID, r.URL.Query().Get("range") == "week")
+		reply(w, 200, map[string]any{"history": v, "limitMB": memoryLimit(s.MemoryMB), "tickSupported": supportsTick(s.Version)})
+	}))
 	mux.HandleFunc("PUT /api/servers/{id}/settings", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
 		var req struct{ Port, MemoryMB int }
 		if readBody(w, r, &req) {

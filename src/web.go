@@ -112,6 +112,7 @@ func runDaemon(cfg Config) error {
 	go a.mgr.startWanted()
 	go a.mgr.pollPlayers(ctx)
 	go a.stats.run(ctx, a.mgr)
+	go a.mgr.history.run(ctx, a.stats, a.mgr)
 	go a.mgr.guardFirewall(ctx)
 	go a.wifi.keepOne(ctx)
 	a.ts.changed = func() {
@@ -143,6 +144,7 @@ func runDaemon(cfg Config) error {
 		log.Print("stopping game servers")
 	}
 	a.mgr.stopAll()
+	a.mgr.history.save()
 	if !cfg.Dev {
 		a.mgr.portmap.removeAll() // routers forget them within the hour anyway
 	}
