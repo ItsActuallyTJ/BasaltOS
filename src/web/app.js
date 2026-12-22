@@ -47,7 +47,7 @@ function toast(text) {
 }
 
 const gb = mb => mb < 1024 ? mb + " MB" : (mb / 1024).toFixed(1) + " GB";
-const kinds = { paper: "Paper", fabric: "Fabric", neoforge: "NeoForge", vanilla: "Vanilla" };
+const kinds = { paper: "Paper", purpur: "Purpur", fabric: "Fabric", quilt: "Quilt", neoforge: "NeoForge", forge: "Forge", vanilla: "Vanilla" };
 
 function duration(s) {
   if (s < 60) return "under a minute";
@@ -377,7 +377,7 @@ async function createPage() {
     try {
       const info = await upload("POST", "/packs?name=" + encodeURIComponent(f.name), f, p => setText(packText, "Uploading " + f.name + ": " + p + "%"));
       pack = info;
-      setText(packText, (info.loader ? "NeoForge " + info.loader : kinds[info.kind]) + " for Minecraft " + info.version +
+      setText(packText, kinds[info.kind] + (info.loader ? " " + info.loader : "") + " for Minecraft " + info.version +
         ", with " + info.mods + (info.mods === 1 ? " mod." : " mods.") + " BasaltOS downloads " + kinds[info.kind] + " itself.");
       if (!name.value && info.name) name.value = info.name;
       // Big packs need room; All the Mods asks for 8 to 12 GB.
@@ -413,7 +413,7 @@ async function createPage() {
       kind = id;
       verRow.hidden = kind === "pack";
       setText(memHint, "Held for this server while it runs, plus some extra for Java itself. " +
-        (kind === "pack" || kind === "neoforge" ? "Big modpacks such as All the Mods want 8 to 12 GB." : "2 to 4 GB suits a few friends."));
+        (["pack", "neoforge", "forge"].includes(kind) ? "Big modpacks such as All the Mods want 8 to 12 GB." : "2 to 4 GB suits a few friends."));
       packRow.hidden = kind !== "pack";
       if (kind === "pack") go.disabled = !pack; else loadVersions();
     } }), h("span", {}, h("b", {}, title), h("span.hint", {}, text)));
@@ -434,8 +434,11 @@ async function createPage() {
     h("label", {}, h("span", {}, "Name"), name),
     h("fieldset", {}, h("legend", {}, "Server type"),
       choice("paper", "Paper", "Faster than vanilla and runs plugins. Right for most servers."),
+      choice("purpur", "Purpur", "Paper with many more settings to change. Runs the same plugins."),
       choice("fabric", "Fabric", "Runs Fabric mods. Players usually need matching mods."),
+      choice("quilt", "Quilt", "Runs Quilt mods and most Fabric mods."),
       choice("neoforge", "NeoForge", "Runs NeoForge mods. Players need the same mods."),
+      choice("forge", "Forge", "Runs Forge mods, as many older modpacks do. Players need the same mods."),
       choice("pack", "Modpack", "Upload a modpack's server files, such as All the Mods from CurseForge."),
       choice("vanilla", "Vanilla", "The unmodified server, straight from Mojang.")),
     verRow, packRow,

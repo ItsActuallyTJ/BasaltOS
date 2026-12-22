@@ -137,7 +137,7 @@ func TestPackUpdateRefusals(t *testing.T) {
 	}
 	a.store.updateServer("s", func(c *ServerConfig) { c.Kind = "paper" })
 	same := addPack(t, a, fabricPack("1.21.5")...)
-	if err := a.backups.updatePack("s", same); err == nil || !strings.Contains(err.Error(), "Only NeoForge and Fabric") {
+	if err := a.backups.updatePack("s", same); err == nil || !strings.Contains(err.Error(), "Only NeoForge, Forge, Fabric and Quilt") {
 		t.Errorf("a Paper server: %v", err)
 	}
 	if len(a.backups.stored()) != 0 {

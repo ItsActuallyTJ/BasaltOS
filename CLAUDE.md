@@ -34,10 +34,12 @@ Use the quickest one that covers the change.
   exception is `prepareFolder`, before the game account owns the folder.
 - **Game servers stay locked in.** They run from the sandboxed unit in
   `serverCommand`. Don't loosen it to make a plugin work.
-- **Never ship Mojang, Paper, Fabric or NeoForge files.** Boxes download them
-  from the source after the person accepts the EULA. Only HTTPS, and check the
-  published checksum wherever there is one. NeoForge's installer runs inside
-  the game server's sandbox, as the game account.
+- **Never ship Mojang, Paper, Purpur, Fabric, Quilt, NeoForge or Forge files.**
+  Boxes download them from the source after the person accepts the EULA. Only
+  HTTPS, and check the published checksum wherever there is one (Purpur
+  publishes only MD5, Fabric's launcher none). The installers of NeoForge,
+  Forge and Quilt run inside the game server's sandbox, as the game account
+  (`loaders` in `runner.go`).
 - **An uploaded modpack is data, never code.** BasaltOS runs nothing from it
   and drops its start scripts and installers. Names in the zip go through
   `os.Root`, and links in it are skipped. No CurseForge key ships in the repo: its terms
@@ -186,6 +188,6 @@ the Release workflow makes a hidden "Test build" draft.
 
 ## Next
 
-Purpur, Quilt and Forge (#42): more server kinds, each downloaded from its
-own project with its published checksum. Forge matters most, for older
-modpacks; its installer runs in the game's sandbox like NeoForge's.
+Real player addresses through the relay (#41): the relay passes each
+player's address on, so bans by address and plugins that use them work for
+relay players too.

@@ -154,7 +154,9 @@ var (
 	packText        = regexp.MustCompile(`(?i)\.(sh|bat|cmd|txt|cfg|conf|properties|env|ps1)$`)
 	packScript      = regexp.MustCompile(`(?i)\.(sh|bat|cmd|command|ps1|exe)$`)
 	windowsDrive    = regexp.MustCompile(`^[A-Za-z]:`)
-	forgeFile       = regexp.MustCompile(`(?:^|/)(forge-[^/]*-installer\.jar|libraries/net/minecraftforge/forge/)`)
+	forgeJar        = regexp.MustCompile(`(?:^|/)forge-([0-9]+(?:\.[0-9]+){1,3})-([0-9][0-9.]*?)-installer\.jar$`)
+	forgeLibrary    = regexp.MustCompile(`^libraries/net/minecraftforge/forge/([0-9]+(?:\.[0-9]+){1,3})-([0-9][0-9.]*)/`)
+	forgeVersion    = regexp.MustCompile(`(?im)^[ \t]*(?:set[ \t]+|export[ \t]+)?"?FORGE_VERSION"?[ \t]*=[ \t]*"?([0-9][0-9.]*)`)
 )
 
 // packPath turns a name inside the zip into a safe relative path, or "".
@@ -219,6 +221,7 @@ func inspectPack(file string) (*pack, error) {
 	var text []string
 	var opened uint64
 	jars := map[string]bool{}
+	forgeFound := map[string]bool{} // "1.20.1-47.4.32", from installers and libraries
 	client := false
 	for _, e := range z.File {
 		p := packPath(e.Name)
@@ -236,8 +239,11 @@ func inspectPack(file string) (*pack, error) {
 		if m := neoforgeLibrary.FindStringSubmatch(rel); m != nil {
 			jars[m[1]] = true
 		}
-		if forgeFile.MatchString(rel) {
-			return nil, errors.New("This pack uses Forge, which BasaltOS doesn't run yet. NeoForge and Fabric packs work.")
+		if m := forgeJar.FindStringSubmatch(rel); m != nil {
+			forgeFound[m[1]+"-"+m[2]] = true
+		}
+		if m := forgeLibrary.FindStringSubmatch(rel); m != nil {
+			forgeFound[m[1]+"-"+m[2]] = true
 		}
 		dir, name := path.Split(rel)
 		if dir == "mods/" && strings.HasSuffix(strings.ToLower(name), ".jar") {
@@ -270,20 +276,36 @@ func inspectPack(file string) (*pack, error) {
 				build = v[1]
 			}
 		case "fabric", "quilt":
-			if strings.ToLower(m[1]) == "quilt" {
-				return nil, errors.New("This pack uses Quilt, which BasaltOS doesn't run yet. NeoForge and Fabric packs work.")
-			}
+			kind := strings.ToLower(m[1])
 			mc := minecraftSet.FindStringSubmatch(all)
 			if mc == nil || !releaseVersion.MatchString(mc[1]) {
-				return nil, errors.New("This is a Fabric pack, but it doesn't say which Minecraft version it's for.")
+				return nil, fmt.Errorf("This is a %s pack, but it doesn't say which Minecraft version it's for.", kindNames[kind])
 			}
-			pk.info.Kind, pk.info.Version = "fabric", mc[1]
+			pk.info.Kind, pk.info.Version = kind, mc[1]
+			if v := loaderVersion.FindStringSubmatch(all); kind == "quilt" && v != nil && quiltLoader.MatchString(v[1]) {
+				pk.info.Loader = v[1]
+			}
 			return pk, nil
 		case "forge":
-			return nil, errors.New("This pack uses Forge, which BasaltOS doesn't run yet. NeoForge and Fabric packs work.")
+			mc := minecraftSet.FindStringSubmatch(all)
+			v := loaderVersion.FindStringSubmatch(all)
+			if mc != nil && v != nil {
+				return forgePack(pk, mc[1], v[1])
+			}
 		}
-	} else if forgeSetting.MatchString(all) {
-		return nil, errors.New("This pack uses Forge, which BasaltOS doesn't run yet. NeoForge and Fabric packs work.")
+	}
+	if forgeSetting.MatchString(all) || len(forgeFound) > 0 {
+		mc, v := minecraftSet.FindStringSubmatch(all), forgeVersion.FindStringSubmatch(all)
+		if mc != nil && v != nil {
+			return forgePack(pk, mc[1], v[1])
+		}
+		if len(forgeFound) == 1 {
+			for full := range forgeFound {
+				mcv, b, _ := strings.Cut(full, "-")
+				return forgePack(pk, mcv, b)
+			}
+		}
+		return nil, errors.New("This is a Forge pack, but it doesn't say which Minecraft and Forge versions it needs. Make sure it's the pack's server files.")
 	}
 	if build == "" && len(jars) == 1 {
 		for b := range jars {
@@ -304,6 +326,17 @@ func inspectPack(file string) (*pack, error) {
 	return pk, nil
 }
 
+func forgePack(pk *pack, mc, build string) (*pack, error) {
+	if !releaseVersion.MatchString(mc) || !forgeBuild.MatchString(build) {
+		return nil, fmt.Errorf("The pack asks for Forge %q for Minecraft %q, which BasaltOS doesn't recognize.", clipText(build, 30), clipText(mc, 20))
+	}
+	if compareDotted(mc, "1.18") < 0 {
+		return nil, fmt.Errorf("This pack is for Minecraft %s. BasaltOS runs Minecraft 1.18 and newer, which need a newer Java than older packs were made for.", mc)
+	}
+	pk.info.Kind, pk.info.Version, pk.info.Loader = "forge", mc, build
+	return pk, nil
+}
+
 // ---- Unpacking ---------------------------------------------------------------
 
 // skipInPack lists what BasaltOS provides itself, or what would never run here.
@@ -317,8 +350,10 @@ func skipInPack(rel string) bool {
 		return true
 	case nested:
 		return false
-	case lower == "eula.txt" || lower == "server.jar" || lower == "user_jvm_args.txt":
+	case lower == "eula.txt" || lower == "server.jar" || lower == "user_jvm_args.txt" || lower == "quilt-server-launch.jar":
 		return true
+	case strings.HasSuffix(lower, ".jar") && (strings.HasPrefix(lower, "forge-") || strings.HasPrefix(lower, "minecraft_server")):
+		return true // the installer makes these
 	case packScript.MatchString(lower):
 		return true
 	case strings.HasSuffix(lower, ".jar") && strings.Contains(lower, "installer"):
