@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -139,7 +140,16 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 
 	// ---- Backups
 	mux.HandleFunc("GET /api/backups", a.protect(func(w http.ResponseWriter, r *http.Request) {
-		reply(w, 200, a.backups.view())
+		v := a.backups.view()
+		if u := currentUser(r); u.Role != roleOwner {
+			// Only their servers' backups; the drive, cloud and schedule are the owner's.
+			v.Groups = slices.DeleteFunc(v.Groups, func(g BackupGroup) bool { return g.Deleted || !mayUse(u, a.store.server(g.Server)) })
+			v.Drive, v.Cloud, v.Problem = nil, nil, ""
+			if v.Job != nil && !mayUse(u, a.store.server(v.Job.Server)) {
+				v.Job = nil
+			}
+		}
+		reply(w, 200, v)
 	}))
 	mux.HandleFunc("PUT /api/backups/settings", a.protect(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -154,9 +164,14 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 	}))
 	mux.HandleFunc("POST /api/backups/run", a.protect(func(w http.ResponseWriter, r *http.Request) {
 		var req struct{ Server string }
-		if readBody(w, r, &req) {
-			done(w, a.backups.startNow(req.Server))
+		if !readBody(w, r, &req) {
+			return
 		}
+		if req.Server != "" && !a.mayServer(r, req.Server) || req.Server == "" && currentUser(r).Role != roleOwner {
+			replyErr(w, 403, errors.New("Your role doesn't allow this. Ask an owner of this machine."))
+			return
+		}
+		done(w, a.backups.startNow(req.Server))
 	}))
 	mux.HandleFunc("GET /api/backups/drives", a.protect(func(w http.ResponseWriter, r *http.Request) {
 		if a.cfg.Dev {
@@ -222,6 +237,7 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/backups/{server}/{stamp}/restore", a.protect(func(w http.ResponseWriter, r *http.Request) {
 		var req RestoreRequest
 		if readBody(w, r, &req) {
+			req.by = currentUser(r).ID
 			done(w, a.backups.restore(r.PathValue("server"), r.PathValue("stamp"), req))
 		}
 	}))

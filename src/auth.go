@@ -53,8 +53,14 @@ func (p *PasswordHash) matches(pw string) bool {
 type Auth struct {
 	mu        sync.Mutex
 	setupCode string
-	sessions  map[[32]byte]time.Time
+	resetting bool // the owner's password is being reset from the machine's screen
+	sessions  map[[32]byte]session
 	failures  map[string]*failure
+}
+
+type session struct {
+	person string
+	until  time.Time
 }
 
 type failure struct {
@@ -64,7 +70,7 @@ type failure struct {
 }
 
 func newAuth() *Auth {
-	return &Auth{setupCode: newSetupCode(), sessions: map[[32]byte]time.Time{}, failures: map[string]*failure{}}
+	return &Auth{setupCode: newSetupCode(), sessions: map[[32]byte]session{}, failures: map[string]*failure{}}
 }
 
 // The setup code appears only on the attached screen. Whoever claims a new box
@@ -96,12 +102,24 @@ func (a *Auth) codeMatches(s string) bool {
 	return subtle.ConstantTimeCompare([]byte(normalizeCode(s)), []byte(normalizeCode(a.code()))) == 1
 }
 
-// reset signs everyone out and issues a new setup code.
+// reset signs everyone out and issues a new code for the screen, which sets
+// a new password for the owner. Only someone at the machine sees it.
 func (a *Auth) reset() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.setupCode = newSetupCode()
-	a.sessions = map[[32]byte]time.Time{}
+	a.resetting = true
+	a.sessions = map[[32]byte]session{}
+}
+
+func (a *Auth) isResetting() bool { a.mu.Lock(); defer a.mu.Unlock(); return a.resetting }
+
+// doneSetup retires the code once it has been used.
+func (a *Auth) doneSetup() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.setupCode = newSetupCode()
+	a.resetting = false
 }
 
 var errLockedOut = errors.New("Too many wrong attempts. Wait 30 seconds and try again.")
@@ -156,32 +174,48 @@ func clientIP(r *http.Request) string {
 
 // signIn marks the cookie Secure over HTTPS, so a session made there is never
 // sent over plain HTTP.
-func (a *Auth) signIn(w http.ResponseWriter, r *http.Request) {
+func (a *Auth) signIn(w http.ResponseWriter, r *http.Request, person string) {
 	tok := make([]byte, 32)
 	rand.Read(tok)
 	value := hex.EncodeToString(tok)
 	now := time.Now()
 	a.mu.Lock()
-	for k, exp := range a.sessions {
-		if now.After(exp) {
+	for k, v := range a.sessions {
+		if now.After(v.until) {
 			delete(a.sessions, k)
 		}
 	}
-	a.sessions[sha256.Sum256([]byte(value))] = now.Add(sessionTTL)
+	a.sessions[sha256.Sum256([]byte(value))] = session{person, now.Add(sessionTTL)}
 	a.mu.Unlock()
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: value, Path: "/", HttpOnly: true, Secure: r.TLS != nil,
 		SameSite: http.SameSiteStrictMode, MaxAge: int(sessionTTL.Seconds())})
 }
 
-func (a *Auth) signedIn(r *http.Request) bool {
+// person says who is signed in, or "" for nobody.
+func (a *Auth) person(r *http.Request) string {
 	c, err := r.Cookie(sessionCookie)
 	if err != nil {
-		return false
+		return ""
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	exp, ok := a.sessions[sha256.Sum256([]byte(c.Value))]
-	return ok && time.Now().Before(exp)
+	v, ok := a.sessions[sha256.Sum256([]byte(c.Value))]
+	if !ok || !time.Now().Before(v.until) {
+		return ""
+	}
+	return v.person
+}
+
+// signOutPerson ends someone's sessions, except the one with the cookie keep.
+func (a *Auth) signOutPerson(person, keep string) {
+	k := sha256.Sum256([]byte(keep))
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for h, v := range a.sessions {
+		if v.person == person && (keep == "" || h != k) {
+			delete(a.sessions, h)
+		}
+	}
 }
 
 func (a *Auth) signOut(w http.ResponseWriter, r *http.Request) {

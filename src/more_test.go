@@ -37,7 +37,8 @@ func TestNewPagesNeedSignIn(t *testing.T) {
 		"PUT /api/servers/s/files/text", "GET /api/servers/s/files/download", "PUT /api/servers/s/files/upload", "POST /api/servers/s/files/folder",
 		"POST /api/servers/s/files/rename", "DELETE /api/servers/s/files",
 		"GET /api/wifi", "POST /api/wifi/join", "POST /api/wifi/forget", "POST /api/packs", "GET /api/servers/s/players", "PUT /api/servers/s/restarts", "POST /api/servers/s/version", "POST /api/servers/s/pack", "PUT /api/servers/s/bedrock", "GET /api/alerts", "PUT /api/alerts", "DELETE /api/alerts", "POST /api/alerts/test", "PUT /api/servers/s/cloud", "PUT /api/backups/cloud", "DELETE /api/backups/cloud", "POST /api/backups/cloud/upload", "GET /api/backups/cloud/key", "GET /api/backups/cloud/backups", "POST /api/backups/cloud/m/s/20260101-000000/restore", "POST /api/backups/cloud/m/restore-all", "DELETE /api/backups/cloud/m/s/20260101-000000", "POST /api/servers/s/players",
-		"GET /api/tailscale", "POST /api/tailscale/join", "POST /api/tailscale/leave"} {
+		"GET /api/tailscale", "POST /api/tailscale/join", "POST /api/tailscale/leave",
+		"GET /api/people", "PUT /api/people/x", "DELETE /api/people/x", "POST /api/people/x/reset", "POST /api/invites", "DELETE /api/invites/x", "PUT /api/account"} {
 		m, p, _ := strings.Cut(c, " ")
 		if w := call(h, m, p, "{}"); w.Code != 401 {
 			t.Errorf("%s: got %d, want 401", c, w.Code)

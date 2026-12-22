@@ -168,6 +168,11 @@ let leave = () => {};      // cleans up the page being left
 // A page with unsaved work replaces this with a question.
 let mayLeave = async () => true;
 let visit = 0;             // so a slow answer cannot draw over a newer page
+let person = null;         // who is signed in: name, role and servers
+
+// The server checks every request; these only hide what a role can't use.
+const roles = { moderator: 1, admin: 2, owner: 3 };
+const atLeast = role => !!person && roles[person.role] >= roles[role];
 
 async function route() {
   if (!await mayLeave()) return;
@@ -184,12 +189,16 @@ async function route() {
     return;
   }
   if (me !== visit) return;
-  if (s.needsSetup) return setupPage();
-  if (!s.signedIn) return loginPage();
+  person = s.me || null;
   const [, page, id, tab, ...rest] = location.hash.split("/");
-  if (page === "new") return createPage();
+  if (page === "join" && id && !s.needsSetup) return joinPage(id);
+  if (s.needsSetup) return setupPage(s.resetting);
+  if (!s.signedIn) return loginPage(s.onePerson);
+  if (page === "new" && atLeast("admin")) return createPage();
   if (page === "system") return systemPage();
-  if (page === "backups") return backupsPage();
+  if (page === "backups" && atLeast("admin")) return backupsPage();
+  if (page === "people" && atLeast("owner")) return peoplePage();
+  if (page === "account") return accountPage();
   if (page === "server" && id) return serverPage(id, tab || "console", rest.map(decodeURIComponent).join("/"));
   homePage();
 }
@@ -223,31 +232,44 @@ function gate(title, intro, fields, button, submit) {
   form.querySelector("input:not([hidden])").focus();
 }
 
-// Hidden user name, so password managers know what to save.
-const userField = () => h("input", { name: "username", value: "admin", autocomplete: "username", hidden: true });
+const nameInput = (value, auto) => h("input", { name: "username", value: value || "", required: true, maxLength: 32, autocomplete: auto, spellcheck: false });
 
-function setupPage() {
-  document.title = "Set up BasaltOS";
+// setupPage claims a new machine, or, after P on its screen, sets a new
+// password for its owner. Either way the code on the screen proves it.
+function setupPage(resetting) {
+  document.title = resetting ? "New owner password" : "Set up BasaltOS";
   const code = h("input.code", { required: true, autocomplete: "off", spellcheck: false, maxLength: 12 });
+  const name = nameInput("", "username");
+  name.required = false;
+  name.placeholder = resetting ? "Keep the owner's name" : "Owner";
   const pw = h("input", { type: "password", required: true, minLength: 10, autocomplete: "new-password" });
   const again = h("input", { type: "password", required: true, autocomplete: "new-password" });
-  gate("Set up this machine", "The setup code is on the screen attached to it. That proves the machine is yours.", [
-    userField(),
-    h("label", {}, h("span", {}, "Setup code"), code),
-    h("label", {}, h("span", {}, "New password"), pw, h("p.hint", {}, "At least 10 characters. You'll use it to sign in here.")),
+  gate(resetting ? "Set a new owner password" : "Set up this machine",
+    resetting ? "The reset code is on the screen attached to the machine. Everyone else keeps their own password." : "The setup code is on the screen attached to it. That proves the machine is yours.", [
+    h("label", {}, h("span", {}, resetting ? "Reset code" : "Setup code"), code),
+    h("label", {}, h("span", {}, "Your name"), name, h("p.hint", {}, resetting ? "Leave it empty to keep the name you had." : "What you'll sign in with. You can add other people later.")),
+    h("label", {}, h("span", {}, "New password"), pw, h("p.hint", {}, "At least 10 characters.")),
     h("label", {}, h("span", {}, "Repeat the password"), again),
-  ], "Finish setup", async () => {
+  ], resetting ? "Set password" : "Finish setup", async () => {
     if (pw.value !== again.value) throw new Error("The two passwords don't match.");
-    await api("POST", "/setup", { code: code.value, password: pw.value, zone: zone() });
+    await api("POST", "/setup", { code: code.value, name: name.value, password: pw.value, zone: zone() });
   });
 }
 
-function loginPage() {
+// loginPage leaves the name out while only one person can sign in, so the
+// first owner signs in just as they did before there could be more.
+function loginPage(onePerson) {
   document.title = "Sign in to BasaltOS";
+  const name = nameInput(localStorage.getItem("basalt-name"), "username");
   const pw = h("input", { type: "password", required: true, autocomplete: "current-password" });
-  gate("Sign in", null, [userField(), h("label", {}, h("span", {}, "Password"), pw,
-    h("p.hint", {}, "Forgot it? Press P on the machine's own keyboard to reset it."))],
-    "Sign in", () => api("POST", "/login", { password: pw.value, zone: zone() }));
+  if (onePerson) { name.required = false; name.hidden = true; }
+  gate("Sign in", null, [h("label", { hidden: onePerson }, h("span", {}, "Name"), name), h("label", {}, h("span", {}, "Password"), pw,
+    h("p.hint", {}, "Forgot it? Ask an owner of this machine for a new-password link. An owner can press P on the machine's own keyboard."))],
+    "Sign in", async () => {
+      await api("POST", "/login", { name: onePerson ? "" : name.value, password: pw.value, zone: zone() });
+      try { if (!onePerson) localStorage.setItem("basalt-name", name.value); } catch {}
+    });
+  if (!onePerson && name.value) pw.focus();
 }
 
 function shell(title, ...content) {
@@ -255,8 +277,10 @@ function shell(title, ...content) {
   app.replaceChildren(
     h("header.top", {},
       h("a.brand", { href: "#/" }, h("img", { src: "icon.svg", alt: "" }), "BasaltOS"),
-      h("nav", {}, h("a", { href: "#/" }, "Servers"), h("a", { href: "#/backups" }, "Backups"), h("a", { href: "#/system" }, "System")),
-      h("button.quiet", { onclick: async () => { await api("POST", "/logout"); route(); } }, "Sign out")),
+      h("nav", {}, h("a", { href: "#/" }, "Servers"), atLeast("admin") && h("a", { href: "#/backups" }, "Backups"),
+        h("a", { href: "#/system" }, "System"), atLeast("owner") && h("a", { href: "#/people" }, "People")),
+      h("div.who", {}, person && h("a.quiet", { href: "#/account", title: "Your name and password" }, person.name),
+        h("button.quiet", { onclick: async () => { await api("POST", "/logout"); route(); } }, "Sign out"))),
     h("main", {}, ...content));
 }
 
@@ -317,13 +341,14 @@ function homePage() {
     facts.replaceChildren(fact("Processor", sys.cpuPercent + "% of " + sys.cores + (sys.cores === 1 ? " core" : " cores")),
       fact("Storage", gb(sys.diskFreeMB) + " free of " + gb(sys.diskTotalMB)), fact("On for", duration(sys.uptimeSeconds)),
       h("div", {}, h("a", { href: "#/system" }, "More about this machine")));
-    add.hidden = !servers.length;
+    add.hidden = !servers.length || !atLeast("admin");
     const ls = JSON.stringify(servers.map(s => [s.id, s.name, stateText(s), s.message]));
     if (ls === listed) return; // leave the list alone so focus and clicks survive
     listed = ls;
     if (!servers.length) {
-      list.replaceChildren(h("div.empty", {}, h("p", {}, "No servers yet. Pick a version and how much memory it gets, and BasaltOS downloads and starts it for you."),
-        h("a.button.primary", { href: "#/new" }, "Create your first server")));
+      list.replaceChildren(!atLeast("admin") ? h("div.empty", {}, h("p", {}, "No servers have been given to you yet. Ask an owner of this machine."))
+        : h("div.empty", {}, h("p", {}, "No servers yet. Pick a version and how much memory it gets, and BasaltOS downloads and starts it for you."),
+          h("a.button.primary", { href: "#/new" }, "Create your first server")));
       return;
     }
     list.replaceChildren(h("ul.servers", {}, servers.map(s => h("li", {}, h("a", { href: "#/server/" + s.id },

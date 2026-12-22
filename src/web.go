@@ -13,10 +13,10 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
-	"unicode/utf8"
 )
 
 //go:embed web
@@ -44,6 +44,9 @@ func runDaemon(cfg Config) error {
 	}
 	st, err := openStore(cfg.statePath())
 	if err != nil {
+		return err
+	}
+	if err := st.migratePeople(); err != nil {
 		return err
 	}
 	a := &App{cfg: cfg, store: st, auth: newAuth(), mgr: newManager(cfg, st), stats: &Sampler{}, wifi: newWifi(cfg), ts: newTailscale(cfg, st)}
@@ -103,7 +106,7 @@ func runDaemon(cfg Config) error {
 		}()
 		log.Printf("web UI over HTTPS on %s", tl.Addr())
 	}
-	if cfg.Dev && st.view().Admin == nil {
+	if cfg.Dev && len(st.view().People) == 0 {
 		log.Printf("setup code: %s", a.auth.code())
 	}
 
@@ -186,13 +189,20 @@ func readBodyUpTo(w http.ResponseWriter, r *http.Request, v any, limit int64) bo
 	return true
 }
 
+// protect lets in only someone signed in, and only to what their role
+// allows (routeNeeds in people.go). Their role is read afresh each time.
 func (a *App) protect(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !a.auth.signedIn(r) {
+		u := a.store.person(a.auth.person(r))
+		if u == nil {
 			replyErr(w, 401, errors.New("Sign in to continue."))
 			return
 		}
-		h(w, r)
+		if !a.mayDo(u, r) {
+			replyErr(w, 403, errors.New("Your role doesn't allow this. Ask an owner of this machine."))
+			return
+		}
+		h(w, withUser(r, u))
 	}
 }
 
@@ -204,7 +214,13 @@ func (a *App) routes() http.Handler {
 	mux.Handle("GET /", http.FileServerFS(static))
 
 	mux.HandleFunc("GET /api/session", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, 200, map[string]bool{"needsSetup": a.store.view().Admin == nil, "signedIn": a.auth.signedIn(r)})
+		set := a.store.view()
+		out := map[string]any{"needsSetup": len(set.People) == 0 || a.auth.isResetting(), "resetting": a.auth.isResetting() && len(set.People) > 0,
+			"signedIn": false, "onePerson": len(set.People) == 1}
+		if u := a.store.person(a.auth.person(r)); u != nil {
+			out["signedIn"], out["me"] = true, viewPerson(u)
+		}
+		reply(w, 200, out)
 	})
 	mux.HandleFunc("POST /api/setup", a.setup)
 	mux.HandleFunc("POST /api/login", a.login)
@@ -214,7 +230,7 @@ func (a *App) routes() http.Handler {
 	})
 
 	mux.HandleFunc("GET /api/overview", a.protect(func(w http.ResponseWriter, r *http.Request) {
-		reply(w, 200, map[string]any{"system": a.system(), "servers": a.mgr.views()})
+		reply(w, 200, map[string]any{"system": a.system(), "servers": a.visibleViews(currentUser(r))})
 	}))
 	mux.HandleFunc("GET /api/versions/{kind}", a.protect(func(w http.ResponseWriter, r *http.Request) {
 		p, ok := providers[r.PathValue("kind")]
@@ -234,6 +250,7 @@ func (a *App) routes() http.Handler {
 		if !readBody(w, r, &req) {
 			return
 		}
+		req.by = currentUser(r).ID
 		id, err := a.mgr.create(r.Context(), req)
 		if err != nil {
 			replyErr(w, 400, err)
@@ -290,6 +307,7 @@ func (a *App) routes() http.Handler {
 	}))
 
 	a.moreRoutes(mux)
+	a.peopleRoutes(mux)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -307,13 +325,14 @@ func (a *App) routes() http.Handler {
 }
 
 func (a *App) setup(w http.ResponseWriter, r *http.Request) {
-	var req struct{ Code, Password, Zone string }
+	var req struct{ Code, Name, Password, Zone string }
 	if !readBody(w, r, &req) {
 		return
 	}
 	a.setupMu.Lock()
 	defer a.setupMu.Unlock()
-	if a.store.view().Admin != nil {
+	resetting := a.auth.isResetting()
+	if len(a.store.view().People) > 0 && !resetting {
 		replyErr(w, 409, errors.New("This machine is already set up. Sign in instead."))
 		return
 	}
@@ -326,43 +345,87 @@ func (a *App) setup(w http.ResponseWriter, r *http.Request) {
 		replyErr(w, 403, errors.New("That code does not match the one on the machine's screen."))
 		return
 	}
-	if n := utf8.RuneCountInString(req.Password); n < minPasswordLen || n > 200 {
-		replyErr(w, 400, errors.New("Use a password of at least 10 characters."))
+	if err := checkWebPassword(req.Password); err != nil {
+		replyErr(w, 400, err)
 		return
 	}
-	h, err := hashPassword(req.Password)
-	if err == nil {
-		err = a.store.update(func(s *Settings) { s.Admin = h })
+	name := "Owner"
+	if strings.TrimSpace(req.Name) != "" {
+		if name, err = checkName(req.Name); err != nil {
+			replyErr(w, 400, err)
+			return
+		}
 	}
+	h, err := hashPassword(req.Password)
 	if err != nil {
 		replyErr(w, 500, err)
 		return
 	}
-	a.auth.signIn(w, r)
+	// A reset from the screen gives the first owner a new password. Their
+	// name stays, unless a new one was typed.
+	var who string
+	err = a.store.update(func(s *Settings) {
+		for _, u := range s.People {
+			if u.Role == roleOwner {
+				u.Password, who = h, u.ID
+				if strings.TrimSpace(req.Name) != "" {
+					u.Name = name
+				}
+				return
+			}
+		}
+		u := &User{ID: randomID(), Name: name, Role: roleOwner, All: true, Password: h, Added: time.Now().UTC()}
+		s.People, who = append(s.People, u), u.ID
+		s.Admin = nil
+	})
+	if err != nil {
+		replyErr(w, 500, err)
+		return
+	}
+	a.auth.doneSetup()
+	a.auth.signIn(w, r, who)
 	a.noteZone(req.Zone)
 	done(w, nil)
 }
 
 func (a *App) login(w http.ResponseWriter, r *http.Request) {
-	var req struct{ Password, Zone string }
+	var req struct{ Name, Password, Zone string }
 	if !readBody(w, r, &req) {
 		return
 	}
-	admin := a.store.view().Admin
-	if admin == nil {
+	people := a.store.view().People
+	if len(people) == 0 {
 		replyErr(w, 409, errors.New("This machine is not set up yet."))
 		return
 	}
-	ok, err := a.auth.attempt(r, func() bool { return len(req.Password) <= 1000 && admin.matches(req.Password) })
+	// With one person the name can be left out, as before there were more.
+	var who *User
+	name := strings.Join(strings.Fields(req.Name), " ")
+	for _, u := range people {
+		if strings.EqualFold(u.Name, name) || (name == "" && len(people) == 1) {
+			who = u
+		}
+	}
+	ok, err := a.auth.attempt(r, func() bool {
+		if who == nil {
+			dummyHash().matches(req.Password) // take as long as a real check
+			return false
+		}
+		return len(req.Password) <= 1000 && who.Password.matches(req.Password)
+	})
 	if err != nil {
 		replyErr(w, 429, err)
 		return
 	}
 	if !ok {
-		replyErr(w, 403, errors.New("That password is not right."))
+		if len(people) == 1 {
+			replyErr(w, 403, errors.New("That password is not right."))
+		} else {
+			replyErr(w, 403, errors.New("That name and password don't match."))
+		}
 		return
 	}
-	a.auth.signIn(w, r)
+	a.auth.signIn(w, r, who.ID)
 	a.noteZone(req.Zone)
 	done(w, nil)
 }
@@ -413,7 +476,7 @@ func (a *App) console(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case <-tick.C:
-			if !a.auth.signedIn(r) || !send("ping", nil) {
+			if u := a.store.person(a.auth.person(r)); u == nil || !mayUse(u, a.store.server(r.PathValue("id"))) || !send("ping", nil) {
 				return
 			}
 		case <-r.Context().Done():
@@ -445,7 +508,8 @@ type ConsoleStatus struct {
 	System    SystemView   `json:"system"`
 	Servers   []ServerView `json:"servers"`
 	SetupCode string       `json:"setupCode"`
-	Screen    string       `json:"screen"` // whose console to show, if any
+	Resetting bool         `json:"resetting"` // the code sets a new owner password
+	Screen    string       `json:"screen"`    // whose console to show, if any
 	Lines     []string     `json:"lines"`
 }
 
@@ -456,8 +520,8 @@ func (a *App) consoleRoutes() http.Handler {
 		if l := a.mgr.get(a.store.view().Screen); l != nil {
 			s.Screen, s.Lines = l.id, l.tail(200)
 		}
-		if a.store.view().Admin == nil {
-			s.SetupCode = a.auth.code()
+		if len(a.store.view().People) == 0 || a.auth.isResetting() {
+			s.SetupCode, s.Resetting = a.auth.code(), len(a.store.view().People) > 0
 		}
 		reply(w, 200, s)
 	})
@@ -465,7 +529,7 @@ func (a *App) consoleRoutes() http.Handler {
 		a.setupMu.Lock()
 		defer a.setupMu.Unlock()
 		a.auth.reset()
-		done(w, a.store.update(func(s *Settings) { s.Admin = nil }))
+		done(w, nil)
 	})
 	// Remembered, so a monitor left on the console shows it after a reboot.
 	mux.HandleFunc("POST /screen", func(w http.ResponseWriter, r *http.Request) {

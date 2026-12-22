@@ -141,6 +141,7 @@ type RestoreRequest struct {
 	Mode string `json:"mode"` // replace or new
 	Name string `json:"name"` // for a new server
 	Eula bool   `json:"eula"` // for a new server, which will start
+	by   string // the person restoring, who may use the new server
 }
 
 // restore starts restoring a backup in the background. Mistakes the person
@@ -177,7 +178,7 @@ func (b *Backups) restore(server, stamp string, r RestoreRequest) error {
 		if r.Mode == "replace" {
 			err = b.replace(sb)
 		} else {
-			err = b.restoreNew(sb, r.Name)
+			err = b.restoreNew(sb, r.Name, r.by)
 		}
 		if err != nil {
 			log.Printf("restore %s/%s: %v", sb.server, sb.stamp, err)
@@ -201,7 +202,7 @@ func (b *Backups) archiveFor(sb *storedBackup) backupArchive {
 	return backupArchive{file: sb.archive(b.dir), limit: sb.info.Bytes}
 }
 
-func (b *Backups) restoreNew(sb *storedBackup, name string) error {
+func (b *Backups) restoreNew(sb *storedBackup, name, by string) error {
 	if err := b.check(sb, name); err != nil {
 		return err
 	}
@@ -218,7 +219,7 @@ func (b *Backups) restoreNew(sb *storedBackup, name string) error {
 		mem = most
 	}
 	s := &ServerConfig{Name: name, Kind: src.Kind, Version: src.Version, MemoryMB: max(mem, minMemoryMB),
-		Addons: cleanAddons(src.Addons), RestoredFrom: sb.server, EulaAccepted: time.Now().UTC()}
+		Addons: cleanAddons(src.Addons), RestoredFrom: sb.server, EulaAccepted: time.Now().UTC(), CreatedBy: by}
 	// Its old port, if nothing here uses it; otherwise the next free one.
 	none := func(*ServerConfig, int) bool { return false }
 	if !reservedPort(b.cfg, src.Port) && src.Port < 65536 && portOwner(b.store.view().Servers, "both", src.Port, none) == "" {

@@ -252,7 +252,7 @@ func (s *screen) do(action string) {
 	case "poweroff":
 		note = "Saving worlds, then shutting down."
 	case "reset-password":
-		path, note = "/reset-password", "Password cleared. Use the new setup code above."
+		path, note = "/reset-password", "Everyone is signed out. Use the code above to set a new owner password."
 	}
 	res, err := s.http.Post("http://basalt"+path, "application/json", nil)
 	if err != nil && action != "reset-password" && !s.cfg.Dev {
@@ -357,8 +357,13 @@ func render(st ConsoleStatus, err error, cols, rows int, mode, note string) stri
 	}
 	if st.SetupCode != "" {
 		add("")
-		add("Setup code:  " + cBold + cGold + st.SetupCode + cReset)
-		add(cDim + "The web page asks for this the first time." + cReset)
+		if st.Resetting {
+			add("Reset code:  " + cBold + cGold + st.SetupCode + cReset)
+			add(cDim + "The web page asks for this to set a new owner password." + cReset)
+		} else {
+			add("Setup code:  " + cBold + cGold + st.SetupCode + cReset)
+			add(cDim + "The web page asks for this the first time." + cReset)
+		}
 	}
 	add("")
 
@@ -475,7 +480,7 @@ func menu(mode, note string, wifi bool) string {
 	ask := map[string]string{
 		"reboot":         "Restart this machine? Players will be disconnected.",
 		"poweroff":       "Shut down this machine? Players will be disconnected.",
-		"reset-password": "Clear the web password and sign everyone out?",
+		"reset-password": "Show a code for a new owner password, and sign everyone out?",
 	}
 	if q := ask[mode]; q != "" {
 		return cGold + q + cReset + "  " + cWhite + "Y" + cReset + " yes   " + cWhite + "N" + cReset + " no"
@@ -485,9 +490,9 @@ func menu(mode, note string, wifi bool) string {
 	}
 	k := func(key, label string) string { return cWhite + key + cReset + " " + label }
 	if wifi { // a little tighter, to fit 80 columns
-		return k("W", "Wi-Fi") + "   " + k("C", "Show console") + "   " + k("R", "Restart") + "   " + k("S", "Shut down") + "   " + k("P", "Reset web password")
+		return k("W", "Wi-Fi") + "   " + k("C", "Show console") + "   " + k("R", "Restart") + "   " + k("S", "Shut down") + "   " + k("P", "Reset owner password")
 	}
-	return k("C", "Show console") + "    " + k("R", "Restart") + "    " + k("S", "Shut down") + "    " + k("P", "Reset web password")
+	return k("C", "Show console") + "    " + k("R", "Restart") + "    " + k("S", "Shut down") + "    " + k("P", "Reset owner password")
 }
 
 func frame(out []string, menu, margin string, cols, rows int) string {

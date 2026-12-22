@@ -38,6 +38,9 @@ hosting bill.
 - **Your files, in the browser.** Edit configs, upload worlds, download anything.
 - **Who can play.** Manage the whitelist, operators and bans from the page,
   without typing commands, whether the server is running or not.
+- **Share the running of it.** Invite friends with a one-time link, as admins
+  who run their own servers or moderators who start them and keep order.
+  Each person has their own password and sees only the servers you give them.
 - **Locked down from the start.** Each server sees only its own files, and every
   port stays closed until you open it.
 - **Friends outside your home.** Choose "Through my router" and BasaltOS asks
@@ -192,7 +195,7 @@ copy of the game.
 - [ ] Who played when
 - [ ] Manage the machine from outside your home without Tailscale
 
-**Later:** Raspberry Pi 5, and more than one person signing in.
+**Later:** Raspberry Pi 5.
 
 Missing something? [Open an issue](https://github.com/ItsActuallyTJ/BasaltOS/issues).
 

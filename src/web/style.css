@@ -60,6 +60,8 @@ label > .hint { margin-top: .3rem; }
 .top button { color: var(--fog); font-weight: 400; }
 .top button:hover:not(:disabled) { background: #45504f; color: #fff; }
 .top :focus-visible { outline-color: var(--lichen); }
+.top .who { display: flex; align-items: center; gap: .6rem; }
+.top .who a { color: var(--fog); text-underline-offset: .3em; }
 /* Wide enough to use a big screen, narrow enough that lines stay readable:
    sections flow into columns rather than stretching. */
 main { max-width: 160rem; padding: 2rem clamp(1rem, 4vw, 3rem) 4rem; }
@@ -179,6 +181,10 @@ textarea { width: 100%; height: min(60vh, 38rem); font: .88rem/1.55 var(--mono);
 .top-label { position: absolute; left: .4rem; top: .2rem; font-size: .8rem; color: var(--rock-mid); pointer-events: none; }
 .cursor { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--rock); pointer-events: none; }
 .tip { position: absolute; top: .4rem; padding: .3rem .6rem; background: var(--rock); color: #fff; font-size: .85rem; border-radius: 3px; white-space: nowrap; pointer-events: none; z-index: 1; }
+.access { display: grid; gap: 1rem; margin: .8rem 0 1rem; }
+.access legend { font-weight: 700; margin-bottom: .4rem; }
+.serverpick { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: .2rem 1rem; margin-top: .4rem; }
+code.link { display: block; margin-top: .4rem; font: .85rem var(--mono); word-break: break-all; user-select: all; }
 details.advanced { margin-top: 1.4rem; }
 details.advanced summary { cursor: pointer; color: var(--rock-mid); font-size: .92rem; }
 details.advanced[open] summary { margin-bottom: .6rem; }
@@ -219,7 +225,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 
 /* First visit and sign-in */
 .gate { min-height: 100vh; display: grid; grid-template-rows: 1fr auto; }
-.gate form { max-width: 26rem; display: grid; gap: 1.2rem; padding: clamp(2rem, 12vh, 7rem) clamp(1rem, 8vw, 7rem) 2rem; box-sizing: content-box; }
+.gate form { max-width: 26rem; display: grid; align-content: start; gap: 1.2rem; padding: clamp(2rem, 12vh, 7rem) clamp(1rem, 8vw, 7rem) 2rem; box-sizing: content-box; }
 .gate .code { font: 700 1.3rem var(--mono); letter-spacing: .12em; text-transform: uppercase; }
 .gate .bed { align-self: end; }
 

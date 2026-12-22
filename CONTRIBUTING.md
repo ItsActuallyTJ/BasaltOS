@@ -96,6 +96,8 @@ draws the status screen.
 | `src/` | The program, using only Go's standard library |
 | `src/providers.go` | Where each kind of server comes from (Mojang, Paper, Purpur, Fabric, Quilt, NeoForge, Forge), and checking downloads against published checksums |
 | `src/runner.go` | Starting servers and loader installers in the game's sandbox |
+| `src/people.go` | People who can sign in, their roles and servers, one-time invite links, and `routeNeeds`: what each route needs (anything not listed is owner-only) |
+| `src/auth.go` | Passwords, sessions and the code on the machine's screen for setup and owner resets |
 | `src/players.go` | A server's whitelist, operators and bans: commands while it runs, its own files while it is stopped |
 | `src/cloud.go` | Cloud backups: setup, which servers go up, uploading after the nightly backup, the size limit |
 | `src/cloud_restore.go` | Listing every machine's copies in the bucket, downloading and unsealing one, deleting one |
