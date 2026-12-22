@@ -39,8 +39,10 @@ function chart(opts) {
     tip.replaceChildren(h("div", {}, ago < 5 ? "Now" : ago < 60 ? ago + " s ago" : Math.round(ago / 60) + " min ago"),
       ...data.map((d, k) => h("div", {}, names.length > 1 ? names[k] + " " : "", h("b", {}, opts.unit(d[i])))));
   };
-  plot.addEventListener("pointermove", e => { const r = plot.getBoundingClientRect(); at = (e.clientX - r.left) / r.width; hover(); });
-  plot.addEventListener("pointerleave", () => { at = null; hover(); });
+  const point = e => { const r = plot.getBoundingClientRect(); at = (e.clientX - r.left) / r.width; hover(); };
+  plot.addEventListener("pointermove", point);
+  plot.addEventListener("pointerdown", point); // a tap on a phone shows the reading and leaves it up
+  plot.addEventListener("pointerleave", e => { if (e.pointerType !== "touch") { at = null; hover(); } });
   plot.addEventListener("blur", () => { at = null; hover(); });
   plot.addEventListener("keydown", e => {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
@@ -97,8 +99,10 @@ function timeChart(opts) {
     tip.style.transform = x > 60 ? "translateX(calc(-100% - 8px))" : "translateX(8px)";
     tip.replaceChildren(h("div", {}, time(i)), h("div", {}, v === null ? "Not running" : h("b", {}, opts.unit(v))));
   };
-  plot.addEventListener("pointermove", e => { const r = plot.getBoundingClientRect(); at = (e.clientX - r.left) / r.width; hover(); });
-  plot.addEventListener("pointerleave", () => { at = null; hover(); });
+  const point = e => { const r = plot.getBoundingClientRect(); at = (e.clientX - r.left) / r.width; hover(); };
+  plot.addEventListener("pointermove", point);
+  plot.addEventListener("pointerdown", point); // a tap on a phone shows the reading and leaves it up
+  plot.addEventListener("pointerleave", e => { if (e.pointerType !== "touch") { at = null; hover(); } });
   plot.addEventListener("blur", () => { at = null; hover(); });
   plot.addEventListener("keydown", e => {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;

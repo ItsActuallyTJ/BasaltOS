@@ -253,8 +253,8 @@ function filesTab(body, server, path) {
       const pick = h("input", { type: "checkbox", disabled: f.managed, ariaLabel: "Select " + f.name,
         onchange: () => { if (pick.checked) sel.add(f.name); else sel.delete(f.name); picked(); } });
       if (!f.managed) boxes.set(f.name, pick);
-      const tr = h("tr", { draggable: !f.managed }, h("td.pick", {}, pick), h("td.name", {}, h(f.dir ? "i.dir" : "i.file"), name, f.managed && h("span.hint", {}, " looked after by BasaltOS")),
-        h("td", {}, f.dir ? "" : fileSize(f.size)), h("td", {}, new Date(f.modified).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })),
+      const tr = h("tr", { draggable: !f.managed }, h("td.pick", {}, h("label.pickbox", {}, pick)), h("td.name", {}, h(f.dir ? "i.dir" : "i.file"), name, f.managed && h("span.hint", {}, " looked after by BasaltOS")),
+        h("td.size", {}, f.dir ? "" : fileSize(f.size)), h("td.when", {}, new Date(f.modified).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })),
         h("td.do", {}, h("a.button.small", { href: "/api" + url(f.dir ? "/zip" : "/download", p), download: f.dir ? f.name + ".zip" : f.name,
           title: f.dir ? "Download this folder as a .zip" : null }, "Download"),
           !f.dir && isArchive(f.name) && h("button.small", { onclick: () => unpackBox(f.name, p) }, "Unpack"),
@@ -333,7 +333,7 @@ function filesTab(body, server, path) {
       h("a.button", { href: "/api" + url("/zip", path || "."), download: (path.split("/").pop() || server.name) + ".zip" }, "Download as .zip"), paste, files, tree, world),
       selBar,
       !list.length ? h("p.hint", {}, "This folder is empty. Drop files here to upload them.") :
-        h("div.scroll", {}, h("table", {}, h("thead", {}, h("tr", {}, h("th.pick", {}, all), ["Name", "Size", "Changed", ""].map(t => h("th", {}, t)))), h("tbody", {}, list.map(row)))));
+        h("div.scroll", {}, h("table.files", {}, h("thead", {}, h("tr", {}, h("th.pick", {}, h("label.pickbox", {}, all)), ["Name", "Size", "Changed", ""].map(t => h("th", {}, t)))), h("tbody", {}, list.map(row)))));
     // Files dragged in from the computer are uploaded. Files dragged within
     // the page are handled by the folder they're dropped on.
     const fromPage = e => e.dataTransfer.types.includes(DRAG);
