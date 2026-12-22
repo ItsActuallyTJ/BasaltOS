@@ -69,6 +69,11 @@ Use the quickest one that covers the change.
 - **Wi-Fi passwords stay private.** iwd keeps the networks it knows in
   `/data/system/wifi`, bound to `/var/lib/iwd`, so updates keep them. Files there
   are 0600, and passwords are checked before they reach a file iwd reads.
+- **Connected Wi-Fi stays quiet.** A scan takes the radio off the network for
+  a moment, which players feel. So iwd doesn't roam (`DisableRoamingScan`),
+  the page scans only when asked or while not connected, and only the network
+  in use joins by itself. It must still rejoin after a drop. "Look for other
+  networks" on the System page undoes all three (`setRoam` in `wifi.go`).
 - **Ports are closed by default.** Anything that opens one goes through
   `firewallRules`. The router forwards a port only for a server set to "Through
   my router", only its game port (over UDP too when Bedrock players can join),
@@ -216,7 +221,6 @@ the Release workflow makes a hidden "Test build" draft.
 ## Next
 
 The v0.5 milestone, "Easier for new owners": a first-run checklist (#68),
-every page on a phone (#69) and Wi-Fi that stops scanning once connected
-(#85). After it
+and every page on a phone (#69). After it
 come "Plugins and mods that stay current" (#70 to #73) and "Run it like a
 host" (#74 to #76, and SFTP in #81). Raspberry Pi 5 (#44) is for later: ask before starting it.

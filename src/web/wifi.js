@@ -5,9 +5,33 @@
 
 function wifiSection() {
   const status = h("p"), err = h("p.error", { role: "alert" }), list = h("div"), saved = h("div");
-  const body = h("div", {}, list,
-    h("div.row.wifibar", {}, h("button.small", { onclick: () => joinBox(null, last) }, "Join a hidden network")),
-    h("h3", {}, "Saved networks"), saved);
+  const quiet = h("p.hint");
+  // A scan takes the radio off the network for a moment, so a connected
+  // machine only looks around when asked.
+  const look = h("button.small", {
+    onclick: async () => {
+      look.disabled = true;
+      try { await api("GET", "/wifi?scan=1"); } catch (e) { toast(e.message); }
+      setTimeout(() => { look.disabled = false; }, 4000);
+    },
+  }, "Look for networks");
+  const roam = h("input", {
+    type: "checkbox",
+    onchange: async () => {
+      const on = roam.checked;
+      roam.checked = !on;
+      if (!await ask(on ? "Look for other networks while connected?" : "Stay on this network?",
+        (on ? "BasaltOS will look around now and then and move to a stronger access point or saved network. Players may notice a short stutter each time. "
+          : "BasaltOS will stop looking around while connected, and only rejoin this network if it drops. ")
+        + "Wi-Fi restarts to change this, so this page may stop answering for a few seconds.", on ? "Look around" : "Stay")) return;
+      try { await api("PUT", "/wifi/roam", { on }); roam.checked = on; } catch (e) { toast(e.message); }
+    },
+  });
+  const body = h("div", {}, quiet, list,
+    h("div.row.wifibar", {}, look, h("button.small", { onclick: () => joinBox(null, last) }, "Join a hidden network")),
+    h("h3", {}, "Saved networks"), saved,
+    h("label.check.wifiroam", {}, roam, h("span", {}, "Look for other networks while connected",
+      h("span.hint", {}, "Off is best for a server: it stays on the network it joined, and rejoins it if the connection drops."))));
   let last = null, drawn = "";
   pollPath("/wifi", 3, (st, e) => {
     if (e) { setText(err, e.message); return; }
@@ -18,6 +42,8 @@ function wifiSection() {
     setText(err, st.problem ? "" : st.error);
     body.hidden = !!st.problem;
     setText(status, st.problem || (st.joining ? "Joining " + st.joining + "..." : st.connected ? "Connected to " + st.connected + "." : "Not connected."));
+    roam.checked = st.roam;
+    setText(quiet, st.connected && !st.roam ? "While connected, BasaltOS doesn't look for networks by itself, so players don't feel it. This list is from the last look." : "");
     list.replaceChildren(!st.networks.length ? h("p.hint", {}, "Looking for networks...") : h("ul.rows", {}, st.networks.map(n => h("li", {},
       h("span.grow", {}, h("b", {}, n.name), wifiNote(n)), signalBars(n.signal),
       n.connected ? h("span.state.running", {}, "Connected")

@@ -285,6 +285,7 @@ dialog fieldset legend { font-weight: 700; margin-bottom: .4rem; }
 #uploads span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #uploads progress { grid-column: 1; width: 100%; accent-color: var(--lichen); }
 #uploads button { grid-row: 1 / span 2; grid-column: 2; color: var(--fog-light); background: transparent; border-color: var(--fog-light); }
+.wifiroam { margin-top: 1rem; }
 
 /* Several files at once on the Files tab */
 th.pick, td.pick { width: 1.6rem; padding-right: 0; }

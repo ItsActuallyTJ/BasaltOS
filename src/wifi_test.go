@@ -23,6 +23,8 @@ type fakeIwd struct {
 	nets      []*fakeNet
 	connected string
 	scanned   bool
+	scans     int
+	manual    map[string]bool // known networks set not to join by themselves
 }
 
 type fakeNet struct {
@@ -81,6 +83,12 @@ func (f *fakeIwd) call(args ...string) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if args[0] == "set-property" {
+		if len(args) == 7 && args[3] == iwd+".KnownNetwork" && args[4] == "AutoConnect" {
+			if f.manual == nil {
+				f.manual = map[string]bool{}
+			}
+			f.manual[args[2]] = args[6] == "false"
+		}
 		return nil, nil
 	}
 	path, method := args[2], args[4]
@@ -100,7 +108,8 @@ func (f *fakeIwd) call(args ...string) ([]byte, error) {
 					hidden = true
 				}
 			}
-			objs[knownPath(k[0], k[1])] = map[string]any{iwd + ".KnownNetwork": map[string]any{"Name": v("s", k[0]), "Type": v("s", k[1]), "Hidden": v("b", hidden)}}
+			objs[knownPath(k[0], k[1])] = map[string]any{iwd + ".KnownNetwork": map[string]any{"Name": v("s", k[0]), "Type": v("s", k[1]), "Hidden": v("b", hidden),
+				"AutoConnect": v("b", !f.manual[knownPath(k[0], k[1])])}}
 		}
 		for _, n := range f.nets {
 			if !f.visible(n) {
@@ -128,6 +137,7 @@ func (f *fakeIwd) call(args ...string) ([]byte, error) {
 		return json.Marshal(map[string]any{"type": "a(on)", "data": []any{pairs}})
 	case "Scan":
 		f.scanned = true
+		f.scans++
 		return json.Marshal(map[string]any{"type": "", "data": []any{}})
 	case "Connect":
 		for _, n := range f.nets {
@@ -369,5 +379,114 @@ func TestWifiFromTheScreen(t *testing.T) {
 	}
 	if out := renderWifi(&wifiUI{stage: "list", st: w.status(false)}, 80, 25); !strings.Contains(out, "Connected to") || !strings.Contains(out, "Shed") {
 		t.Errorf("list screen:\n%s", out)
+	}
+}
+
+// A connected machine doesn't scan just because the page is open, since
+// each scan takes the radio off the network for a moment. Asking, roaming,
+// or not being connected still does.
+func TestWifiScansOnlyWhenItShould(t *testing.T) {
+	w, f := fakeWifi(t, &fakeNet{name: "home", typ: "psk", password: "correct horse", signal: -5000})
+	scans := func() int {
+		time.Sleep(20 * time.Millisecond) // the scan runs on its own
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.scans
+	}
+	w.status(false)
+	if n := scans(); n != 1 {
+		t.Fatalf("not connected: %d scans, want 1", n)
+	}
+	if err := w.join("home", "correct horse", false); err != nil {
+		t.Fatal(err)
+	}
+	if e := joined(t, w); e != "" {
+		t.Fatal(e)
+	}
+	w.lastScan = time.Time{}
+	w.status(false)
+	if n := scans(); n != 1 {
+		t.Fatalf("connected: %d scans, want still 1", n)
+	}
+	w.status(true)
+	if n := scans(); n != 2 {
+		t.Fatalf("asked to look: %d scans, want 2", n)
+	}
+}
+
+// Joining a network with roaming off leaves only that one joining by itself,
+// so the machine doesn't hop to another saved network when its own drops.
+// Turning roaming on lets them all join again.
+func TestWifiStaysOnTheNetworkItJoined(t *testing.T) {
+	w, f := fakeWifi(t,
+		&fakeNet{name: "home", typ: "psk", password: "correct horse", signal: -5000},
+		&fakeNet{name: "garage", typ: "psk", password: "battery staple", signal: -4000})
+	for _, n := range []struct{ name, pass string }{{"garage", "battery staple"}, {"home", "correct horse"}} {
+		if err := w.join(n.name, n.pass, false); err != nil {
+			t.Fatal(err)
+		}
+		if e := joined(t, w); e != "" {
+			t.Fatal(e)
+		}
+	}
+	if !f.manual[knownPath("garage", "psk")] || f.manual[knownPath("home", "psk")] {
+		t.Fatalf("after joining home: %v, want only garage set not to join by itself", f.manual)
+	}
+
+	w.conf = filepath.Join(t.TempDir(), "iwd-main.conf")
+	restarts := 0
+	w.restart = func() error { restarts++; return nil }
+	on := true
+	w.roam = func() bool { return on }
+	if err := w.setRoam(true); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(w.conf); err != nil || !strings.Contains(string(b), "PowerSaveDisable=*") || strings.Contains(string(b), "DisableRoamingScan") {
+		t.Fatalf("roaming settings: %q, %v", b, err)
+	}
+	if restarts != 1 || f.manual[knownPath("garage", "psk")] {
+		t.Fatalf("roaming on: %d restarts, %v", restarts, f.manual)
+	}
+	if !w.status(false).Roam {
+		t.Error("status doesn't say roaming is on")
+	}
+
+	on = false
+	if err := w.setRoam(false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(w.conf); !os.IsNotExist(err) {
+		t.Errorf("roaming off left its settings behind: %v", err)
+	}
+	if restarts != 2 || !f.manual[knownPath("garage", "psk")] || f.manual[knownPath("home", "psk")] {
+		t.Fatalf("roaming off: %d restarts, %v", restarts, f.manual)
+	}
+}
+
+// The settings used while roaming are the image's, minus the [Scan] part.
+// If someone changes the image's file, this says to change both.
+func TestRoamingSettingsMatchTheImage(t *testing.T) {
+	b, err := os.ReadFile("../mkosi.extra/etc/iwd/main.conf")
+	if err != nil {
+		t.Skip("image files aren't here:", err)
+	}
+	want, section := []string{}, ""
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "[") {
+			section = line
+		}
+		if line != "" && !strings.HasPrefix(line, "#") && section != "[Scan]" {
+			want = append(want, line)
+		}
+	}
+	got := []string{}
+	for _, line := range strings.Split(roamingConf, "\n") {
+		if line != "" && !strings.HasPrefix(line, "#") {
+			got = append(got, line)
+		}
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("roamingConf is\n%s\nbut the image has\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
