@@ -311,6 +311,7 @@ func (a *App) routes() http.Handler {
 	a.peopleRoutes(mux)
 	a.archiveRoutes(mux)
 	a.gameRoutes(mux)
+	a.batchRoutes(mux)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()

@@ -286,3 +286,15 @@ dialog fieldset legend { font-weight: 700; margin-bottom: .4rem; }
 #uploads progress { grid-column: 1; width: 100%; accent-color: var(--lichen); }
 #uploads button { grid-row: 1 / span 2; grid-column: 2; color: var(--fog-light); background: transparent; border-color: var(--fog-light); }
 .wifiroam { margin-top: 1rem; }
+
+/* Several files at once on the Files tab */
+th.pick, td.pick { width: 1.6rem; padding-right: 0; }
+td.pick input, th.pick input { margin: 0; }
+.selbar { align-items: center; gap: .4rem; flex-wrap: wrap; margin-bottom: .8rem; padding: .5rem .7rem; background: var(--fog-light); border: 1px solid var(--line); }
+.selbar b { margin-right: .4rem; }
+tr.target td, .crumbs a.target { background: var(--lichen-pale, rgba(214, 196, 76, .25)); }
+tr[draggable=true] { cursor: grab; }
+ul.folders { max-height: 50vh; overflow: auto; margin: .6rem 0; min-width: min(28rem, 80vw); }
+ul.folders button.link { display: flex; align-items: center; width: 100%; text-align: left; background: none; border: 0; padding: .45rem .2rem; cursor: pointer; font: inherit; color: inherit; }
+ul.folders button.link:hover, ul.folders button.link:focus-visible { background: var(--fog-light); }
+ul.folders i.dir { display: inline-block; width: 1rem; height: .75rem; margin-right: .6rem; background: var(--lichen); clip-path: polygon(0 0, 40% 0, 50% 18%, 100% 18%, 100% 100%, 0 100%); }

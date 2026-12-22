@@ -50,6 +50,39 @@ const fileSize = n => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(0) 
 const isArchive = name => /\.(zip|tar\.gz|tgz|tar)$/i.test(name);
 const editable = f => f.size <= 1048576 && !/\.(jar|zip|gz|dat|dat_old|mca|mcc|nbt|png|jpg|db|sqlite|lock|disabled)$/i.test(f.name);
 
+// fileClip holds what was cut or copied until it's pasted, across folders.
+let fileClip = null; // { server, dir, names, cut }
+const DRAG = "application/x-basalt-files";
+const countText = n => n === 1 ? "1 item" : n + " items";
+
+// pickFolder lets the person walk the server's folders and pick one.
+function pickFolder(server, title, action, start, skip) {
+  return new Promise(done => {
+    let at = start, chosen = null;
+    const crumbs = h("nav.crumbs"), list = h("ul.rows.folders"), err = h("p.error", { role: "alert" });
+    const go = h("button.primary", { type: "submit" }, action);
+    const show = async p => {
+      let items;
+      try { items = await api("GET", serverPath(server.id) + "/files?path=" + encodeURIComponent(p || ".")); } catch (e) { setText(err, e.message); return; }
+      at = p;
+      setText(err, "");
+      crumbs.replaceChildren(h("a", { href: "", onclick: e => { e.preventDefault(); show(""); } }, server.name));
+      p.split("/").filter(Boolean).forEach((part, i, all) => crumbs.append(" / ",
+        h("a", { href: "", onclick: e => { e.preventDefault(); show(all.slice(0, i + 1).join("/")); } }, part)));
+      const dirs = items.filter(f => f.dir && !skip.includes(joinPath(p, f.name)));
+      list.replaceChildren(...(dirs.length ? dirs.map(f => h("li", {}, h("button.link", { type: "button", onclick: () => show(joinPath(p, f.name)) },
+        h("i.dir"), f.name))) : [h("li.hint", {}, "No folders inside.")]));
+    };
+    const box = h("dialog", { onclose: () => { box.remove(); done(chosen); } }, h("form", {
+      onsubmit: e => { e.preventDefault(); chosen = at; box.close(); },
+    }, h("h2", {}, title), crumbs, list, err,
+      h("div.row", {}, go, h("button", { type: "button", onclick: () => box.close() }, "Cancel"))));
+    document.body.append(box);
+    box.showModal();
+    show(start);
+  });
+}
+
 function filesTab(body, server, path) {
   const base = serverPath(server.id) + "/files", me = visit;
   // useWorld swaps the server's world for the one in an archive in its folder.
@@ -103,8 +136,53 @@ function filesTab(body, server, path) {
   const url = (kind, p) => base + kind + "?path=" + encodeURIComponent(p);
   const link = p => "#/server/" + server.id + "/files" + p.split("/").filter(Boolean).map(x => "/" + encodeURIComponent(x)).join("");
 
+  // shift moves or copies names from dir into to, asking before it replaces
+  // anything or copies a world that's being played.
+  const shift = async (copy, dir, names, to, opts = {}) => {
+    try {
+      const r = await api("POST", url(copy ? "/copy" : "/move", dir || "."), { names, to: to || ".", ...opts });
+      const where = to ? to.split("/").pop() : server.name;
+      toast((copy ? "Copied " : "Moved ") + countText(names.length) + " to " + where +
+        (r.skipped ? ". Left out " + r.skipped + (r.skipped === 1 ? " link or special file." : " links or special files.") : ""));
+      return true;
+    } catch (e) {
+      const d = e.data || {};
+      if (d.world && !opts.evenIfRunning) {
+        if (await ask(copy ? "Copy while the server runs?" : "Move while the server runs?", d.error, copy ? "Copy anyway" : "Move anyway"))
+          return shift(copy, dir, names, to, { ...opts, evenIfRunning: true });
+      } else if (d.count && !opts.replace) {
+        const list = d.names.join(", ") + (d.count > d.names.length ? " and " + (d.count - d.names.length) + " more" : "");
+        if (await ask("Replace " + (d.count === 1 ? "it" : d.count + " items") + "?", "Already in that folder: " + list + ". Replacing deletes what's there now.", "Replace"))
+          return shift(copy, dir, names, to, { ...opts, replace: true });
+      } else toast(e.message);
+      return false;
+    }
+  };
+  const readDrag = e => { try { return JSON.parse(e.dataTransfer.getData(DRAG)); } catch { return null; } };
+  // dropTarget lets files dragged from this page be dropped into folder p.
+  const dropTarget = (el, p) => {
+    el.addEventListener("dragover", e => {
+      if (!e.dataTransfer.types.includes(DRAG)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.dataTransfer.dropEffect = "move";
+      el.classList.add("target");
+    });
+    el.addEventListener("dragleave", () => el.classList.remove("target"));
+    el.addEventListener("drop", async e => {
+      if (!e.dataTransfer.types.includes(DRAG)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      el.classList.remove("target");
+      const d = readDrag(e);
+      if (!d || d.server !== server.id || d.dir === p || d.names.some(n => joinPath(d.dir, n) === p)) return;
+      if (await shift(false, d.dir, d.names, p)) open();
+    });
+  };
+
   const crumbs = h("nav.crumbs", { ariaLabel: "Folder" }, h("a", { href: link("") }, server.name));
   path.split("/").filter(Boolean).forEach((part, i, all) => crumbs.append(" / ", h("a", { href: link(all.slice(0, i + 1).join("/")) }, part)));
+  [...crumbs.querySelectorAll("a")].forEach((a, i, all) => { if (i < all.length - 1 || !path) dropTarget(a, path.split("/").filter(Boolean).slice(0, i).join("/")); });
   const area = h("div");
   body.append(crumbs, area);
 
@@ -168,10 +246,14 @@ function filesTab(body, server, path) {
     });
     tree.addEventListener("change", () => send([...tree.files].map(f => [f.webkitRelativePath || f.name, f])));
 
+    const sel = new Set(), boxes = new Map();
     const row = f => {
       const p = joinPath(path, f.name);
       const name = f.dir || editable(f) ? h("a", { href: link(p) }, f.name) : h("span", {}, f.name);
-      return h("tr", {}, h("td.name", {}, h(f.dir ? "i.dir" : "i.file"), name, f.managed && h("span.hint", {}, " looked after by BasaltOS")),
+      const pick = h("input", { type: "checkbox", disabled: f.managed, ariaLabel: "Select " + f.name,
+        onchange: () => { if (pick.checked) sel.add(f.name); else sel.delete(f.name); picked(); } });
+      if (!f.managed) boxes.set(f.name, pick);
+      const tr = h("tr", { draggable: !f.managed }, h("td.pick", {}, pick), h("td.name", {}, h(f.dir ? "i.dir" : "i.file"), name, f.managed && h("span.hint", {}, " looked after by BasaltOS")),
         h("td", {}, f.dir ? "" : fileSize(f.size)), h("td", {}, new Date(f.modified).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })),
         h("td.do", {}, h("a.button.small", { href: "/api" + url(f.dir ? "/zip" : "/download", p), download: f.dir ? f.name + ".zip" : f.name,
           title: f.dir ? "Download this folder as a .zip" : null }, "Download"),
@@ -190,18 +272,75 @@ function filesTab(body, server, path) {
             onclick: () => confirmBox("Delete " + f.name + "?", f.dir ? "Everything inside is deleted too. There is no undo." : "There is no undo.", "Delete", false,
               async () => { await api("DELETE", url("", p)); open(); }),
           }, "Delete")));
+      // Dragging a selected row takes the whole selection along.
+      tr.addEventListener("dragstart", e => {
+        const names = sel.has(f.name) ? [...sel] : [f.name];
+        e.dataTransfer.setData(DRAG, JSON.stringify({ server: server.id, dir: path, names }));
+        e.dataTransfer.effectAllowed = "move";
+      });
+      if (f.dir) dropTarget(tr, p);
+      return tr;
     };
+
+    // What's selected, and what can be done with it.
+    const selBar = h("div.row.selbar", { hidden: true });
+    const all = h("input", { type: "checkbox", ariaLabel: "Select everything in this folder",
+      onchange: () => { for (const [n, b] of boxes) { b.checked = all.checked; if (all.checked) sel.add(n); else sel.delete(n); } picked(); } });
+    const clip = cut => { fileClip = { server: server.id, dir: path, names: [...sel], cut }; toast(countText(sel.size) + (cut ? " cut. " : " copied. ") + "Open a folder and press Paste."); clear(); };
+    const clear = () => { sel.clear(); for (const b of boxes.values()) b.checked = false; picked(); };
+    const picked = () => {
+      all.checked = boxes.size > 0 && sel.size === boxes.size;
+      all.indeterminate = sel.size > 0 && sel.size < boxes.size;
+      selBar.hidden = !sel.size;
+      if (!sel.size) return;
+      const names = [...sel], skip = names.map(n => joinPath(path, n));
+      const to = async copy => {
+        const dest = await pickFolder(server, (copy ? "Copy " : "Move ") + countText(names.length) + " to", copy ? "Copy here" : "Move here", path, copy ? [] : skip);
+        if (dest !== null && (copy || dest !== path) && await shift(copy, path, names, dest)) open();
+      };
+      selBar.replaceChildren(h("b", {}, countText(sel.size) + " selected"),
+        h("button.small", { onclick: () => clip(true) }, "Cut"), h("button.small", { onclick: () => clip(false) }, "Copy"),
+        h("button.small", { onclick: () => to(false) }, "Move to…"), h("button.small", { onclick: () => to(true) }, "Copy to…"),
+        h("a.button.small", { href: "/api" + url("/zip", path || ".") + names.map(n => "&name=" + encodeURIComponent(n)).join(""), download: "" }, "Download as .zip"),
+        h("button.small", {
+          onclick: async () => {
+            try { const r = await api("POST", url("/zip", path || "."), { names }); toast("Made " + r.name); open(); } catch (e) { toast(e.message); }
+          },
+        }, "Make a .zip"),
+        h("button.small.danger", {
+          onclick: () => confirmBox("Delete " + (names.length === 1 ? names[0] : countText(names.length)) + "?",
+            "Folders are deleted with everything inside. There is no undo.", "Delete", false,
+            async () => { await api("POST", url("/delete", path || "."), { names }); open(); }),
+        }, "Delete"),
+        h("button.small.quiet", { onclick: clear }, "Clear"));
+    };
+    // Paste what was cut or copied, here.
+    const pasteable = fileClip && fileClip.server === server.id && !(fileClip.cut && fileClip.dir === path);
+    const paste = pasteable && h("button", {
+      onclick: async () => {
+        const c = fileClip;
+        if (await shift(!c.cut, c.dir, c.names, path)) {
+          if (c.cut) fileClip = null;
+          open();
+        }
+      },
+    }, "Paste " + countText(fileClip.names.length));
     const create = (title, action, run) => h("button", { onclick: () => askText(title, "Name", "", action, async n => { if (n.includes("/")) throw new Error("A name can't contain a slash."); await run(joinPath(path, n)); }) }, title);
     const drop = h("div.drop", {}, h("div.row.filebar", {}, h("button.primary", { onclick: () => files.click() }, "Upload files"), h("button", { onclick: () => tree.click() }, "Upload folder"),
       create("New folder", "Create", async p => { await api("POST", url("/folder", p)); open(); }),
       create("New file", "Create", async p => { await api("PUT", url("/text", p), { text: "", modified: 0 }); location.hash = link(p); }),
       !path && h("button", { onclick: () => world.click(), title: "A .zip of a world, such as one from .minecraft/saves" }, "Upload a world"),
-      h("a.button", { href: "/api" + url("/zip", path || "."), download: (path.split("/").pop() || server.name) + ".zip" }, "Download as .zip"), files, tree, world),
+      h("a.button", { href: "/api" + url("/zip", path || "."), download: (path.split("/").pop() || server.name) + ".zip" }, "Download as .zip"), paste, files, tree, world),
+      selBar,
       !list.length ? h("p.hint", {}, "This folder is empty. Drop files here to upload them.") :
-        h("div.scroll", {}, h("table", {}, h("thead", {}, h("tr", {}, ["Name", "Size", "Changed", ""].map(t => h("th", {}, t)))), h("tbody", {}, list.map(row)))));
-    drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
+        h("div.scroll", {}, h("table", {}, h("thead", {}, h("tr", {}, h("th.pick", {}, all), ["Name", "Size", "Changed", ""].map(t => h("th", {}, t)))), h("tbody", {}, list.map(row)))));
+    // Files dragged in from the computer are uploaded. Files dragged within
+    // the page are handled by the folder they're dropped on.
+    const fromPage = e => e.dataTransfer.types.includes(DRAG);
+    drop.addEventListener("dragover", e => { if (fromPage(e)) return; e.preventDefault(); drop.classList.add("over"); });
     drop.addEventListener("dragleave", e => { if (!drop.contains(e.relatedTarget)) drop.classList.remove("over"); });
     drop.addEventListener("drop", e => {
+      if (fromPage(e)) return;
       e.preventDefault();
       drop.classList.remove("over");
       const items = [...e.dataTransfer.items].filter(i => i.kind === "file");

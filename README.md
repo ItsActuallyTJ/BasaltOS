@@ -39,9 +39,10 @@ hosting bill.
   view distance, spawn protection, flight, command blocks, the message in the
   server list and its icon are all on the server's Settings page.
 - **Your files, in the browser.** Edit configs, upload and download anything,
-  unpack `.zip` files, and download whole folders as a `.zip`. Bring a world
-  from single-player by uploading its zip: BasaltOS backs up the old one and
-  swaps it in.
+  unpack `.zip` files, and download whole folders as a `.zip`. Select several
+  files to move, copy, cut and paste, zip or delete them together, or drag
+  them onto a folder. Bring a world from single-player by uploading its zip:
+  BasaltOS backs up the old one and swaps it in.
 - **Who can play.** Manage the whitelist, operators and bans from the page,
   without typing commands, whether the server is running or not.
 - **Share the running of it.** Invite friends with a one-time link, as admins
@@ -195,7 +196,6 @@ copy of the game.
 **Easier for new owners** ([v0.5](https://github.com/ItsActuallyTJ/BasaltOS/milestone/6))
 - [ ] A first-run checklist
 - [ ] Every page working well on a phone
-- [ ] Move, copy and paste files
 
 **Plugins and mods that stay current** ([milestone](https://github.com/ItsActuallyTJ/BasaltOS/milestone/7))
 - [ ] Update plugins and mods from Modrinth in one press
