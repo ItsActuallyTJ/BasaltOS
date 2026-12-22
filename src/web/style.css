@@ -298,3 +298,17 @@ ul.folders { max-height: 50vh; overflow: auto; margin: .6rem 0; min-width: min(2
 ul.folders button.link { display: flex; align-items: center; width: 100%; text-align: left; background: none; border: 0; padding: .45rem .2rem; cursor: pointer; font: inherit; color: inherit; }
 ul.folders button.link:hover, ul.folders button.link:focus-visible { background: var(--fog-light); }
 ul.folders i.dir { display: inline-block; width: 1rem; height: .75rem; margin-right: .6rem; background: var(--lichen); clip-path: polygon(0 0, 40% 0, 50% 18%, 100% 18%, 100% 100%, 0 100%); }
+
+/* Getting started, on the home page */
+.checklist { margin-bottom: 2.4rem; padding: 0 1.2rem 1rem; background: var(--fog-light); border-top: 3px solid var(--lichen); }
+.checklist .listhead { margin-top: 0; padding-top: 1rem; }
+.checklist h2 { margin: 0; }
+ol.steps { list-style: none; margin: 0 0 .6rem; padding: 0; }
+ol.steps li { display: grid; grid-template-columns: 1.6rem 1fr; gap: .7rem; padding: .8rem 0; border-top: 1px solid var(--line); }
+ol.steps li .row { margin-top: .5rem; }
+ol.steps li p.hint { margin: .2rem 0 0; max-width: 42rem; }
+ol.steps .tick { width: 1.4rem; height: 1.4rem; margin-top: .1rem; border: 2px solid var(--rock-mid); border-radius: 50%; }
+ol.steps li.done .tick { background: var(--moss); border-color: var(--moss); position: relative; }
+ol.steps li.done .tick::after { content: ""; position: absolute; left: .38rem; top: .14rem; width: .32rem; height: .62rem; border: solid var(--fog-light); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+ol.steps li.done b { color: var(--rock-mid); }
+.checklist > button.quiet { margin-left: -.6rem; }

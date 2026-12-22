@@ -29,9 +29,10 @@ type Settings struct {
 	Alerts      AlertSettings      `json:"alerts"`
 	// People who can sign in, and links waiting to be used. Admin above is
 	// the single password of earlier versions, moved into People at start.
-	WifiRoam bool      `json:"wifiRoam,omitempty"` // look for other networks and access points while connected
-	People   []*User   `json:"people,omitempty"`
-	Invites  []*Invite `json:"invites,omitempty"`
+	WifiRoam  bool              `json:"wifiRoam,omitempty"` // look for other networks and access points while connected
+	Checklist ChecklistSettings `json:"checklist"`
+	People    []*User           `json:"people,omitempty"`
+	Invites   []*Invite         `json:"invites,omitempty"`
 }
 
 type ServerConfig struct {
