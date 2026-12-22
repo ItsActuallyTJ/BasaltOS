@@ -324,7 +324,7 @@ function confirmBox(title, text, action, typeName, run) {
 function homePage() {
   const bedBox = h("div"), key = h("div.bed-key"), facts = h("dl.facts"), list = h("div"), err = h("p.error", { role: "alert" });
   const add = h("a.button.primary", { href: "#/new", hidden: true }, "New server");
-  shell("Servers", h("h1", {}, "Memory"), err, bedBox, key, facts, h("div.listhead", {}, h("h2", {}, "Servers"), add), list);
+  shell("Servers", atLeast("owner") && checklistSection(), h("h1", {}, "Memory"), err, bedBox, key, facts, h("div.listhead", {}, h("h2", {}, "Servers"), add), list);
   let drawn = "", listed = "";
   poll((o, e) => {
     setText(err, e ? e.message : o.system.firewallDown ? "The firewall is not working, so ports that plugins open can be reached by anyone on your network. Restart the machine, and report this if it comes back." : "");
