@@ -29,6 +29,7 @@ type memListener struct {
 	ch   chan net.Conn
 	once sync.Once
 	done chan struct{}
+	from net.Addr // what the far end calls the dialer's address, when set
 }
 
 func newMemListener() *memListener {
@@ -48,9 +49,19 @@ func (l *memListener) Addr() net.Addr { return &net.TCPAddr{} }
 
 func (l *memListener) dial() net.Conn {
 	a, b := net.Pipe()
+	if l.from != nil {
+		b = fromConn{b, l.from}
+	}
 	l.ch <- b
 	return a
 }
+
+type fromConn struct {
+	net.Conn
+	from net.Addr
+}
+
+func (c fromConn) RemoteAddr() net.Addr { return c.from }
 
 // rawClose closes the pipe under a TLS connection first. Go's TLS Close
 // sends a goodbye and waits up to 5 seconds for it to be read, and over an

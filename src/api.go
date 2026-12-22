@@ -94,6 +94,14 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 			done(w, a.mgr.setRelayName(s.ID, req.Name))
 		}
 	}))
+	mux.HandleFunc("PUT /api/servers/{id}/relay-proxy", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct {
+			On bool `json:"on"`
+		}
+		if readBody(w, r, &req) {
+			done(w, a.mgr.store.updateServer(s.ID, func(c *ServerConfig) { c.RelayProxy = req.On }))
+		}
+	}))
 	mux.HandleFunc("PUT /api/servers/{id}/internet", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
 		var req struct{ Open bool }
 		if readBody(w, r, &req) {

@@ -53,14 +53,16 @@ type PlayerEntry struct {
 }
 
 type PlayersView struct {
-	Status      Status        `json:"status"`
-	Online      []string      `json:"online"` // names the game shows, which can be only some of them
-	OnlineCount int           `json:"onlineCount"`
-	WhitelistOn bool          `json:"whitelistOn"`
-	Whitelist   []PlayerEntry `json:"whitelist"`
-	Ops         []PlayerEntry `json:"ops"`
-	Banned      []PlayerEntry `json:"banned"`
-	Offline     bool          `json:"offline"` // online-mode=false: names aren't checked with Minecraft's servers
+	Status      Status            `json:"status"`
+	Online      []string          `json:"online"` // names the game shows, which can be only some of them
+	OnlineCount int               `json:"onlineCount"`
+	WhitelistOn bool              `json:"whitelistOn"`
+	Whitelist   []PlayerEntry     `json:"whitelist"`
+	Ops         []PlayerEntry     `json:"ops"`
+	Banned      []PlayerEntry     `json:"banned"`
+	BannedIPs   []AddressEntry    `json:"bannedIPs"`
+	RelayAddrs  map[string]string `json:"relayAddrs,omitempty"` // real addresses of players on through the relay, by name
+	Offline     bool              `json:"offline"`              // online-mode=false: names aren't checked with Minecraft's servers
 }
 
 type PlayerChange struct {
@@ -209,6 +211,14 @@ func (m *Manager) players(id string) (PlayersView, error) {
 		v.Online = append(v.Online, l.players.Names...)
 		v.OnlineCount = l.players.Online
 	}
+	if l.status == Running && len(l.relayNames) > 0 {
+		v.RelayAddrs = map[string]string{}
+		for _, n := range v.Online {
+			if ip := l.relayNames[strings.ToLower(n)]; ip != "" {
+				v.RelayAddrs[n] = ip
+			}
+		}
+	}
 	l.mu.Unlock()
 
 	f, err := openFiles(m.cfg, id)
@@ -230,6 +240,11 @@ func (m *Manager) players(id string) (PlayersView, error) {
 		}
 		*x.to = entries(list)
 	}
+	list, err := f.readList(ipBansFile)
+	if err != nil {
+		return v, err
+	}
+	v.BannedIPs = addressEntries(list)
 	return v, nil
 }
 
@@ -285,6 +300,8 @@ func (m *Manager) changePlayers(ctx context.Context, id string, c PlayerChange) 
 			return PlayersView{}, err
 		}
 		return m.players(id)
+	case "ban-ip", "pardon-ip":
+		return m.banAddress(ctx, id, l, f, running, c)
 	case "kick":
 		if !running {
 			return PlayersView{}, errors.New("The server isn't running, so nobody is there to remove.")

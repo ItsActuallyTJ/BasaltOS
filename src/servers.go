@@ -72,6 +72,11 @@ type Live struct {
 	sizeAt time.Time
 
 	crashes []time.Time // recent crashes, for giving up on a server that keeps crashing
+
+	// Players through BasaltOS Relay: their connections waiting to log in, by
+	// local port, and the real addresses of those on now, by name.
+	relayPorts map[int]relayPort
+	relayNames map[string]string
 }
 
 type Manager struct {
@@ -102,6 +107,7 @@ func newManager(cfg Config, st *Store) *Manager {
 	m.alerts = newAlerts(cfg, st)
 	m.portmap = newPortmap(m.wantedForwards)
 	m.relays = newRelays(cfg, m.wantedRelays, m.saveRelay)
+	m.relays.admit, m.relays.arrived = m.relayAdmit, m.relayArrived
 	for _, s := range st.view().Servers {
 		l := newLive(s.ID)
 		if !s.Installed {
@@ -506,6 +512,7 @@ func (m *Manager) start(id string) error {
 	l.cmd, l.stdin, l.done = cmd, stdin, done
 	l.status, l.message, l.since, l.players = Starting, "", time.Now(), nil
 	l.pid, l.changed, l.tick, l.tickNext, l.tickAsked = 0, false, nil, nil, time.Time{}
+	l.relayPorts, l.relayNames = nil, nil
 	l.mu.Unlock()
 	l.addLine(fmt.Sprintf("[BasaltOS] Starting %s %s with Java %d", s.Kind, s.Version, major))
 	l.onPlayer = func(name, verb string) {
@@ -538,8 +545,16 @@ func (l *Live) watch(cmd *exec.Cmd, out *os.File, done chan struct{}) {
 				continue
 			}
 			l.addLine(line)
-			if m := joinLine.FindStringSubmatch(line); m != nil && l.onPlayer != nil {
-				l.onPlayer(m[1], m[2])
+			if m := relayLogin.FindStringSubmatch(line); m != nil {
+				l.seeLogin(m[1], m[2])
+			}
+			if m := joinLine.FindStringSubmatch(line); m != nil {
+				if m[2] == "left" {
+					l.seeLeave(m[1])
+				}
+				if l.onPlayer != nil {
+					l.onPlayer(m[1], m[2])
+				}
 			}
 			if readyLine.MatchString(line) {
 				l.mu.Lock()
@@ -712,7 +727,7 @@ func (m *Manager) wantedRelays() map[string]relayWant {
 		if l := m.get(s.ID); s.Relay && l != nil {
 			l.mu.Lock()
 			if l.status.alive() {
-				out[s.ID] = relayWant{port: s.Port, ask: s.RelayAsk, token: s.RelayToken, bedrock: s.Bedrock}
+				out[s.ID] = relayWant{port: s.Port, ask: s.RelayAsk, token: s.RelayToken, bedrock: s.Bedrock, proxy: s.RelayProxy}
 			}
 			l.mu.Unlock()
 		}
@@ -1034,6 +1049,7 @@ type ServerView struct {
 	Public     bool          `json:"public"`
 	Relay      bool          `json:"relay"`
 	Bedrock    bool          `json:"bedrock"`
+	RelayProxy bool          `json:"relayProxy"`
 	RelayName  string        `json:"relayName,omitempty"` // the address the relay gave, before .play.basaltos.app
 	RelayAsk   string        `json:"relayAsk,omitempty"`
 	LastBackup int64         `json:"lastBackup,omitempty"` // Unix seconds
@@ -1059,7 +1075,7 @@ func (m *Manager) views() []ServerView {
 		l.mu.Lock()
 		v := ServerView{ID: s.ID, Name: s.Name, Kind: s.Kind, Version: s.Version, Build: s.Build, Channel: s.Channel,
 			Port: s.Port, MemoryMB: s.MemoryMB, Status: l.status, Message: l.message, Progress: l.progress,
-			Seconds: int(time.Since(l.since).Seconds()), Players: l.players, Ports: append([]PortRule{}, s.Ports...), Changed: l.changed, Public: s.Public, Relay: s.Relay, Bedrock: s.Bedrock,
+			Seconds: int(time.Since(l.since).Seconds()), Players: l.players, Ports: append([]PortRule{}, s.Ports...), Changed: l.changed, Public: s.Public, Relay: s.Relay, Bedrock: s.Bedrock, RelayProxy: s.RelayProxy,
 			RelayName: s.RelayName, RelayAsk: s.RelayAsk, LastBackup: last[s.ID],
 			CrashRestart: !s.CrashRestartOff, RestartAt: s.RestartAt, Previous: s.Previous}
 		if l.status.alive() {

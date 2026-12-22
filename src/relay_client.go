@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/netip"
 	"os"
 	"strconv"
 	"sync"
@@ -24,6 +25,21 @@ type relayWant struct {
 	ask     string // the address the person chose; empty for a random one
 	token   string // empty until the relay has given this server one
 	bedrock bool   // Bedrock players too, through Geyser on the same port
+	proxy   bool   // tell the game each Java player's address with the PROXY protocol
+}
+
+// relayGuest is one player the relay brings, as far as the relay told us.
+type relayGuest struct {
+	addr    *net.TCPAddr // nil from a relay that doesn't say
+	join    bool         // joining, not just looking at the server list
+	bedrock bool
+}
+
+func (g relayGuest) ip() string {
+	if g.addr == nil {
+		return ""
+	}
+	return g.addr.IP.String()
 }
 
 type relayState struct {
@@ -51,6 +67,10 @@ type Relays struct {
 	dialLocalUDP func(ctx context.Context, port int) (net.Conn, error)
 	bedrockPing  func(ctx context.Context, port int) (string, error)
 	retry        time.Duration // first wait after losing the relay
+	// admit may turn a player away, saying why; arrived learns which local
+	// connection is theirs, to name their address in the console.
+	admit   func(id string, g relayGuest) string
+	arrived func(id string, g relayGuest, local net.Addr)
 
 	mu       sync.Mutex
 	runs     map[string]*relayState
@@ -256,13 +276,25 @@ func (r *Relays) session(ctx context.Context, id string, w *relayWant) error {
 			default:
 			}
 		case "open":
-			if m.Kind == "udp" {
-				if w.bedrock {
-					go r.bedrockPlayer(ctx, m.ID, w.token, w.port)
-				}
-			} else {
-				go r.player(ctx, m.ID, w.token, w.port)
+			g := relayGuest{addr: playerAddr(m.Addr), join: m.Join, bedrock: m.Kind == "udp"}
+			if g.bedrock && !w.bedrock {
+				continue
 			}
+			want := *w
+			if cur, ok := r.wanted()[id]; ok {
+				want.proxy = cur.proxy // switched on the server's page since connecting
+			}
+			go func() {
+				if why := r.check(id, g); why != "" {
+					_ = send(relayMsg{Op: "refuse", ID: m.ID, Message: why})
+					return
+				}
+				if g.bedrock {
+					r.bedrockPlayer(ctx, id, m.ID, want.token, want.port, g)
+				} else {
+					r.player(ctx, id, m.ID, want, g)
+				}
+			}()
 		case "notice":
 			r.set(id, func(st *relayState) { st.notice = m.Message })
 		}
@@ -305,14 +337,45 @@ func (r *Relays) rename(id, name string) (string, error) {
 	}
 }
 
+// playerAddr reads the address the relay gave for a player. Only a plain
+// public-looking address is kept: anything else is treated as not given.
+func playerAddr(s string) *net.TCPAddr {
+	ap, err := netip.ParseAddrPort(s)
+	if err != nil || ap.Port() == 0 {
+		return nil
+	}
+	a := ap.Addr().Unmap()
+	if !a.IsValid() || a.IsUnspecified() || a.IsLoopback() || a.IsMulticast() || a.Zone() != "" {
+		return nil
+	}
+	return net.TCPAddrFromAddrPort(netip.AddrPortFrom(a, ap.Port()))
+}
+
+func (r *Relays) check(id string, g relayGuest) string {
+	if r.admit == nil {
+		return ""
+	}
+	return r.admit(id, g)
+}
+
 // player opens a fresh connection to the relay for one player and joins it
 // to the game server.
-func (r *Relays) player(ctx context.Context, playerID, token string, port int) {
+func (r *Relays) player(ctx context.Context, id, playerID string, w relayWant, g relayGuest) {
 	dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	game, err := r.dialLocal(dctx, port)
+	game, err := r.dialLocal(dctx, w.port)
 	if err != nil {
 		return // the relay tells the player the server didn't answer
+	}
+	if w.proxy && g.addr != nil {
+		dst, _ := game.RemoteAddr().(*net.TCPAddr)
+		if _, err := game.Write(proxyHeader(g.addr, dst)); err != nil {
+			game.Close()
+			return
+		}
+	}
+	if r.arrived != nil {
+		r.arrived(id, g, game.LocalAddr())
 	}
 	c, err := r.dial(dctx)
 	if err != nil {
@@ -320,7 +383,7 @@ func (r *Relays) player(ctx context.Context, playerID, token string, port int) {
 		return
 	}
 	rc := newRelayConn(c)
-	if err := rc.send(relayMsg{Op: "data", ID: playerID, Token: token}); err != nil {
+	if err := rc.send(relayMsg{Op: "data", ID: playerID, Token: w.token}); err != nil {
 		c.Close()
 		game.Close()
 		return
@@ -358,12 +421,15 @@ func (r *Relays) reportBedrock(ctx context.Context, ended chan struct{}, send fu
 
 // bedrockPlayer opens a connection to the relay for one Bedrock player and
 // joins its frames to the game's UDP port.
-func (r *Relays) bedrockPlayer(ctx context.Context, playerID, token string, port int) {
+func (r *Relays) bedrockPlayer(ctx context.Context, id, playerID, token string, port int, g relayGuest) {
 	dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	game, err := r.dialLocalUDP(dctx, port)
 	if err != nil {
 		return
+	}
+	if r.arrived != nil {
+		r.arrived(id, g, game.LocalAddr())
 	}
 	c, err := r.dial(dctx)
 	if err != nil {

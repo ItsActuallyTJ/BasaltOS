@@ -208,7 +208,7 @@ function addonsTab(body, server) {
 function playersTab(body, server) {
   const path = serverPath(server.id) + "/players";
   const how = h("p.hint"), offline = h("p.notice", { hidden: true }), err = h("p.error", { role: "alert" });
-  const online = h("div"), wl = h("div"), ops = h("div"), bans = h("div");
+  const online = h("div"), wl = h("div"), ops = h("div"), bans = h("div"), ipBans = h("div");
   const wlOn = h("input", { type: "checkbox" });
   let last = "", busy = false;
 
@@ -239,13 +239,18 @@ function playersTab(body, server) {
     const more = v.onlineCount - v.online.length;
     online.replaceChildren(!up ? h("p.empty", {}, "Nobody can play while the server is stopped.")
       : !v.onlineCount ? h("p.empty", {}, "Nobody is playing right now.")
-      : h("div", {}, rows(v.online.map(name => ({ name })), "", p => [
-        h("div.grow", {}, h("b", {}, p.name)),
+      : h("div", {}, rows(v.online.map(name => ({ name, ip: (v.relayAddrs || {})[name] })), "", p => [
+        h("div.grow", {}, h("b", {}, p.name), p.ip && h("span.hint", {}, " through BasaltOS Relay from " + p.ip)),
         h("button.small", { onclick: tap({ action: "kick", name: p.name }, p.name + " was removed from the game") }, "Remove from game"),
         h("button.small.danger", {
           onclick: () => confirmBox("Ban " + p.name + "?", "They're removed from the game and can't join again until you unban them.", "Ban", false,
             () => send({ action: "ban", name: p.name }, p.name + " is banned")),
         }, "Ban"),
+        p.ip && h("button.small.danger", {
+          onclick: () => confirmBox("Ban the address " + p.ip + "?", "Nobody can join from " + p.ip + " until you unban it, under any name. " +
+            "Others in the same home or on the same phone network may share it.", "Ban address", false,
+            () => send({ action: "ban-ip", name: p.name }, p.ip + " is banned")),
+        }, "Ban address"),
       ]), more > 0 && h("p.hint", {}, "And " + more + " more. The game only lists some of the names.")));
     wl.replaceChildren(rows(v.whitelist, v.whitelistOn ? "Nobody is on the whitelist, so nobody can join. Add players below." : "Nobody is on the whitelist yet.", p => [
       h("div.grow", {}, h("b", {}, p.name)),
@@ -259,11 +264,17 @@ function playersTab(body, server) {
       h("div.grow", {}, h("b", {}, p.name), p.since && h("span.hint", {}, " since " + when(p.since)), p.reason && h("div.hint", {}, p.reason)),
       h("button.small", { onclick: tap({ action: "pardon", name: p.name }, p.name + " is unbanned") }, "Unban"),
     ]));
+    const own = ip => ip === "::1" || /^127\./.test(ip);
+    ipBans.replaceChildren(v.bannedIPs.length ? h("ul.rows", {}, v.bannedIPs.map(p => h("li", {},
+      h("div.grow", {}, h("b", {}, p.ip), p.since && h("span.hint", {}, " since " + when(p.since)), p.reason && h("div.hint", {}, p.reason),
+        own(p.ip) && h("div.error", {}, "This is this machine's own address. Everyone who joins through BasaltOS Relay or from Bedrock comes from it, so none of them can join. Unban it.")),
+      h("button.small", { onclick: tap({ action: "pardon-ip", name: p.ip }, p.ip + " is unbanned") }, "Unban"),
+    ))) : h("p.empty", {}, "No addresses are banned."));
   }
 
   // addForm is a name box and a button, plus a reason box for bans.
-  function addForm(action, button, said, reasonBox) {
-    const name = h("input", { placeholder: "Minecraft name", ariaLabel: "Minecraft name", autocomplete: "off", spellcheck: false, maxLength: 16, required: true });
+  function addForm(action, button, said, reasonBox, label = "Minecraft name", max = 16) {
+    const name = h("input", { placeholder: label, ariaLabel: label, autocomplete: "off", spellcheck: false, maxLength: max, required: true });
     const reason = reasonBox && h("input", { placeholder: "Reason (optional)", title: "Shown to them when they try to join", ariaLabel: "Reason", autocomplete: "off", maxLength: 200 });
     const go = h("button", { type: "submit" }, button);
     const problem = h("p.error", { role: "alert" });
@@ -303,7 +314,10 @@ function playersTab(body, server) {
     h("p.hint.lead", {}, "Operators can use every command in the game, including stopping the server and banning players."),
     ops, addForm("op", "Make operator", n => n + " is an operator now"),
     h("div.listhead", {}, h("h2", {}, "Banned")),
-    bans, addForm("ban", "Ban", n => n + " is banned", true));
+    bans, addForm("ban", "Ban", n => n + " is banned", true),
+    h("div.listhead", {}, h("h2", {}, "Banned addresses")),
+    h("p.hint.lead", {}, "Nobody can join from these, under any name. Players who come through BasaltOS Relay are turned away by their real address."),
+    ipBans, addForm("ban-ip", "Ban address", n => n + " is banned", true, "Address, such as 203.0.113.7", 45));
   pollPath(path, 5, (v, e) => { setText(err, v ? "" : e.message); if (v && !busy) draw(v); });
 }
 
@@ -526,8 +540,22 @@ function settingsTab(body, server) {
     h("p.hint", {}, "3 to 20 lowercase letters, numbers and dashes. When the server has been off for 24 hours its address is freed. " +
       "A random one is then replaced; one you chose here comes back when the server starts, if nobody else took it."));
 
+  // Players' real addresses, passed to the game for plugins that read them.
+  const proxyOn = h("input", { type: "checkbox", checked: !!server.relayProxy });
+  proxyOn.addEventListener("change", async () => {
+    const want = proxyOn.checked;
+    try {
+      await api("PUT", path + "/relay-proxy", { on: want });
+      toast(want ? "The game is told each relay player's address" : "The game isn't told relay players' addresses");
+    } catch (x) { proxyOn.checked = !want; toast(x.message); }
+  });
+  const proxyBox = h("label.check", { hidden: true }, proxyOn, h("span", {}, "Tell the game each relay player's address",
+    h("span.hint", {}, "BasaltOS already turns away banned addresses and shows where relay players come from. Turn this on only for a plugin or mod " +
+      "that needs their address itself, and only with one that reads the PROXY protocol and still lets other players in without it, such as HAProxy Detector, set up as its own page says. " +
+      "Without one, nobody can join through the relay.")));
+
   body.append(basics,
-    h("section", {}, h("h2", {}, "Who can join"), choice, pubState, relayForm),
+    h("section", {}, h("h2", {}, "Who can join"), choice, pubState, relayForm, proxyBox),
     bedSection || "",
     h("section", {}, h("h2", {}, "Extra ports"),
       h("p", {}, "Some plugins listen on a port of their own, such as web maps and voice chat. It stays closed to other computers until you open it here."),
@@ -581,7 +609,8 @@ function settingsTab(body, server) {
       if (s.restartAt) dailyAt.value = s.restartAt;
       dailyAt.disabled = !dailyOn.checked;
     }
-    relayForm.hidden = reachOf(s) !== "relay";
+    relayForm.hidden = proxyBox.hidden = reachOf(s) !== "relay";
+    if (document.activeElement !== proxyOn) proxyOn.checked = !!s.relayProxy;
     if (document.activeElement !== bedOn && !bedOn.disabled) bedOn.checked = !!s.bedrock;
     if (!relayIn.dataset.dirty && document.activeElement !== relayIn) relayIn.value = s.relayAsk || s.relayName || "";
     const n = internetText(s);
