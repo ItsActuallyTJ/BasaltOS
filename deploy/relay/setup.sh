@@ -36,6 +36,7 @@ if command -v ufw >/dev/null; then
   ufw allow 25565/tcp comment 'Minecraft players'
   ufw allow 7443/tcp comment 'BasaltOS machines'
   ufw allow 80/tcp comment 'certificate renewal'
+  ufw allow 19132:19231/udp comment 'Bedrock players'
 fi
 
 install -m 0644 "$here/basalt-relay.service" /etc/systemd/system/basalt-relay.service

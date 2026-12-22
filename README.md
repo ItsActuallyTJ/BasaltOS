@@ -111,8 +111,9 @@ Yes, in one of two ways, chosen under "Who can join" in the server's settings:
   at a short random address like `mossy-otter.play.basaltos.app`, or one you
   choose in the server's settings. Each server can have up to 10 players at
   once and 50 GB of traffic a month. An address is freed when its server has
-  been off for 24 hours. The relay sees players'
-  addresses but not the game, which Minecraft encrypts.
+  been off for 24 hours. Bedrock players use the same address with a port of
+  their own. The relay sees players' addresses but not the game, which
+  Minecraft encrypts.
 
 You can always forward the port by hand instead. Never forward port 80, which
 is the web page you manage it from.
@@ -155,8 +156,9 @@ modpacks included. Forge, not yet. Java Edition 1.18 and newer. Bedrock
 players on phones, tablets and Windows can join Paper, Fabric and NeoForge
 servers: tick "Let Bedrock players join" in a server's settings, and BasaltOS
 adds Geyser and Floodgate from GeyserMC. They join on the same port as
-everyone else, at home, through your router or over Tailscale, but not through
-BasaltOS Relay.
+everyone else at home, through your router or over Tailscale. Through BasaltOS
+Relay they use the same address with a port of their own, which the server
+page shows.
 
 **Does it come with Minecraft?**
 No. Your machine downloads the server from Mojang, PaperMC or Fabric after you
@@ -174,7 +176,7 @@ copy of the game.
 - [x] Discord alerts when a server crashes or the disk fills up
 - [x] Bedrock players on phones, tablets and Windows, through Geyser
 - [ ] Purpur, Quilt and Forge servers
-- [ ] Bedrock players through BasaltOS Relay
+- [x] Bedrock players through BasaltOS Relay
 
 Missing something? [Open an issue](https://github.com/ItsActuallyTJ/BasaltOS/issues).
 
