@@ -193,6 +193,8 @@ the Release workflow makes a hidden "Test build" draft.
 
 ## Next
 
-Nothing is queued. The open ideas are ARM machines such as the Raspberry
-Pi 5 (#44) and more than one person signing in (#45). Ask before starting
-either.
+The v0.5 milestone, "Easier for new owners": game settings on the page
+(#67), a first-run checklist (#68) and every page on a phone (#69). After it
+come "Plugins and mods that stay current" (#70 to #73) and "Run it like a
+host" (#74 to #76). Raspberry Pi 5 (#44) and more than one person signing in
+(#45) are for later: ask before starting either.
