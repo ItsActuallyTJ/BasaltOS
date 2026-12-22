@@ -33,6 +33,46 @@ function filesTab(body, server, path) {
     toast("Putting in the new world. The console shows how it's going.");
     location.hash = "#/server/" + server.id + "/console";
   };
+  // unpackBox asks where an archive goes: here, a new folder or another
+  // folder, and whether to leave out the one folder it keeps everything in.
+  const unpackBox = async (name, p) => {
+    let info;
+    try { info = await api("GET", url("/archive", p)); } catch (e) { toast(e.message); return; }
+    const stem = name.replace(/\.(zip|tar\.gz|tgz|tar)$/i, "");
+    const here = path || ".";
+    const choice = v => h("input", { type: "radio", name: "unpack-where", value: v, checked: v === "here" });
+    const other = h("input", { value: path, placeholder: "Top of the server", spellcheck: false, autocomplete: "off", ariaLabel: "Folder to unpack into" });
+    const strip = h("input", { type: "checkbox", checked: !!info.top });
+    const stripBox = info.top && h("label.check", {}, strip, h("span", {}, "Leave out the folder \u201c" + info.top + "\u201d",
+      h("span.hint", {}, "Everything in the archive is inside it, so its contents go straight into the folder you chose.")));
+    const pick = h("div.access", {}, h("fieldset", {}, h("legend", {}, "Where"),
+      h("label.check", {}, choice("here"), h("span", {}, "Here, in " + (path ? path.split("/").pop() : server.name))),
+      h("label.check", {}, choice("new"), h("span", {}, "In a new folder named \u201c" + stem + "\u201d")),
+      h("label.check", {}, choice("other"), h("span", {}, "In another folder", h("span.hint", {}, "A folder of this server, such as mods or world/datapacks.")))),
+      other, stripBox);
+    const where = () => pick.querySelector("input[name=unpack-where]:checked").value;
+    const sync = () => { other.hidden = where() !== "other"; if (stripBox) stripBox.hidden = where() === "new"; };
+    pick.addEventListener("change", sync);
+    sync();
+    const go = async replace => {
+      const w = where();
+      let q = url("/unpack", p);
+      if (w !== "new") q += "&to=" + encodeURIComponent(w === "here" ? here : other.value.trim().replace(/^\/+|\/+$/g, "") || ".") + (info.top && strip.checked ? "&strip=1" : "") + (replace ? "&replace=1" : "");
+      toast("Unpacking " + name);
+      try { return await api("POST", q); } catch (e) {
+        if (!e.data || !e.data.count || replace) throw e;
+        const n = e.data.count, list = e.data.names.join(", ") + (n > e.data.names.length ? " and " + (n - e.data.names.length) + " more" : "");
+        if (!await ask("Replace " + (n === 1 ? "a file" : n + " files") + "?", "Already there: " + list + ". The rest of what's there stays as it is.", "Replace")) throw new Error("Nothing was unpacked.");
+        return go(true);
+      }
+    };
+    const box = confirmBox("Unpack " + name, "", "Unpack", false, async () => {
+      const r = await go(false);
+      toast("Unpacked into " + (r.folder === "." ? server.name : r.folder.split("/").pop()));
+      open();
+    });
+    box.querySelector("form > p").replaceWith(h("p.hint", {}, info.files + (info.files === 1 ? " file, " : " files, ") + fileSize(info.size) + " unpacked."), pick);
+  };
   const worldText = "BasaltOS backs the server up first, then swaps its world for the one in the archive. The old world's nether and end go too, since they wouldn't match. " +
     "The server has to be stopped. A world zipped from .minecraft/saves works as it is.";
   const url = (kind, p) => base + kind + "?path=" + encodeURIComponent(p);
@@ -108,13 +148,7 @@ function filesTab(body, server, path) {
         h("td", {}, f.dir ? "" : fileSize(f.size)), h("td", {}, new Date(f.modified).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })),
         h("td.do", {}, h("a.button.small", { href: "/api" + url(f.dir ? "/zip" : "/download", p), download: f.dir ? f.name + ".zip" : f.name,
           title: f.dir ? "Download this folder as a .zip" : null }, "Download"),
-          !f.dir && isArchive(f.name) && h("button.small", {
-            onclick: async () => {
-              toast("Unpacking " + f.name);
-              try { const r = await api("POST", url("/unpack", p)); toast("Unpacked into " + r.folder.split("/").pop()); open(); }
-              catch (e) { toast(e.message); }
-            },
-          }, "Unpack"),
+          !f.dir && isArchive(f.name) && h("button.small", { onclick: () => unpackBox(f.name, p) }, "Unpack"),
           !f.dir && isArchive(f.name) && h("button.small", {
             onclick: () => confirmBox("Use " + f.name + " as the world?", worldText, "Use as the world", false, () => useWorld(p, false)),
           }, "Use as the world"),

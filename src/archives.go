@@ -294,6 +294,171 @@ func (f *ServerFiles) unpack(p string) (string, error) {
 	return dest, nil
 }
 
+// ArchiveInfo is what the unpack dialog shows: how much is in an archive, and
+// the one folder everything in it sits in, if there is one.
+type ArchiveInfo struct {
+	Files int    `json:"files"`
+	Size  int64  `json:"size"`
+	Top   string `json:"top"` // "" when the archive's top holds more than one thing
+}
+
+func (f *ServerFiles) archiveInfo(p string) (ArchiveInfo, error) {
+	h, size, kind, err := f.openArchive(p)
+	if err != nil {
+		return ArchiveInfo{}, err
+	}
+	defer h.Close()
+	var info ArchiveInfo
+	tops := map[string]bool{}
+	loose := false // a file right at the top
+	err = walkArchive(h, size, kind, func(e archEntry, r io.Reader) error {
+		top, _, nested := strings.Cut(e.name, "/")
+		tops[top] = true
+		if !e.dir {
+			info.Files++
+			info.Size += e.size
+			loose = loose || !nested
+		}
+		return nil
+	})
+	if len(tops) == 1 && !loose {
+		for t := range tops {
+			info.Top = t
+		}
+	}
+	return info, err
+}
+
+// ConflictError says which files unpacking would replace.
+type ConflictError struct {
+	Count int
+	Names []string
+}
+
+func (e *ConflictError) Error() string {
+	if e.Count == 1 {
+		return e.Names[0] + " is already there."
+	}
+	return fmt.Sprintf("%d files are already there, such as %s.", e.Count, e.Names[0])
+}
+
+// unpackInto unpacks into a folder that exists, such as the one the archive
+// is in. With strip, the archive's single top folder is left out, so a zip
+// of a folder doesn't leave that folder nested inside. Files already there
+// are only replaced with replace; without it the answer lists them. The
+// files BasaltOS looks after are never touched. Everything is unpacked
+// beside the target first, so a damaged archive changes nothing.
+func (f *ServerFiles) unpackInto(p, to string, strip, replace bool) error {
+	if i, err := f.root.Stat(to); err != nil || !i.IsDir() {
+		return errors.New("Choose a folder that exists to unpack into.")
+	}
+	top := ""
+	if strip {
+		info, err := f.archiveInfo(p)
+		if err != nil {
+			return err
+		}
+		if info.Top == "" {
+			return errors.New("This archive doesn't keep everything in one folder, so there's no top folder to leave out.")
+		}
+		top = info.Top
+	}
+	rel := func(name string) string {
+		if strip {
+			name = under(top, name)
+		}
+		if name == "" || managed(path.Join(to, name)) {
+			return ""
+		}
+		return name
+	}
+	// What would be replaced, before anything is written.
+	h, size, kind, err := f.openArchive(p)
+	if err != nil {
+		return err
+	}
+	conflict := &ConflictError{}
+	seen := map[string]bool{}
+	note := func(n string) {
+		if !seen[n] {
+			seen[n] = true
+			conflict.Count++
+			if len(conflict.Names) < 5 {
+				conflict.Names = append(conflict.Names, n)
+			}
+		}
+	}
+	err = walkArchive(h, size, kind, func(e archEntry, r io.Reader) error {
+		n := rel(e.name)
+		if n == "" {
+			return nil
+		}
+		// A file or link where one of its folders would go is in the way too.
+		parts := strings.Split(n, "/")
+		for k := 1; k < len(parts); k++ {
+			d := strings.Join(parts[:k], "/")
+			if i, err := f.root.Lstat(path.Join(to, d)); err == nil && !i.IsDir() {
+				note(d)
+				return nil
+			}
+		}
+		if i, err := f.root.Lstat(path.Join(to, n)); err == nil && !(e.dir && i.IsDir()) {
+			note(n)
+		}
+		return nil
+	})
+	h.Close()
+	if err != nil {
+		return err
+	}
+	if conflict.Count > 0 && !replace {
+		return conflict
+	}
+	tmp := path.Join(to, tempPrefix+newID("unpack"))
+	if err := f.extract(p, tmp, rel); err != nil {
+		removeTree(f.root, tmp)
+		return err
+	}
+	err = f.mergeInto(tmp, to)
+	removeTree(f.root, tmp)
+	return err
+}
+
+// mergeInto moves what's in src into dst, folder by folder. Something in the
+// way, even a link, is replaced rather than followed.
+func (f *ServerFiles) mergeInto(src, dst string) error {
+	sub, err := f.root.OpenRoot(src)
+	if err != nil {
+		return explain(err)
+	}
+	infos, err := readDir(sub)
+	sub.Close()
+	if err != nil {
+		return err
+	}
+	for _, i := range infos {
+		from, to := path.Join(src, i.Name()), path.Join(dst, i.Name())
+		if managed(to) || strings.HasPrefix(i.Name(), tempPrefix) {
+			continue
+		}
+		t, err := f.root.Lstat(to)
+		switch {
+		case err != nil:
+			err = f.move(from, to)
+		case i.IsDir() && t.IsDir():
+			err = f.mergeInto(from, to)
+		default:
+			if err = removeTree(f.root, to); err == nil {
+				err = f.move(from, to)
+			}
+		}
+		if err != nil {
+			return fmt.Errorf("%s couldn't be put in place: %w", to, explain(err))
+		}
+	}
+	return nil
+}
+
 // ---- A world from an archive ---------------------------------------------------
 
 // worldIn finds the world in an archive: the folder with level.dat nearest the
@@ -578,9 +743,33 @@ func zipName(server, p string) string {
 }
 
 func (a *App) archiveRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/servers/{id}/files/unpack", a.withFiles(func(w http.ResponseWriter, r *http.Request, s *ServerConfig, f *ServerFiles, p string) {
-		dest, err := f.unpack(p)
+	mux.HandleFunc("GET /api/servers/{id}/files/archive", a.withFiles(func(w http.ResponseWriter, r *http.Request, s *ServerConfig, f *ServerFiles, p string) {
+		info, err := f.archiveInfo(p)
 		if err != nil {
+			replyErr(w, 409, err)
+			return
+		}
+		reply(w, 200, info)
+	}))
+	// Unpack into a new folder named after the archive, or, with to, into a
+	// folder that exists (the server's top is "."), leaving out the
+	// archive's top folder with strip=1 and replacing files with replace=1.
+	mux.HandleFunc("POST /api/servers/{id}/files/unpack", a.withFiles(func(w http.ResponseWriter, r *http.Request, s *ServerConfig, f *ServerFiles, p string) {
+		q := r.URL.Query()
+		dest, err := "", error(nil)
+		if q.Has("to") {
+			if dest, err = cleanPath(q.Get("to")); err == nil {
+				err = f.unpackInto(p, dest, q.Get("strip") == "1", q.Get("replace") == "1")
+			}
+		} else {
+			dest, err = f.unpack(p)
+		}
+		var c *ConflictError
+		switch {
+		case errors.As(err, &c):
+			reply(w, 412, map[string]any{"error": c.Error(), "count": c.Count, "names": c.Names})
+			return
+		case err != nil:
 			replyErr(w, 409, err)
 			return
 		}

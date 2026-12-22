@@ -47,10 +47,12 @@ Use the quickest one that covers the change.
   the backup (`pack_update.go`): it never writes into a folder with a
   `level.dat`, never replaces the server's own settings and lists, and keeps
   mods added on the Mods tab.
-- **An archive in a server's folder is as hostile as the folder.** Unpacking
-  writes only into a new folder named after it, through `os.Root`; links,
-  devices and names that climb out are skipped, and it may not unpack to more
-  than the disk can spare. A world from one replaces the old only on a
+- **An archive in a server's folder is as hostile as the folder.** It
+  unpacks, through `os.Root`, into a new folder named after it or a folder the
+  person picks, first beside the target so a damaged archive changes nothing.
+  It replaces a file (or a link in the way) only after they say yes, and never
+  `eula.txt` or `server.jar`. Links, devices and names that climb out are
+  skipped, and it may not unpack to more than the disk can spare. A world from one replaces the old only on a
   stopped server, after a backup, and only once it's fully unpacked
   (`archives.go`).
 - **Bedrock players come in through Geyser and Floodgate, as ordinary

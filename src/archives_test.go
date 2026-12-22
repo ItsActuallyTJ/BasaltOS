@@ -5,6 +5,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -306,5 +307,116 @@ func TestZipFolder(t *testing.T) {
 	z, _ = zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
 	if len(z.File) == 0 || z.File[0].Name == "" || strings.HasPrefix(z.File[0].Name, "world/") {
 		t.Errorf("subfolder zip names: %v", z.File[0].Name)
+	}
+}
+
+func TestArchiveInfo(t *testing.T) {
+	a := backupRig(t)
+	dir := a.cfg.serverDir("s")
+	f, _ := openFiles(a.cfg, "s")
+	defer f.Close()
+	writeZip(t, filepath.Join(dir, "one.zip"), []zipItem{{name: "Pack/"}, {name: "Pack/mods/a.jar", body: "aa"}, {name: "Pack/b.txt", body: "b"}})
+	if i, err := f.archiveInfo("one.zip"); err != nil || i.Top != "Pack" || i.Files != 2 || i.Size != 3 {
+		t.Errorf("one top folder: %+v %v", i, err)
+	}
+	writeZip(t, filepath.Join(dir, "loose.zip"), []zipItem{{name: "Pack/a.jar"}, {name: "readme.txt"}})
+	if i, _ := f.archiveInfo("loose.zip"); i.Top != "" {
+		t.Errorf("a file at the top still gave top %q", i.Top)
+	}
+	writeZip(t, filepath.Join(dir, "single.zip"), []zipItem{{name: "only.txt"}})
+	if i, _ := f.archiveInfo("single.zip"); i.Top != "" {
+		t.Errorf("a single file is not a folder: %q", i.Top)
+	}
+}
+
+func TestUnpackInto(t *testing.T) {
+	a := backupRig(t)
+	dir := a.cfg.serverDir("s")
+	f, _ := openFiles(a.cfg, "s")
+	defer f.Close()
+	os.WriteFile(filepath.Join(dir, "eula.txt"), []byte("eula=true\n"), 0o644)
+	writeZip(t, filepath.Join(dir, "uploads", "Pack.zip"), []zipItem{
+		{name: "Pack/"},
+		{name: "Pack/mods/new.jar", body: "new"},
+		{name: "Pack/config/a.toml", body: "a=2"},
+		{name: "Pack/eula.txt", body: "eula=false"},
+		{name: "Pack/server.jar", body: "evil"},
+	})
+	// Into the server's top, leaving out the zip's own folder.
+	os.MkdirAll(filepath.Join(dir, "config"), 0o755)
+	os.WriteFile(filepath.Join(dir, "config", "keep.toml"), []byte("keep"), 0o644)
+	if err := f.unpackInto("uploads/Pack.zip", ".", true, false); err != nil {
+		t.Fatal(err)
+	}
+	for p, want := range map[string]string{"mods/new.jar": "new", "config/a.toml": "a=2", "config/keep.toml": "keep", "eula.txt": "eula=true\n"} {
+		if b, _ := os.ReadFile(filepath.Join(dir, p)); string(b) != want {
+			t.Errorf("%s = %q, want %q", p, b, want)
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "server.jar")); string(b) == "evil" {
+		t.Errorf("server.jar was replaced from the archive")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "Pack")); err == nil {
+		t.Errorf("the top folder was kept")
+	}
+
+	// A second time, the same files are in the way.
+	err := f.unpackInto("uploads/Pack.zip", ".", true, false)
+	var c *ConflictError
+	if !errors.As(err, &c) || c.Count != 2 || c.Names[0] != "mods/new.jar" {
+		t.Fatalf("conflict: %v", err)
+	}
+	os.WriteFile(filepath.Join(dir, "mods", "new.jar"), []byte("changed"), 0o644)
+	if err := f.unpackInto("uploads/Pack.zip", ".", true, true); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "mods", "new.jar")); string(b) != "new" {
+		t.Errorf("not replaced: %q", b)
+	}
+
+	// Without leaving out the top, it lands in its folder, in the folder asked.
+	os.MkdirAll(filepath.Join(dir, "plugins"), 0o755)
+	if err := f.unpackInto("uploads/Pack.zip", "plugins", false, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "plugins", "Pack", "mods", "new.jar")); err != nil {
+		t.Errorf("not under plugins/Pack: %v", err)
+	}
+	// Leaving out a top folder an archive doesn't have is refused.
+	writeZip(t, filepath.Join(dir, "loose.zip"), []zipItem{{name: "a.txt"}, {name: "b/c.txt"}})
+	if err := f.unpackInto("loose.zip", ".", true, false); err == nil {
+		t.Errorf("strip of an archive with no top folder")
+	}
+	if err := f.unpackInto("loose.zip", "no-such-folder", false, false); err == nil {
+		t.Errorf("unpacked into a folder that isn't there")
+	}
+	for _, n := range tree(t, dir) {
+		if strings.Contains(n, tempPrefix+"unpack") {
+			t.Errorf("left behind %s", n)
+		}
+	}
+}
+
+// A link planted where a folder would go is replaced, never followed.
+func TestUnpackIntoPlantedLink(t *testing.T) {
+	a := backupRig(t)
+	dir := a.cfg.serverDir("s")
+	f, _ := openFiles(a.cfg, "s")
+	defer f.Close()
+	outside := t.TempDir()
+	os.WriteFile(filepath.Join(outside, "x.jar"), []byte("outside"), 0o644)
+	os.Symlink(outside, filepath.Join(dir, "mods"))
+	writeZip(t, filepath.Join(dir, "m.zip"), []zipItem{{name: "mods/x.jar", body: "inside"}})
+	if err := f.unpackInto("m.zip", ".", false, false); err == nil {
+		t.Fatalf("a link in the way should count as something already there")
+	}
+	if err := f.unpackInto("m.zip", ".", false, true); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(outside, "x.jar")); string(b) != "outside" {
+		t.Errorf("wrote through the link: %q", b)
+	}
+	if i, err := os.Lstat(filepath.Join(dir, "mods")); err != nil || !i.IsDir() {
+		t.Errorf("mods should now be a real folder: %v %v", i, err)
 	}
 }
