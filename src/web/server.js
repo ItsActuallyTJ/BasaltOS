@@ -187,7 +187,7 @@ function addonsTab(body, server) {
 
   pick.addEventListener("change", async () => {
     for (const f of pick.files) {
-      try { await upload("POST", path + "/upload?name=" + encodeURIComponent(f.name), f, p => toast("Uploading " + f.name + ", " + p + "%")); toast(f.name + " added"); }
+      try { await upload("POST", path + "/upload?name=" + encodeURIComponent(f.name), f, () => {}); toast(f.name + " added"); }
       catch (e) { toast(e.message); break; }
     }
     pick.value = "";
