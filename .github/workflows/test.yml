@@ -4,8 +4,9 @@ on:
   push:
     branches: [main]
     paths-ignore: ["**.md"]
+  # Every pull request runs, so the required checks always report. One that
+  # only changes Markdown skips the work, and a skipped check counts as passed.
   pull_request:
-    paths-ignore: ["**.md"]
 
 permissions:
   contents: read
@@ -15,8 +16,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: What changed
+    runs-on: ubuntu-24.04
+    outputs:
+      code: ${{ steps.look.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: look
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then echo code=true >> "$GITHUB_OUTPUT"; exit 0; fi
+          if git diff --name-only "origin/$BASE...HEAD" | grep -qv '\.md$'; then echo code=true; else echo code=false; fi >> "$GITHUB_OUTPUT"
+
   code:
     name: Code
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -39,7 +58,8 @@ jobs:
 
   boot:
     name: Build and boot
-    needs: code
+    needs: [changes, code]
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
