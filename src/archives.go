@@ -660,7 +660,10 @@ func (b *Backups) putWorld(s *ServerConfig, l *Live, archive, root, level string
 // zipFolder writes a folder of the server as a zip, skipping links, pipes and
 // BasaltOS's own half-written files. Files are opened without blocking, so a
 // pipe planted by a plugin can't hang the download.
-func (f *ServerFiles) zipFolder(w io.Writer, p string) error {
+func (f *ServerFiles) zipFolder(w io.Writer, p string) error { return f.zipItems(w, p, nil) }
+
+// zipItems zips the named entries of the folder p, or all of them.
+func (f *ServerFiles) zipItems(w io.Writer, p string, names []string) error {
 	r := f.root
 	if p != "." {
 		var err error
@@ -668,6 +671,10 @@ func (f *ServerFiles) zipFolder(w io.Writer, p string) error {
 			return explain(err)
 		}
 		defer r.Close()
+	}
+	only := map[string]bool{}
+	for _, n := range names {
+		only[n] = true
 	}
 	z := zip.NewWriter(w)
 	var walk func(dir *os.Root, prefix string) error
@@ -678,7 +685,7 @@ func (f *ServerFiles) zipFolder(w io.Writer, p string) error {
 		}
 		for _, i := range infos {
 			n := i.Name()
-			if strings.HasPrefix(n, tempPrefix) || n == "session.lock" {
+			if strings.HasPrefix(n, tempPrefix) || n == "session.lock" || prefix == "" && len(only) > 0 && !only[n] {
 				continue
 			}
 			rel := path.Join(prefix, n)
@@ -779,14 +786,26 @@ func (a *App) archiveRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/servers/{id}/world", a.withFiles(func(w http.ResponseWriter, r *http.Request, s *ServerConfig, f *ServerFiles, p string) {
 		done(w, a.backups.importWorld(s.ID, p, r.URL.Query().Get("remove") == "1"))
 	}))
+	// A folder as a .zip, or with name=… repeated, only those entries of it.
 	mux.HandleFunc("GET /api/servers/{id}/files/zip", a.withFiles(func(w http.ResponseWriter, r *http.Request, s *ServerConfig, f *ServerFiles, p string) {
 		if i, err := f.root.Stat(p); err != nil || !i.IsDir() {
 			replyErr(w, 404, errors.New("That folder isn't there."))
 			return
 		}
+		names := r.URL.Query()["name"]
+		filename := zipName(s.Name, p)
+		if len(names) > 0 {
+			if err := batchNames(names); err != nil {
+				replyErr(w, 400, err)
+				return
+			}
+			if len(names) == 1 {
+				filename = zipName(s.Name, path.Join(p, names[0]))
+			}
+		}
 		w.Header().Set("Content-Type", "application/zip")
-		w.Header().Set("Content-Disposition", `attachment; filename="`+zipName(s.Name, p)+`"`)
-		if err := f.zipFolder(w, p); err != nil {
+		w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+		if err := f.zipItems(w, p, names); err != nil {
 			log.Printf("zip %s/%s: %v", s.ID, p, err) // the download is already under way
 		}
 	}))

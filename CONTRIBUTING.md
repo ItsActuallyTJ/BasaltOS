@@ -97,6 +97,7 @@ draws the status screen.
 | `src/providers.go` | Where each kind of server comes from (Mojang, Paper, Purpur, Fabric, Quilt, NeoForge, Forge), and checking downloads against published checksums |
 | `src/runner.go` | Starting servers and loader installers in the game's sandbox |
 | `src/archives.go` | Unpacking a `.zip` or `.tar.gz` in a server's folder, putting a world from one in place, and downloading a folder as a `.zip` |
+| `src/files_batch.go` | Several files at once on the Files tab: moving, copying, deleting and zipping what's selected |
 | `src/people.go` | People who can sign in, their roles and servers, one-time invite links, and `routeNeeds`: what each route needs (anything not listed is owner-only) |
 | `src/auth.go` | Passwords, sessions and the code on the machine's screen for setup and owner resets |
 | `src/players.go` | A server's whitelist, operators and bans: commands while it runs, its own files while it is stopped |

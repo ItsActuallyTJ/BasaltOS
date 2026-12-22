@@ -36,9 +36,10 @@ hosting bill.
 - **Plugins and mods.** Search Modrinth and install with one click, including
   anything a plugin depends on. Or upload your own `.jar`.
 - **Your files, in the browser.** Edit configs, upload and download anything,
-  unpack `.zip` files, and download whole folders as a `.zip`. Bring a world
-  from single-player by uploading its zip: BasaltOS backs up the old one and
-  swaps it in.
+  unpack `.zip` files, and download whole folders as a `.zip`. Select several
+  files to move, copy, cut and paste, zip or delete them together, or drag
+  them onto a folder. Bring a world from single-player by uploading its zip:
+  BasaltOS backs up the old one and swaps it in.
 - **Who can play.** Manage the whitelist, operators and bans from the page,
   without typing commands, whether the server is running or not.
 - **Share the running of it.** Invite friends with a one-time link, as admins
