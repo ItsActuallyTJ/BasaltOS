@@ -45,7 +45,7 @@ hosting bill.
   for a free address like `mossy-otter.play.basaltos.app` that works behind any
   router. Either way, the page shows the address to share.
 - **Know what's going on.** Live console, players online, tick speed, processor,
-  memory and network. Paste in a Discord webhook to get a message when a
+  memory and network, with graphs of the last day and week. Paste in a Discord webhook to get a message when a
   server crashes, a backup fails, the disk is nearly full or an update is
   ready, and if you like, when players join.
 - **New versions without starting over.** Move a server to a newer Minecraft
@@ -183,6 +183,8 @@ copy of the game.
 - [x] Bedrock players on phones, tablets and Windows, through Geyser
 - [x] Purpur, Quilt and Forge servers
 - [x] Bedrock players through BasaltOS Relay
+- [x] Ban by address through BasaltOS Relay
+- [x] Graphs of the last day and week
 
 Missing something? [Open an issue](https://github.com/ItsActuallyTJ/BasaltOS/issues).
 

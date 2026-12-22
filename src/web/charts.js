@@ -67,6 +67,75 @@ function chart(opts) {
   return el;
 }
 
+// timeChart draws one series over a day or a week, with gaps where the
+// server wasn't running. update(values, step seconds, from Unix seconds, top).
+// opts: title, unit, top, least, low (the lowest matters, not the peak)
+function timeChart(opts) {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "0 0 100 100");
+  svg.setAttribute("preserveAspectRatio", "none");
+  svg.setAttribute("aria-hidden", "true");
+  const mk = (tag, attrs) => { const e = document.createElementNS(SVG, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); svg.append(e); return e; };
+  for (const y of [0, 50, 100]) mk("path", { d: `M0 ${y}H100`, class: "grid" });
+  // A shaded area reads as "how much"; for a speed that should stay at the top it only hides the dips.
+  const area = mk("path", { fill: line1, "fill-opacity": opts.low ? 0 : .13 }), path = mk("path", { class: "line", stroke: line1 });
+  const peakText = h("span.now"), topLabel = h("span.top-label"), cursor = h("div.cursor", { hidden: true }), tip = h("div.tip", { hidden: true });
+  const plot = h("div.plot", { tabIndex: 0, role: "img" }, topLabel, cursor, tip);
+  plot.prepend(svg);
+  const from = h("span"), to = h("span", {}, "now");
+  const el = h("figure.chart", {}, h("figcaption", {}, h("b", {}, opts.title), peakText), plot, h("div.axis", {}, from, to));
+  let data = [], step = 300, start = 0, at = null;
+  const round = v => { const p = 10 ** Math.floor(Math.log10(v)); return [1, 2, 5, 10].map(m => m * p).find(m => m >= v); };
+  const time = i => new Date((start + i * step) * 1000).toLocaleString([], step > 600 ? { weekday: "short", hour: "numeric", minute: "2-digit" } : { hour: "numeric", minute: "2-digit" });
+  const hover = () => {
+    const n = data.length;
+    if (at === null || !n) { cursor.hidden = tip.hidden = true; return; }
+    const i = Math.max(0, Math.min(n - 1, Math.round(at * (n - 1))));
+    const x = i / (n - 1) * 100, v = data[i];
+    cursor.hidden = tip.hidden = false;
+    cursor.style.left = tip.style.left = x + "%";
+    tip.style.transform = x > 60 ? "translateX(calc(-100% - 8px))" : "translateX(8px)";
+    tip.replaceChildren(h("div", {}, time(i)), h("div", {}, v === null ? "Not running" : h("b", {}, opts.unit(v))));
+  };
+  plot.addEventListener("pointermove", e => { const r = plot.getBoundingClientRect(); at = (e.clientX - r.left) / r.width; hover(); });
+  plot.addEventListener("pointerleave", () => { at = null; hover(); });
+  plot.addEventListener("blur", () => { at = null; hover(); });
+  plot.addEventListener("keydown", e => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    at = Math.max(0, Math.min(1, (at ?? 1) + (e.key === "ArrowLeft" ? -1 : 1) / Math.max(1, data.length - 1)));
+    hover();
+  });
+  el.update = (values, seconds, first, top) => {
+    data = values; step = seconds; start = first;
+    const known = values.filter(v => v !== null), peak = known.length ? Math.max(...known) : 0;
+    const max = top || opts.top || round(Math.max(peak * 1.1, opts.least || 1));
+    const n = values.length, y = v => (100 - Math.min(1, v / max) * 100).toFixed(2), x = i => (i / (n - 1) * 100).toFixed(2);
+    // Each run of known values is its own piece; a lone point is a short dash.
+    let line = "", fill = "";
+    for (let i = 0; i < n; i++) {
+      if (values[i] === null) continue;
+      let j = i;
+      while (j + 1 < n && values[j + 1] !== null) j++;
+      const pts = [];
+      for (let k = i; k <= j; k++) pts.push(x(k) + " " + y(values[k]));
+      if (i === j) pts.push((+x(i) + 100 / (n - 1) / 2).toFixed(2) + " " + y(values[i]));
+      line += "M" + pts.join("L");
+      fill += `M${pts[0].split(" ")[0]} 100L${pts.join("L")}L${pts[pts.length - 1].split(" ")[0]} 100Z`;
+      i = j;
+    }
+    path.setAttribute("d", line);
+    area.setAttribute("d", fill);
+    setText(topLabel, opts.unit(max));
+    setText(peakText, known.length ? (opts.low ? "Lowest " + opts.unit(Math.min(...known)) : "Peak " + opts.unit(peak)) : "");
+    setText(from, step > 600 ? "7 days ago" : "24 hours ago");
+    plot.setAttribute("aria-label", opts.title + (step > 600 ? ", last 7 days. " : ", last 24 hours. ") +
+      (known.length ? (opts.low ? "Lowest " + opts.unit(Math.min(...known)) : "Peak " + opts.unit(peak)) + "." : "The server didn't run."));
+    hover();
+  };
+  return el;
+}
+
 const percent = v => Math.round(v) + "%";
 const megabytes = v => gb(Math.round(v));
 const rate = v => v < 1000 ? (v < 10 ? v.toFixed(1) : Math.round(v)) + " KB/s" : (v / 1024).toFixed(1) + " MB/s";
@@ -77,7 +146,7 @@ function pollPath(path, seconds, fn) {
   const before = leave;
   leave = () => { on = false; clearTimeout(t); before(); };
   (async function loop() {
-    try { const d = await api("GET", path); if (on) fn(d); } catch (e) { if (on) fn(null, e); }
+    try { const d = await api("GET", typeof path === "function" ? path() : path); if (on) fn(d); } catch (e) { if (on) fn(null, e); }
     if (on) t = setTimeout(loop, seconds * 1000);
   })();
 }

@@ -328,7 +328,36 @@ function performanceTab(body, server) {
   const cpu = chart({ title: "Processor", unit: percent, top: 100 });
   const mem = chart({ title: "Memory", unit: megabytes });
   const facts = h("div");
-  body.append(h("section.tick", {}, h("h2", {}, "Tick speed"), tps, tpsNote), h("div.charts", {}, cpu, mem), facts);
+
+  // Over time: a day at five minutes to a point, or a week at thirty.
+  const over = {
+    players: timeChart({ title: "Players", unit: v => Math.round(v) + (Math.round(v) === 1 ? " player" : " players"), least: 4 }),
+    tps: timeChart({ title: "Tick speed", unit: v => v.toFixed(1) + " a second", top: 20, low: true }),
+    cpu: timeChart({ title: "Processor", unit: percent, top: 100 }),
+    memory: timeChart({ title: "Memory", unit: megabytes }),
+  };
+  let week = false;
+  const pick = h("div.row.range", { role: "group", "aria-label": "How far back" });
+  const rangeButtons = [["Last 24 hours", false], ["Last 7 days", true]].map(([label, w]) => h("button.small", {
+    "aria-pressed": String(w === week), onclick: () => { week = w; rangeButtons.forEach(b => b.setAttribute("aria-pressed", String(b === rangeButtons[+w]))); loadHistory(); },
+  }, label));
+  pick.append(...rangeButtons);
+  const overNote = h("p.hint");
+  const drawHistory = d => {
+    const v = d.history;
+    over.players.update(v.players, v.step, v.from);
+    over.cpu.update(v.cpu, v.step, v.from);
+    over.memory.update(v.memory, v.step, v.from, d.limitMB);
+    over.tps.update(v.tps, v.step, v.from);
+    over.tps.hidden = !d.tickSupported;
+    setText(overNote, v.cpu.some(x => x !== null) ? "Averages over " + (week ? "half an hour" : "five minutes") + ", and the most players at once. Gaps are when the server wasn't running."
+      : "Nothing yet. BasaltOS keeps a week of these while the server runs.");
+  };
+  const loadHistory = () => api("GET", serverPath(server.id) + "/history" + (week ? "?range=week" : "")).then(drawHistory, e => setText(overNote, e.message));
+  pollPath(() => serverPath(server.id) + "/history" + (week ? "?range=week" : ""), 60, (d, e) => d ? drawHistory(d) : setText(overNote, e.message));
+
+  body.append(h("section.tick", {}, h("h2", {}, "Tick speed"), tps, tpsNote), h("div.charts", {}, cpu, mem), facts,
+    h("section", {}, h("div.listhead", {}, h("h2", {}, "Over time"), pick), overNote, h("div.charts", {}, over.players, over.tps, over.cpu, over.memory)));
   let up = false;
   pollPath(serverPath(server.id) + "/performance", 2, (p, e) => {
     if (!p) { setText(tpsNote, e.message); return; }
