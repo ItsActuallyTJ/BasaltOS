@@ -20,14 +20,17 @@ import (
 const defaultRelay = "relay.basaltos.app:7443"
 
 type relayWant struct {
-	port  int
-	ask   string // the address the person chose; empty for a random one
-	token string // empty until the relay has given this server one
+	port    int
+	ask     string // the address the person chose; empty for a random one
+	token   string // empty until the relay has given this server one
+	bedrock bool   // Bedrock players too, through Geyser on the same port
 }
 
 type relayState struct {
 	cancel  context.CancelFunc
 	port    int
+	bedrock bool
+	udpPort int // the relay's port for Bedrock players, once it gave one
 	address string
 	problem string
 	notice  string
@@ -44,7 +47,10 @@ type Relays struct {
 	// dial reaches the relay; dialLocal reaches a game server on this machine.
 	dial      func(ctx context.Context) (net.Conn, error)
 	dialLocal func(ctx context.Context, port int) (net.Conn, error)
-	retry     time.Duration // first wait after losing the relay
+	// For Bedrock players: a datagram connection to the game, and its list entry.
+	dialLocalUDP func(ctx context.Context, port int) (net.Conn, error)
+	bedrockPing  func(ctx context.Context, port int) (string, error)
+	retry        time.Duration // first wait after losing the relay
 
 	mu       sync.Mutex
 	runs     map[string]*relayState
@@ -74,6 +80,10 @@ func newRelays(cfg Config, wanted func() map[string]relayWant, save func(id, tok
 	r.dialLocal = func(ctx context.Context, port int) (net.Conn, error) {
 		return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 	}
+	r.dialLocalUDP = func(ctx context.Context, port int) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "udp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	}
+	r.bedrockPing = bedrockPing
 	return r
 }
 
@@ -84,7 +94,7 @@ func (r *Relays) view(id string) *InternetView {
 	if st == nil {
 		return nil
 	}
-	return &InternetView{Address: st.address, Problem: st.problem, Notice: st.notice, Waiting: st.address == "" && st.problem == ""}
+	return &InternetView{Address: st.address, Problem: st.problem, Notice: st.notice, Waiting: st.address == "" && st.problem == "", BedrockPort: st.udpPort}
 }
 
 func (r *Relays) set(id string, f func(*relayState)) {
@@ -114,7 +124,7 @@ func (r *Relays) step(ctx context.Context) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for id, st := range r.runs {
-		if w, ok := want[id]; !ok || w.port != st.port {
+		if w, ok := want[id]; !ok || w.port != st.port || w.bedrock != st.bedrock {
 			st.cancel()
 			delete(r.runs, id)
 		}
@@ -124,7 +134,7 @@ func (r *Relays) step(ctx context.Context) {
 			continue
 		}
 		c, cancel := context.WithCancel(ctx)
-		r.runs[id] = &relayState{cancel: cancel, port: w.port}
+		r.runs[id] = &relayState{cancel: cancel, port: w.port, bedrock: w.bedrock}
 		go r.keep(c, id, w)
 	}
 }
@@ -174,7 +184,7 @@ func (r *Relays) session(ctx context.Context, id string, w *relayWant) error {
 	defer c.Close()
 	go func() { <-ctx.Done(); c.Close() }()
 	rc := newRelayConn(c)
-	if err := rc.send(relayMsg{Op: "hello", Version: relayProtocol, Token: w.token, Ask: w.ask}); err != nil {
+	if err := rc.send(relayMsg{Op: "hello", Version: relayProtocol, Token: w.token, Ask: w.ask, Bedrock: w.bedrock}); err != nil {
 		return err
 	}
 	m, err := rc.recv(20 * time.Second)
@@ -211,12 +221,19 @@ func (r *Relays) session(ctx context.Context, id string, w *relayWant) error {
 	notice := fmt.Sprintf("Free relay: up to %d players at once and %d GB a month. %d MB used this month.", m.Players, m.MonthMB/1000, m.UsedMB)
 	if m.Message != "" {
 		notice = m.Message + " " + notice
+	} else if w.bedrock && m.UDPPort == 0 {
+		notice = "Bedrock players can't join through the relay yet. " + notice // a relay from before Bedrock
 	}
 	r.set(id, func(st *relayState) {
-		st.address, st.problem, st.notice = m.Host, "", notice
+		st.address, st.problem, st.notice, st.udpPort = m.Host, "", notice, m.UDPPort
 		st.send, st.renamed = send, renamed
 	})
-	defer r.set(id, func(st *relayState) { st.send = nil })
+	defer r.set(id, func(st *relayState) { st.send, st.udpPort = nil, 0 })
+	if m.UDPPort != 0 {
+		ended := make(chan struct{})
+		defer close(ended)
+		go r.reportBedrock(ctx, ended, send, w.port)
+	}
 	for {
 		m, err := rc.recv(2 * time.Minute) // the relay pings every 30 seconds
 		if err != nil {
@@ -239,7 +256,13 @@ func (r *Relays) session(ctx context.Context, id string, w *relayWant) error {
 			default:
 			}
 		case "open":
-			go r.player(ctx, m.ID, w.token, w.port)
+			if m.Kind == "udp" {
+				if w.bedrock {
+					go r.bedrockPlayer(ctx, m.ID, w.token, w.port)
+				}
+			} else {
+				go r.player(ctx, m.ID, w.token, w.port)
+			}
 		case "notice":
 			r.set(id, func(st *relayState) { st.notice = m.Message })
 		}
@@ -304,4 +327,55 @@ func (r *Relays) player(ctx context.Context, playerID, token string, port int) {
 	}
 	_ = c.SetDeadline(time.Time{})
 	splice(&bufferedConn{Conn: c, r: rc.r}, game, nil)
+}
+
+// reportBedrock tells the relay the game's list entry now and then, so the
+// relay can answer Bedrock's server list itself. It stops when the session
+// ends.
+func (r *Relays) reportBedrock(ctx context.Context, ended chan struct{}, send func(relayMsg) error, port int) {
+	t := time.NewTicker(15 * time.Second)
+	defer t.Stop()
+	last := ""
+	for {
+		pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		entry, err := r.bedrockPing(pctx, port)
+		cancel()
+		if err == nil && entry != last {
+			if send(relayMsg{Op: "bedrock", Motd: entry}) != nil {
+				return
+			}
+			last = entry
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ended:
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// bedrockPlayer opens a connection to the relay for one Bedrock player and
+// joins its frames to the game's UDP port.
+func (r *Relays) bedrockPlayer(ctx context.Context, playerID, token string, port int) {
+	dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	game, err := r.dialLocalUDP(dctx, port)
+	if err != nil {
+		return
+	}
+	c, err := r.dial(dctx)
+	if err != nil {
+		game.Close()
+		return
+	}
+	rc := newRelayConn(c)
+	if err := rc.send(relayMsg{Op: "data", ID: playerID, Token: token}); err != nil {
+		c.Close()
+		game.Close()
+		return
+	}
+	_ = c.SetDeadline(time.Time{})
+	pumpDatagrams(c, rc.r, game, nil)
 }

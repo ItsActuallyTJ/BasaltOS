@@ -74,7 +74,11 @@ Use the quickest one that covers the change.
   made over HTTPS get a `Secure` cookie (`tls.go`).
 - **BasaltOS Relay is opt-in per server, and the project runs it.** It only
   carries Minecraft: a connection whose first packet isn't a handshake is
-  dropped. Boxes reach it over TLS 1.3 and verify its certificate; tokens are
+  dropped, and a Bedrock player gets through only after RakNet's opening
+  request (`relay_udp*.go`). Bedrock players can't be routed by name, so a
+  server that asks gets its own UDP port, kept with its account. The relay
+  answers Bedrock's server list itself and rations those answers per
+  address, since a UDP reply can be aimed at someone else. Boxes reach it over TLS 1.3 and verify its certificate; tokens are
   stored hashed on the relay. Keep its limits (players, monthly traffic, new
   servers and address changes per network) and the ban list working, since
   it's open to anyone (`relay_*.go`, `deploy/relay`). The relay is updated in

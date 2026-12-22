@@ -6,6 +6,12 @@ connection open to the relay. Players join at `<name>.play.basaltos.app`. The
 relay reads the name from the player's first Minecraft packet, asks that
 machine for a fresh connection, and joins the two.
 
+Bedrock players can't be told apart by name: their first packets carry the IP
+address they dialled, not the address they typed. So each server that lets
+Bedrock players in gets a UDP port of its own on the relay, from a range,
+and keeps it while its address lives. Bedrock players type the same address
+and that port.
+
 It's the same `basalt` program as the appliance, started as `basalt relay`.
 
 ## What it needs
@@ -39,12 +45,13 @@ sudo sh setup.sh you@example.com
 ```
 
 It installs certbot, gets a certificate for `relay.basaltos.app` (the email
-gets expiry warnings), opens ports 25565, 7443 and 80 if `ufw` is in use, and
-starts the `basalt-relay` service. Certificates renew by themselves, and the
+gets expiry warnings), opens ports 25565, 7443 and 80 and the Bedrock range
+19132 to 19231 over UDP if `ufw` is in use, and starts the `basalt-relay`
+service. Certificates renew by themselves, and the
 relay picks up a new one within a minute.
 
 If the provider has its own firewall in its control panel, open TCP 25565,
-7443 and 80 there as well.
+7443 and 80, and UDP 19132 to 19231, there as well.
 
 ## 3. Check it
 
@@ -68,6 +75,13 @@ one.
 | `-month-gb` | 50 | traffic per server per month |
 | `-new-per-day` | 3 | new servers per network per day |
 | `-expire-hours` | 24 | a server offline this long loses its address |
+| `-bedrock-ports` | 19132-19231 | UDP ports for Bedrock players, one per server, or `none` |
+
+Bedrock players count towards the same player and traffic limits. The relay
+also answers Bedrock's server list itself, from what the machine last
+reported, and answers each address at most 20 times in 10 seconds, so it
+can't be used to flood someone else. A port range that's full means new
+servers get no Bedrock port until an address expires.
 
 Players see a plain message when a limit is reached, in the server list or on
 the disconnect screen.
@@ -82,6 +96,9 @@ change addresses 10 times a day. Once a server has been offline for
 again each time the server connects, so it comes back if it is still free.
 
 ## Updating the relay
+
+A relay update that adds something, like Bedrock players, keeps working with
+every BasaltOS machine already out there: older machines don't ask for it.
 
 Copy the new `basalt` program over and restart. Machines reconnect within
 seconds and keep their addresses; players in a game are dropped once and can
@@ -101,7 +118,7 @@ and refuses it from then on. Lines starting with `#` are notes.
 ## What the relay keeps
 
 `/var/lib/basalt-relay/accounts.json` holds each server's name, a hash of its
-token (never the token itself), when it was made and last seen, and its traffic
-this month. Players' addresses pass through the relay but aren't stored.
+token (never the token itself), when it was made and last seen, its traffic
+this month, and its Bedrock port if it has one. Players' addresses pass through the relay but aren't stored.
 Minecraft encrypts logged-in players' traffic itself, so the relay can't read
 the game.

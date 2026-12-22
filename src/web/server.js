@@ -66,6 +66,8 @@ function consoleTab(body, server) {
   const bedrock = h("div.join", { hidden: true }, h("span", {}, "Bedrock players add a server with address"), bedHost, h("span", {}, "and port"), bedPort);
   const outAddr = h("code"), outText = h("span"), outCopy = h("button", { onclick: () => copyText(outAddr) }, "Copy");
   const outside = h("div.join.outside", { hidden: true }, outText, outAddr, outCopy);
+  const bedOutHost = h("code"), bedOutPort = h("code");
+  const bedrockOut = h("div.join.outside", { hidden: true }, h("span", {}, "From outside your home, Bedrock players use address"), bedOutHost, h("span", {}, "and port"), bedOutPort);
   const log = h("div.log", { tabIndex: 0, role: "log", ariaLabel: "Server console" });
   const line = h("input", { ariaLabel: "Server command", autocomplete: "off", spellcheck: false, disabled: true });
   const send = h("button", { type: "submit", disabled: true }, "Send");
@@ -77,7 +79,7 @@ function consoleTab(body, server) {
     at = Math.min(history.length, Math.max(0, at + (e.key === "ArrowUp" ? -1 : 1)));
     line.value = history[at] || "";
   });
-  body.append(join, bedrock, outside, log, h("form.cmd", {
+  body.append(join, bedrock, outside, bedrockOut, log, h("form.cmd", {
     onsubmit: async e => {
       e.preventDefault();
       const text = line.value.trim();
@@ -120,6 +122,12 @@ function consoleTab(body, server) {
       outAddr.hidden = outCopy.hidden = !n.address;
       outside.classList.toggle("problem", !n.address && !!s.internet.problem);
     }
+    // Through the router Bedrock players use the same port; through the
+    // relay, the port the relay gave this server.
+    const outPort = s.relay ? s.internet?.bedrockPort : s.port;
+    bedrockOut.hidden = !up || !s.bedrock || !n?.address || !outPort;
+    if (n?.address) setText(bedOutHost, n.address.replace(/:\d+$/, ""));
+    setText(bedOutPort, String(outPort || ""));
     line.disabled = send.disabled = !up;
     line.placeholder = up ? "Type a command, like: whitelist add Alex" : "Commands work once the server is running";
   };
@@ -486,7 +494,7 @@ function settingsTab(body, server) {
       "Players on phones, tablets and Windows join through Geyser and Floodgate, which BasaltOS downloads from GeyserMC. They use the same port as everyone else. Consoles can't add servers by themselves."))),
     bedText,
     h("p.hint", {}, "In Bedrock, they choose Play, Servers, Add Server, and type this machine's address and the server's port. " +
-      "Their names start with a dot, so add them to the whitelist as .Name. They can join at home, through your router or over Tailscale, but not through BasaltOS Relay."));
+      "Their names start with a dot, so add them to the whitelist as .Name. They can join at home, through your router, over Tailscale or through BasaltOS Relay, which gives them a port of their own."));
 
   // Who can join
   const pubState = h("p.hint");

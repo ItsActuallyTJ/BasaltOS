@@ -710,7 +710,7 @@ func (m *Manager) wantedRelays() map[string]relayWant {
 		if l := m.get(s.ID); s.Relay && l != nil {
 			l.mu.Lock()
 			if l.status.alive() {
-				out[s.ID] = relayWant{port: s.Port, ask: s.RelayAsk, token: s.RelayToken}
+				out[s.ID] = relayWant{port: s.Port, ask: s.RelayAsk, token: s.RelayToken, bedrock: s.Bedrock}
 			}
 			l.mu.Unlock()
 		}

@@ -36,6 +36,10 @@ type RelayConfig struct {
 	MonthMB   int64         // traffic per server per month
 	NewPerDay int           // new servers per address per day
 	Expire    time.Duration // addresses of servers offline this long are freed
+	// BedrockPorts is the range of UDP ports handed to servers with Bedrock
+	// players, one each; {0, 0} gives none.
+	BedrockPorts [2]int
+	ListenUDP    func(port int) (net.PacketConn, error) // tests replace it
 }
 
 type relayAccount struct {
@@ -45,13 +49,19 @@ type relayAccount struct {
 	LastSeen  time.Time `json:"lastSeen"`
 	Month     string    `json:"month"` // the month UsedBytes counts, as 2006-01
 	UsedBytes int64     `json:"usedBytes"`
+	UDPPort   int       `json:"udpPort,omitempty"` // for Bedrock players, once asked for
 }
 
 type boxSession struct {
 	name    string
 	rc      *relayConn
 	wmu     sync.Mutex // one message at a time on the control connection
-	players int
+	players int        // Java and Bedrock together
+	// Bedrock players: the server's port, and its list entry as the game last
+	// gave it (guarded by udp.mu).
+	udp          *udpListener
+	bedrockEntry string
+	bedrockGUID  uint64
 }
 
 func (b *boxSession) send(m relayMsg) error {
@@ -110,7 +120,17 @@ func runRelay(args []string) error {
 	monthGB := fs.Int64("month-gb", 50, "traffic per server per month, in GB")
 	fs.IntVar(&cfg.NewPerDay, "new-per-day", 3, "new servers per address per day")
 	expireHours := fs.Int("expire-hours", 24, "free the address of a server offline for this many hours")
+	bedrock := fs.String("bedrock-ports", "19132-19231", "UDP ports for Bedrock players, one per server, or none")
 	_ = fs.Parse(args)
+	if *bedrock != "none" {
+		lo, hi, ok := strings.Cut(*bedrock, "-")
+		a, err1 := strconv.Atoi(lo)
+		b, err2 := strconv.Atoi(hi)
+		if !ok || err1 != nil || err2 != nil || a < 1024 || b < a || b > 65535 {
+			return fmt.Errorf("-bedrock-ports: want a range such as 19132-19231, or none")
+		}
+		cfg.BedrockPorts = [2]int{a, b}
+	}
 	cfg.MonthMB = *monthGB * 1000
 	cfg.Expire = time.Duration(*expireHours) * time.Hour
 
@@ -130,7 +150,7 @@ func runRelay(args []string) error {
 	if err != nil {
 		return err
 	}
-	log.Printf("BasaltOS Relay %s: players on %s, machines on %s, addresses *.%s", version, cfg.Players, cfg.Boxes, cfg.Suffix)
+	log.Printf("BasaltOS Relay %s: players on %s, machines on %s, addresses *.%s, Bedrock on UDP %d-%d", version, cfg.Players, cfg.Boxes, cfg.Suffix, cfg.BedrockPorts[0], cfg.BedrockPorts[1])
 	go s.housekeeping()
 	go s.serveBoxes(boxes)
 	return s.servePlayers(players)
@@ -435,6 +455,9 @@ func (s *relayServer) handleHello(c net.Conn, rc *relayConn, m relayMsg) {
 	}
 	if old := s.online[a.Name]; old != nil {
 		old.rc.c.Close() // the newest connection from a machine wins
+		if old.udp != nil {
+			old.udp.close()
+		}
 	}
 	b := &boxSession{name: a.Name, rc: rc}
 	s.online[a.Name] = b
@@ -453,8 +476,18 @@ func (s *relayServer) handleHello(c net.Conn, rc *relayConn, m relayMsg) {
 		}
 		s.mu.Unlock()
 	}()
+	udpPort := 0
+	if m.Bedrock {
+		var why string
+		if udpPort, why = s.openBedrock(b, a); why != "" {
+			note = strings.TrimSpace(note + " " + why)
+		}
+		if b.udp != nil {
+			defer b.udp.close()
+		}
+	}
 	if err := b.send(relayMsg{Op: "ready", Name: a.Name, Host: a.Name + "." + s.cfg.Suffix, Token: newToken, Message: note,
-		Players: s.cfg.MaxPlay, MonthMB: s.cfg.MonthMB, UsedMB: used / 1e6}); err != nil {
+		Players: s.cfg.MaxPlay, MonthMB: s.cfg.MonthMB, UsedMB: used / 1e6, UDPPort: udpPort}); err != nil {
 		return
 	}
 	// The relay pings every 30 seconds; a machine that stops answering is gone.
@@ -484,6 +517,8 @@ func (s *relayServer) handleHello(c net.Conn, rc *relayConn, m relayMsg) {
 			s.mu.Lock()
 			a.LastSeen = s.now()
 			s.mu.Unlock()
+		case "bedrock":
+			b.noteBedrock(m.Motd)
 		case "rename":
 			s.mu.Lock()
 			why := ""

@@ -49,6 +49,8 @@ type InternetView struct {
 	Problem string `json:"problem,omitempty"`
 	Waiting bool   `json:"waiting,omitempty"` // still asking the router
 	Notice  string `json:"notice,omitempty"`  // limits worth knowing, from the relay
+	// BedrockPort is the relay's port for Bedrock players, at Address's host.
+	BedrockPort int `json:"bedrockPort,omitempty"`
 }
 
 type forward struct {
