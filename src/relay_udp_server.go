@@ -234,8 +234,8 @@ func (s *relayServer) startBedrock(l *udpListener, first []byte, addr net.Addr) 
 		return
 	}
 	id := randomToken()[:24]
-	ch := make(chan net.Conn, 1)
-	s.pending[id] = pendingConn{acct: a, ch: ch}
+	ch, refuse := make(chan net.Conn, 1), make(chan string, 1)
+	s.pending[id] = pendingConn{acct: a, ch: ch, refuse: refuse}
 	b.players++
 	s.mu.Unlock()
 
@@ -247,12 +247,14 @@ func (s *relayServer) startBedrock(l *udpListener, first []byte, addr net.Addr) 
 			b.players--
 			s.mu.Unlock()
 		}()
-		if b.send(relayMsg{Op: "open", ID: id, Kind: "udp"}) != nil {
+		if b.send(relayMsg{Op: "open", ID: id, Kind: "udp", Addr: addr.String(), Join: true}) != nil {
 			return
 		}
 		var box net.Conn
 		select {
 		case box = <-ch:
+		case <-refuse: // Bedrock shows the player that the server didn't answer
+			return
 		case <-time.After(10 * time.Second):
 			return
 		}

@@ -86,6 +86,11 @@ Use the quickest one that covers the change.
   it's open to anyone (`relay_*.go`, `deploy/relay`). The relay is updated in
   minutes, boxes only when their owner installs a new ISO, so protocol changes
   must stay additive: a box from any earlier release keeps working.
+  The relay tells the box each player's address. The box turns away the
+  ones in the game's `banned-ips.json` and names them in the console, since
+  the game itself sees only 127.0.0.1 and must never ban it
+  (`relay_guests.go`). It tells the game only for a server that asks (PROXY
+  protocol v2), as that breaks joins without a plugin that reads it.
 - **Updates over the network are signed and never automatic.** A box installs
   only a release whose manifest verifies against `updatePublicKey`, with every
   file's checksum, and only when the person presses the button. It never
@@ -188,6 +193,6 @@ the Release workflow makes a hidden "Test build" draft.
 
 ## Next
 
-Real player addresses through the relay (#41): the relay passes each
-player's address on, so bans by address and plugins that use them work for
-relay players too.
+Graphs over time (#43): keep a history of players, memory, processor and
+tick speed for each server, and show day and week graphs on the Performance
+tab.

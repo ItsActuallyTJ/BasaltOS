@@ -21,7 +21,7 @@ const relayProtocol = 1
 
 // relayMsg is one line of JSON on the control connection, in either direction.
 type relayMsg struct {
-	Op      string `json:"op"`                // hello, ready, open, data, ping, pong, notice, error, rename, renamed, bedrock
+	Op      string `json:"op"`                // hello, ready, open, data, ping, pong, notice, error, rename, renamed, bedrock, refuse
 	Version int    `json:"version,omitempty"` // hello
 	Token   string `json:"token,omitempty"`   // hello, data; ready when a new one was made
 	Want    string `json:"want,omitempty"`    // hello from BasaltOS 0.3.0, which the relay now ignores
@@ -39,6 +39,10 @@ type relayMsg struct {
 	UDPPort int    `json:"udpPort,omitempty"` // ready: the relay's port for them
 	Kind    string `json:"kind,omitempty"`    // open: "udp" for a Bedrock player
 	Motd    string `json:"motd,omitempty"`    // bedrock: the game's list entry
+	// Players' addresses, added later still. An old box ignores them and
+	// never refuses anyone; an old relay sends none, so nobody is refused.
+	Addr string `json:"addr,omitempty"` // open: the player's address and port
+	Join bool   `json:"join,omitempty"` // open: joining, not just looking at the server list
 }
 
 // checkRelayName says what is wrong with an address a person chose, in

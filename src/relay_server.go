@@ -71,8 +71,9 @@ func (b *boxSession) send(m relayMsg) error {
 }
 
 type pendingConn struct {
-	acct *relayAccount // not the name, which can change while a player waits
-	ch   chan net.Conn
+	acct   *relayAccount // not the name, which can change while a player waits
+	ch     chan net.Conn
+	refuse chan string // the box turned the player away, saying why
 }
 
 type relayServer struct {
@@ -519,6 +520,8 @@ func (s *relayServer) handleHello(c net.Conn, rc *relayConn, m relayMsg) {
 			s.mu.Unlock()
 		case "bedrock":
 			b.noteBedrock(m.Motd)
+		case "refuse":
+			s.refusePlayer(a, m.ID, m.Message)
 		case "rename":
 			s.mu.Lock()
 			why := ""
@@ -536,6 +539,25 @@ func (s *relayServer) handleHello(c net.Conn, rc *relayConn, m relayMsg) {
 				return
 			}
 		}
+	}
+}
+
+// refusePlayer passes on a box's reason for turning a waiting player away,
+// such as a banned address. A box can refuse only its own players.
+func (s *relayServer) refusePlayer(a *relayAccount, id, why string) {
+	why = clipText(cleanLine(strings.Join(strings.Fields(why), " ")), 200)
+	if why == "" {
+		why = "You can't join this server."
+	}
+	s.mu.Lock()
+	p, ok := s.pending[id]
+	s.mu.Unlock()
+	if !ok || p.acct != a || p.refuse == nil {
+		return
+	}
+	select {
+	case p.refuse <- why:
+	default:
 	}
 }
 
@@ -595,8 +617,8 @@ func (s *relayServer) handlePlayer(c net.Conn) {
 		return
 	}
 	id := randomToken()[:24]
-	ch := make(chan net.Conn, 1)
-	s.pending[id] = pendingConn{acct: a, ch: ch}
+	ch, refuse := make(chan net.Conn, 1), make(chan string, 1)
+	s.pending[id] = pendingConn{acct: a, ch: ch, refuse: refuse}
 	if joining {
 		b.players++
 	}
@@ -610,13 +632,16 @@ func (s *relayServer) handlePlayer(c net.Conn) {
 		s.mu.Unlock()
 	}()
 
-	if b.send(relayMsg{Op: "open", ID: id}) != nil {
+	if b.send(relayMsg{Op: "open", ID: id, Addr: c.RemoteAddr().String(), Join: joining}) != nil {
 		answerUnreachable(c, r, h, "This server is offline right now.")
 		return
 	}
 	var box net.Conn
 	select {
 	case box = <-ch:
+	case why := <-refuse:
+		answerUnreachable(c, r, h, why)
+		return
 	case <-time.After(10 * time.Second):
 		answerUnreachable(c, r, h, "The server didn't answer in time. Try again in a moment.")
 		return

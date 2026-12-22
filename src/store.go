@@ -44,9 +44,10 @@ type ServerConfig struct {
 	WantRunning  bool              `json:"wantRunning"` // start again after a reboot
 	Installed    bool              `json:"installed"`
 	Ports        []PortRule        `json:"ports,omitempty"`
-	Public       bool              `json:"public,omitempty"`  // ask the router to forward the game port while it runs
-	Relay        bool              `json:"relay,omitempty"`   // reachable through BasaltOS Relay while it runs
-	Bedrock      bool              `json:"bedrock,omitempty"` // Geyser and Floodgate let Bedrock players in
+	Public       bool              `json:"public,omitempty"`     // ask the router to forward the game port while it runs
+	Relay        bool              `json:"relay,omitempty"`      // reachable through BasaltOS Relay while it runs
+	Bedrock      bool              `json:"bedrock,omitempty"`    // Geyser and Floodgate let Bedrock players in
+	RelayProxy   bool              `json:"relayProxy,omitempty"` // relay players' addresses go to the game by the PROXY protocol
 	RelayToken   string            `json:"relayToken,omitempty"`
 	RelayName    string            `json:"relayName,omitempty"`
 	RelayAsk     string            `json:"relayAsk,omitempty"`     // the address the person chose; empty for a random one

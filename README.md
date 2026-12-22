@@ -115,7 +115,8 @@ Yes, in one of two ways, chosen under "Who can join" in the server's settings:
   once and 50 GB of traffic a month. An address is freed when its server has
   been off for 24 hours. Bedrock players use the same address with a port of
   their own. The relay sees players' addresses but not the game, which
-  Minecraft encrypts.
+  Minecraft encrypts. It passes each player's address on to your server, so
+  the Players tab shows where they come from and can ban them by address.
 
 You can always forward the port by hand instead. Never forward port 80, which
 is the web page you manage it from.
