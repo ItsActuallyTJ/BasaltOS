@@ -578,10 +578,12 @@ function settingsTab(body, server) {
       toast(want ? "The game is told each relay player's address" : "The game isn't told relay players' addresses");
     } catch (x) { proxyOn.checked = !want; toast(x.message); }
   });
-  const proxyBox = h("label.check", { hidden: true }, proxyOn, h("span", {}, "Tell the game each relay player's address",
-    h("span.hint", {}, "BasaltOS already turns away banned addresses and shows where relay players come from. Turn this on only for a plugin or mod " +
-      "that needs their address itself, and only with one that reads the PROXY protocol and still lets other players in without it, such as HAProxy Detector, set up as its own page says. " +
-      "Without one, nobody can join through the relay.")));
+  // Tucked away: BasaltOS already uses relay players' addresses for bans and
+  // the console, and this breaks every relay join without the right plugin.
+  const proxyBox = h("details.advanced", { hidden: true }, h("summary", {}, "Advanced"),
+    h("label.check", {}, proxyOn, h("span", {}, "Pass relay players' addresses to the game",
+      h("span.hint", {}, "Only for a plugin or mod that reads the PROXY protocol, such as HAProxy Detector, set up as its own page says. " +
+        "Without one, nobody can join through the relay. Bans by address work either way."))));
 
   body.append(basics,
     h("section", {}, h("h2", {}, "Who can join"), choice, pubState, relayForm, proxyBox),
