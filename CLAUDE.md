@@ -64,6 +64,11 @@ Use the quickest one that covers the change.
 - **Wi-Fi passwords stay private.** iwd keeps the networks it knows in
   `/data/system/wifi`, bound to `/var/lib/iwd`, so updates keep them. Files there
   are 0600, and passwords are checked before they reach a file iwd reads.
+- **Connected Wi-Fi stays quiet.** A scan takes the radio off the network for
+  a moment, which players feel. So iwd doesn't roam (`DisableRoamingScan`),
+  the page scans only when asked or while not connected, and only the network
+  in use joins by itself. It must still rejoin after a drop. "Look for other
+  networks" on the System page undoes all three (`setRoam` in `wifi.go`).
 - **Ports are closed by default.** Anything that opens one goes through
   `firewallRules`. The router forwards a port only for a server set to "Through
   my router", only its game port (over UDP too when Bedrock players can join),

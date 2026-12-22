@@ -63,8 +63,9 @@ hosting bill.
 - **Back on its own.** A server that crashes starts again by itself, and big
   modpacks can restart every day at a set time, with warnings in chat first.
 - **Cable or Wi-Fi.** Join Wi-Fi from the PC's own keyboard, and change networks
-  later from the web page. Join your own Tailscale network to manage it from
-  anywhere.
+  later from the web page. Once connected, it stays on its network instead of
+  scanning for others, so players don't feel a stutter. Join your own
+  Tailscale network to manage it from anywhere.
 - **Backups every night.** Servers are backed up while they run, and before an
   update or a delete, on the machine and on a USB drive or second disk if you
   plug one in. Restore one in place, as a new server next to it, or rebuild a
@@ -193,7 +194,6 @@ copy of the game.
 - [ ] A first-run checklist
 - [ ] Every page working well on a phone
 - [ ] Cancel uploads, and move, copy and paste files
-- [ ] Wi-Fi that stops scanning by itself once it's connected
 
 **Plugins and mods that stay current** ([milestone](https://github.com/ItsActuallyTJ/BasaltOS/milestone/7))
 - [ ] Update plugins and mods from Modrinth in one press
