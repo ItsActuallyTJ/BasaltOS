@@ -5,6 +5,7 @@
 const reasonText = {
   nightly: "Nightly", manual: "Backed up by hand", "before-update": "Before an update",
   "before-restore": "Before a restore", "before-delete": "Before deleting", "before-version-change": "Before a version change",
+  "before-world-import": "Before a new world", "before-pack-update": "Before a modpack update",
 };
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "";
 const when = t => new Date(t * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });

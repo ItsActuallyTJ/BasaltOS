@@ -35,7 +35,10 @@ hosting bill.
   swapped, the world and settings stay, and you can go back if it goes wrong.
 - **Plugins and mods.** Search Modrinth and install with one click, including
   anything a plugin depends on. Or upload your own `.jar`.
-- **Your files, in the browser.** Edit configs, upload worlds, download anything.
+- **Your files, in the browser.** Edit configs, upload and download anything,
+  unpack `.zip` files, and download whole folders as a `.zip`. Bring a world
+  from single-player by uploading its zip: BasaltOS backs up the old one and
+  swaps it in.
 - **Who can play.** Manage the whitelist, operators and bans from the page,
   without typing commands, whether the server is running or not.
 - **Share the running of it.** Invite friends with a one-time link, as admins
@@ -171,6 +174,11 @@ adds Geyser and Floodgate from GeyserMC. They join on the same port as
 everyone else at home, through your router or over Tailscale. Through BasaltOS
 Relay they use the same address with a port of their own, which the server
 page shows.
+
+**How do I bring a world I already have?**
+Zip the world's folder, for example one from `.minecraft/saves`, stop the
+server, and choose **Upload a world** on its Files tab. BasaltOS backs the
+server up, puts the new world in place and keeps the old one in that backup.
 
 **Does it come with Minecraft?**
 No. Your machine downloads the server from Mojang, PaperMC, Purpur, Fabric,

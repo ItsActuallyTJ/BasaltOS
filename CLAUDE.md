@@ -47,6 +47,12 @@ Use the quickest one that covers the change.
   the backup (`pack_update.go`): it never writes into a folder with a
   `level.dat`, never replaces the server's own settings and lists, and keeps
   mods added on the Mods tab.
+- **An archive in a server's folder is as hostile as the folder.** Unpacking
+  writes only into a new folder named after it, through `os.Root`; links,
+  devices and names that climb out are skipped, and it may not unpack to more
+  than the disk can spare. A world from one replaces the old only on a
+  stopped server, after a backup, and only once it's fully unpacked
+  (`archives.go`).
 - **Bedrock players come in through Geyser and Floodgate, as ordinary
   plugins or mods** in the game's sandbox, downloaded from GeyserMC's releases
   (Modrinth, or download.geysermc.org for Floodgate on Paper) with their
