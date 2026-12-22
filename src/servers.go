@@ -184,7 +184,7 @@ func (m *Manager) create(ctx context.Context, r CreateRequest) (string, error) {
 	}
 	p, ok := providers[r.Kind]
 	if !ok {
-		return "", errors.New("Choose Paper, Fabric, NeoForge or vanilla.")
+		return "", errors.New("Choose Paper, Purpur, Fabric, Quilt, NeoForge, Forge or vanilla.")
 	}
 	if !releaseVersion.MatchString(r.Version) {
 		return "", errors.New("Choose a Minecraft version.")
@@ -200,8 +200,8 @@ func (m *Manager) create(ctx context.Context, r CreateRequest) (string, error) {
 	}
 	var art *Artifact
 	var err error
-	if pk != nil && pk.info.Loader != "" {
-		art, err = neoforgeProvider.resolveBuild(ctx, r.Version, pk.info.Loader)
+	if b := buildResolvers[r.Kind]; pk != nil && pk.info.Loader != "" && b != nil {
+		art, err = b.resolveBuild(ctx, r.Version, pk.info.Loader)
 	} else {
 		art, err = p.Resolve(ctx, r.Version)
 	}
@@ -292,7 +292,7 @@ type unpacker interface{ unpack(dir string) error }
 // buildFolder makes a server's folder from nothing, as for its first start.
 func (m *Manager) buildFolder(l *Live, s *ServerConfig, art *Artifact, u unpacker) error {
 	err := m.prepareFolder(l, s, art, u)
-	if err == nil && s.Kind == "neoforge" {
+	if _, ok := loaders[s.Kind]; err == nil && ok {
 		err = m.runInstaller(l, s)
 	}
 	return err
@@ -313,8 +313,8 @@ func (m *Manager) prepareFolder(l *Live, s *ServerConfig, art *Artifact, pk unpa
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
 	jar := "server.jar"
-	if s.Kind == "neoforge" {
-		jar = neoforgeInstaller
+	if lk, ok := loaders[s.Kind]; ok {
+		jar = lk.installer
 	}
 	err := m.fetch(ctx, art, filepath.Join(dir, jar), func(done, total int64) {
 		if total > 0 {
@@ -353,14 +353,16 @@ func (m *Manager) prepareFolder(l *Live, s *ServerConfig, art *Artifact, pk unpa
 	return giveToGameUser(m.cfg, dir)
 }
 
-// runInstaller lets NeoForge's installer put the loader together. It fetches
-// NeoForge's libraries and Mojang's server itself, checking each download.
+// runInstaller lets the loader's own installer put the server together. It
+// fetches the loader's libraries and Mojang's server itself, checking each
+// download.
 func (m *Manager) runInstaller(l *Live, s *ServerConfig) error {
+	lk := loaders[s.Kind]
 	java, _ := pickJava(s.Java, m.javas)
 	if java == "" {
-		return fmt.Errorf("NeoForge for Minecraft %s needs Java %d, which this version of BasaltOS does not include.", s.Version, s.Java)
+		return fmt.Errorf("%s for Minecraft %s needs Java %d, which this version of BasaltOS does not include.", lk.name, s.Version, s.Java)
 	}
-	l.addLine("[BasaltOS] Running NeoForge's installer for " + s.Loader)
+	l.addLine("[BasaltOS] Running " + lk.name + "'s installer for " + s.Loader)
 	if !m.cfg.Dev {
 		_ = exec.Command("systemctl", "stop", installUnitName(s.ID)).Run()
 	}
@@ -395,20 +397,20 @@ func (m *Manager) runInstaller(l *Live, s *ServerConfig) error {
 	}
 	pr.Close()
 	if err := cmd.Wait(); err != nil {
-		return errors.New("NeoForge's installer stopped with an error: " + clipText(last, 200))
+		return errors.New(lk.name + "'s installer stopped with an error: " + clipText(last, 200))
 	}
 	f, err := openFiles(m.cfg, s.ID)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	if i, err := f.root.Lstat(neoforgeArgsFile(s.Loader)); err != nil || !i.Mode().IsRegular() {
-		return errors.New("NeoForge's installer finished, but left nothing to start the server with.")
+	if i, err := f.root.Lstat(lk.ready(s)); err != nil || !i.Mode().IsRegular() {
+		return errors.New(lk.name + "'s installer finished, but left nothing to start the server with.")
 	}
 	// Its start scripts and memory file are for running it by hand. Modpack
 	// guides say to edit user_jvm_args.txt, which BasaltOS never reads, so
 	// none of them stay to mislead anyone. Memory is set in Settings.
-	for _, name := range []string{neoforgeInstaller, neoforgeInstaller + ".log", "run.sh", "run.bat", "user_jvm_args.txt"} {
+	for _, name := range []string{lk.installer, lk.installer + ".log", "installer.log", "run.sh", "run.bat", "user_jvm_args.txt"} {
 		f.root.Remove(name)
 	}
 	return nil

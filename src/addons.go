@@ -30,9 +30,12 @@ var addonKinds = map[string]addonKind{
 	"paper":    {"plugins", "plugin", []string{"paper", "spigot", "bukkit"}, []string{"paper-plugin.yml", "plugin.yml"}},
 	"fabric":   {"mods", "mod", []string{"fabric"}, []string{"fabric.mod.json"}},
 	"neoforge": {"mods", "mod", []string{"neoforge"}, []string{"META-INF/neoforge.mods.toml", "META-INF/mods.toml"}},
+	"purpur":   {"plugins", "plugin", []string{"purpur", "paper", "spigot", "bukkit"}, []string{"paper-plugin.yml", "plugin.yml"}},
+	"forge":    {"mods", "mod", []string{"forge"}, []string{"META-INF/mods.toml"}},
+	"quilt":    {"mods", "mod", []string{"quilt", "fabric"}, []string{"quilt.mod.json", "fabric.mod.json"}},
 }
 
-var errNoAddons = errors.New("Vanilla servers can't load plugins or mods. Create a Paper, Fabric or NeoForge server for that.")
+var errNoAddons = errors.New("Vanilla servers can't load plugins or mods. Create a Paper, Purpur, Fabric, Quilt, NeoForge or Forge server for that.")
 
 type Addon struct {
 	File    string `json:"file"` // without ".disabled"
@@ -164,7 +167,9 @@ func (m *Manager) addAddon(s *ServerConfig, file string, jar *os.File, project s
 		return err
 	}
 	if _, _, found := describeJar(jar, i.Size(), k.Files); found == "" {
-		for other, ok := range addonKinds {
+		// In a fixed order, so a Fabric mod is called one, not a Quilt mod.
+		for _, other := range []string{"paper", "fabric", "neoforge", "forge", "purpur", "quilt"} {
+			ok := addonKinds[other]
 			if _, _, found := describeJar(jar, i.Size(), ok.Files); other != s.Kind && found != "" {
 				return fmt.Errorf("%s is a %s for %s, but this is a %s server.", file, ok.Word, kindName(other), kindName(s.Kind))
 			}
@@ -210,7 +215,7 @@ func (m *Manager) addAddon(s *ServerConfig, file string, jar *os.File, project s
 }
 
 func kindName(k string) string {
-	return map[string]string{"paper": "Paper", "fabric": "Fabric", "neoforge": "NeoForge", "vanilla": "vanilla"}[k]
+	return map[string]string{"paper": "Paper", "fabric": "Fabric", "neoforge": "NeoForge", "vanilla": "vanilla", "purpur": "Purpur", "forge": "Forge", "quilt": "Quilt"}[k]
 }
 
 // changeAddon turns an add-on on or off, or deletes it.

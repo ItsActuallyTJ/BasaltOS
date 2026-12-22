@@ -445,7 +445,7 @@ function settingsTab(body, server) {
       packFile.disabled = false;
       packFile.value = "";
     }
-    const what = (info.loader ? "NeoForge " + info.loader : kinds[info.kind]) + " for Minecraft " + info.version;
+    const what = kinds[info.kind] + (info.loader ? " " + info.loader : "") + " for Minecraft " + info.version;
     setText(packText, f.name + ": " + what + ", with " + info.mods + (info.mods === 1 ? " mod." : " mods."));
     confirmBox("Update the modpack to " + f.name + "?",
       "BasaltOS backs the server up, stops it if it's running, and swaps the pack's mods and configs for the new ones, on " + what +
@@ -457,7 +457,7 @@ function settingsTab(body, server) {
         location.hash = "#/server/" + server.id + "/console";
       });
   });
-  const packSection = ["neoforge", "fabric"].includes(server.kind) &&
+  const packSection = ["neoforge", "forge", "fabric", "quilt"].includes(server.kind) &&
     h("section", {}, h("h2", {}, "Modpack"), h("label", {}, h("span", {}, "New server files"), packFile, packText));
 
   // Restarts: after a crash, and once a day.
@@ -489,7 +489,7 @@ function settingsTab(body, server) {
     bedOn.disabled = false;
     setText(bedText, "");
   });
-  const bedSection = ["paper", "fabric", "neoforge"].includes(server.kind) && h("section", {}, h("h2", {}, "Bedrock players"),
+  const bedSection = ["paper", "purpur", "fabric", "neoforge"].includes(server.kind) && h("section", {}, h("h2", {}, "Bedrock players"),
     h("label.check", {}, bedOn, h("span", {}, "Let Bedrock players join", h("span.hint", {},
       "Players on phones, tablets and Windows join through Geyser and Floodgate, which BasaltOS downloads from GeyserMC. They use the same port as everyone else. Consoles can't add servers by themselves."))),
     bedText,
@@ -563,7 +563,7 @@ function settingsTab(body, server) {
       backKey = key;
       back.replaceChildren(...!p ? [] : [
         h("p.hint", {}, (p.pack ? "Before the modpack update it ran Minecraft " : "Before the last change it ran Minecraft ") + p.version +
-          (p.loader ? ", NeoForge " + p.loader : p.build ? ", " + p.build : "") + ". BasaltOS backed it up then, so you can go back if something's wrong."),
+          (p.loader ? ", " + kinds[server.kind] + " " + p.loader : p.build ? ", " + p.build : "") + ". BasaltOS backed it up then, so you can go back if something's wrong."),
         h("div.row", {}, h("button", {
           onclick: () => confirmBox(p.pack ? "Go back to the modpack from before?" : "Go back to Minecraft " + p.version + "?",
             "BasaltOS puts back the backup from just before the change, made " + new Date(p.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) +

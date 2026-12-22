@@ -162,7 +162,7 @@ func TestBedrockOnFabric(t *testing.T) {
 func TestBedrockRefusals(t *testing.T) {
 	a, _, _, _ := signedInApp(t)
 	a.store.updateServer("s", func(c *ServerConfig) { c.Kind = "vanilla" })
-	if err := a.mgr.setBedrock(context.Background(), "s", true); err == nil || !strings.Contains(err.Error(), "Paper, Fabric and NeoForge") {
+	if err := a.mgr.setBedrock(context.Background(), "s", true); err == nil || !strings.Contains(err.Error(), "Paper, Purpur, Fabric and NeoForge") {
 		t.Errorf("vanilla: %v", err)
 	}
 	a.store.updateServer("s", func(c *ServerConfig) { c.Kind = "paper" })

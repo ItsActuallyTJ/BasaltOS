@@ -33,6 +33,7 @@ const (
 // geyserConfig is where Geyser keeps its settings on each kind of server.
 var geyserConfig = map[string]string{
 	"paper":    "plugins/Geyser-Spigot/config.yml",
+	"purpur":   "plugins/Geyser-Spigot/config.yml",
 	"fabric":   "config/Geyser-Fabric/config.yml",
 	"neoforge": "config/Geyser-NeoForge/config.yml",
 }
@@ -45,7 +46,7 @@ func (m *Manager) setBedrock(ctx context.Context, id string, on bool) error {
 		return errors.New("That server no longer exists.")
 	}
 	if _, ok := geyserConfig[s.Kind]; !ok {
-		return errors.New("Bedrock players can join Paper, Fabric and NeoForge servers. Create one of those for them.")
+		return errors.New("Bedrock players can join Paper, Purpur, Fabric and NeoForge servers. Create one of those for them.")
 	}
 	if !on {
 		return m.bedrockOff(s)
@@ -53,7 +54,7 @@ func (m *Manager) setBedrock(ctx context.Context, id string, on bool) error {
 	if _, err := m.installAddon(ctx, s, geyserProject); err != nil {
 		return bedrockFailed(err)
 	}
-	if s.Kind == "paper" {
+	if s.Kind == "paper" || s.Kind == "purpur" {
 		if err := m.installFloodgatePaper(ctx, m.store.server(id)); err != nil {
 			return bedrockFailed(err)
 		}

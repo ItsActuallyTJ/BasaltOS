@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/md5"
 	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/sha512"
@@ -45,6 +46,7 @@ type Artifact struct {
 	SHA256  string
 	SHA1    string
 	SHA512  string
+	MD5     string // only where nothing stronger is published (Purpur)
 	Build   string
 	Channel string
 	Java    int
@@ -59,6 +61,9 @@ var providers = map[string]Provider{
 	"fabric":   cached(&fabric{}),
 	"vanilla":  cached(&vanilla{}),
 	"neoforge": cached(neoforgeProvider),
+	"purpur":   cached(&purpur{}),
+	"forge":    cached(forgeProvider),
+	"quilt":    cached(quiltProvider),
 }
 
 // Java 17 (Minecraft 1.18) is the oldest generation we offer: it also runs on
@@ -621,6 +626,8 @@ func downloadBody(ctx context.Context, a *Artifact, f *os.File, progress func(do
 		h, want = sha256.New(), a.SHA256
 	case a.SHA1 != "":
 		h, want = sha1.New(), a.SHA1
+	case a.MD5 != "":
+		h, want = md5.New(), a.MD5
 	}
 	var w io.Writer = f
 	if h != nil {
@@ -651,3 +658,260 @@ func (c *counter) Write(p []byte) (int, error) {
 	}
 	return len(p), nil
 }
+
+// ---- Purpur ---------------------------------------------------------------
+
+// Purpur is Paper with more settings, and runs the same plugins. Its API
+// publishes an MD5 for each build, which is what there is to check.
+type purpur struct{}
+
+const purpurAPI = "https://api.purpurmc.org/v2/purpur"
+
+func (*purpur) Versions(ctx context.Context) ([]GameVersion, error) {
+	var list struct {
+		Versions []string `json:"versions"`
+	}
+	if err := getJSON(ctx, purpurAPI, &list); err != nil {
+		return nil, err
+	}
+	have := map[string]bool{}
+	for _, v := range list.Versions {
+		have[v] = true
+	}
+	rel, err := mojangReleases(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []GameVersion
+	for _, r := range rel {
+		if have[r.ID] {
+			out = append(out, GameVersion{ID: r.ID, Channel: "stable", Default: len(out) == 0})
+		}
+	}
+	return out, nil
+}
+
+var purpurBuild = regexp.MustCompile(`^[0-9]{1,6}$`)
+
+func (*purpur) Resolve(ctx context.Context, v string) (*Artifact, error) {
+	if !releaseVersion.MatchString(v) {
+		return nil, errors.New("that isn't a Minecraft version")
+	}
+	base, err := (&vanilla{}).Resolve(ctx, v) // for the Java version
+	if err != nil {
+		return nil, err
+	}
+	var b struct {
+		Build  string `json:"build"`
+		Result string `json:"result"`
+		MD5    string `json:"md5"`
+	}
+	if err := getJSON(ctx, purpurAPI+"/"+v+"/latest", &b); err != nil {
+		return nil, err
+	}
+	if !purpurBuild.MatchString(b.Build) || b.Result != "SUCCESS" || len(b.MD5) != 32 {
+		return nil, errors.New("Purpur has no working build for Minecraft " + v + " yet.")
+	}
+	return &Artifact{URL: purpurAPI + "/" + v + "/" + b.Build + "/download", MD5: b.MD5, Build: "build " + b.Build, Channel: "stable", Java: base.Java}, nil
+}
+
+// ---- Forge ----------------------------------------------------------------
+
+// Forge, for the many modpacks made before NeoForge. Like NeoForge, its
+// installer puts the server together, inside the game's sandbox.
+type forge struct{}
+
+const (
+	forgeMaven  = "https://maven.minecraftforge.net/net/minecraftforge/forge"
+	forgePromos = "https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json"
+)
+
+var forgeProvider = &forge{}
+
+// forgeBuild is Forge's own version, such as 47.4.32, which together with
+// the Minecraft version names its files.
+var forgeBuild = regexp.MustCompile(`^[0-9]{1,3}(\.[0-9]{1,4}){1,3}$`)
+
+// promos lists the build Forge recommends for each Minecraft version, or its
+// newest when none is recommended yet.
+func (*forge) promos(ctx context.Context) (map[string]string, map[string]bool, error) {
+	var p struct {
+		Promos map[string]string `json:"promos"`
+	}
+	if err := getJSON(ctx, forgePromos, &p); err != nil {
+		return nil, nil, err
+	}
+	best, recommended := map[string]string{}, map[string]bool{}
+	for k, b := range p.Promos {
+		mc, kind, ok := strings.Cut(k, "-")
+		if !ok || !releaseVersion.MatchString(mc) || !forgeBuild.MatchString(b) {
+			continue
+		}
+		if kind == "recommended" {
+			best[mc], recommended[mc] = b, true
+		} else if kind == "latest" && !recommended[mc] {
+			best[mc] = b
+		}
+	}
+	return best, recommended, nil
+}
+
+func (f *forge) Versions(ctx context.Context) ([]GameVersion, error) {
+	best, rec, err := f.promos(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rel, err := mojangReleases(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []GameVersion
+	for _, r := range rel {
+		if best[r.ID] == "" {
+			continue
+		}
+		v := GameVersion{ID: r.ID, Channel: "stable"}
+		if !rec[r.ID] {
+			v.Channel = "beta" // Forge hasn't recommended a build for it yet
+		}
+		out = append(out, v)
+	}
+	for i := range out {
+		if out[i].Channel == "stable" {
+			out[i].Default = true
+			break
+		}
+	}
+	return out, nil
+}
+
+func (f *forge) Resolve(ctx context.Context, mc string) (*Artifact, error) {
+	return f.resolveBuild(ctx, mc, "")
+}
+
+// resolveBuild finds the installer for one Forge build, or the recommended
+// one for a Minecraft version when build is empty.
+func (f *forge) resolveBuild(ctx context.Context, mc, build string) (*Artifact, error) {
+	if !releaseVersion.MatchString(mc) {
+		return nil, errors.New("that isn't a Minecraft version")
+	}
+	channel := "stable"
+	if build == "" {
+		best, rec, err := f.promos(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if build = best[mc]; build == "" {
+			return nil, errors.New("Forge has no build for Minecraft " + mc + ".")
+		}
+		if !rec[mc] {
+			channel = "beta"
+		}
+	} else if !forgeBuild.MatchString(build) {
+		return nil, errors.New("Forge " + build + " isn't a version BasaltOS recognizes.")
+	}
+	base, err := (&vanilla{}).Resolve(ctx, mc) // for the Java version
+	if err != nil {
+		return nil, err
+	}
+	full := mc + "-" + build
+	u := forgeMaven + "/" + full + "/forge-" + full + "-installer.jar"
+	a := &Artifact{URL: u, Build: "Forge " + build, Channel: channel, Java: base.Java, Loader: build}
+	if sum, err := getText(ctx, u+".sha256"); err == nil && len(sum) == 64 {
+		a.SHA256 = sum
+	} else if sum, err := getText(ctx, u+".sha1"); err == nil && len(sum) == 40 {
+		a.SHA1 = sum
+	} else {
+		return nil, errors.New("Forge " + build + " for Minecraft " + mc + " doesn't exist, or its checksum couldn't be read.")
+	}
+	return a, nil
+}
+
+// ---- Quilt ----------------------------------------------------------------
+
+// Quilt runs most Fabric mods as well as its own. Its installer puts the
+// server together, inside the game's sandbox, downloading Minecraft itself.
+type quilt struct{}
+
+const quiltMeta = "https://meta.quiltmc.org/v3/versions"
+
+var quiltProvider = &quilt{}
+
+var quiltLoader = regexp.MustCompile(`^[0-9]+(\.[0-9]+){1,3}$`) // stable releases only
+
+func (*quilt) Versions(ctx context.Context) ([]GameVersion, error) {
+	var game []fabricVersion
+	if err := getJSON(ctx, quiltMeta+"/game", &game); err != nil {
+		return nil, err
+	}
+	rel, err := mojangReleases(ctx)
+	if err != nil {
+		return nil, err
+	}
+	supported := map[string]bool{}
+	for _, v := range rel {
+		supported[v.ID] = true
+	}
+	var out []GameVersion
+	for _, g := range game {
+		if g.Stable && supported[g.Version] {
+			out = append(out, GameVersion{ID: g.Version, Channel: "stable", Default: len(out) == 0})
+		}
+	}
+	return out, nil
+}
+
+func (q *quilt) Resolve(ctx context.Context, mc string) (*Artifact, error) {
+	return q.resolveBuild(ctx, mc, "")
+}
+
+func (*quilt) resolveBuild(ctx context.Context, mc, loader string) (*Artifact, error) {
+	if !releaseVersion.MatchString(mc) {
+		return nil, errors.New("that isn't a Minecraft version")
+	}
+	base, err := (&vanilla{}).Resolve(ctx, mc) // for the Java version
+	if err != nil {
+		return nil, err
+	}
+	if loader == "" {
+		var l []struct {
+			Version string `json:"version"`
+		}
+		if err := getJSON(ctx, quiltMeta+"/loader", &l); err != nil {
+			return nil, err
+		}
+		for _, v := range l { // newest first
+			if quiltLoader.MatchString(v.Version) {
+				loader = v.Version
+				break
+			}
+		}
+		if loader == "" {
+			return nil, errors.New("Quilt lists no stable loader")
+		}
+	} else if !quiltLoader.MatchString(loader) {
+		return nil, errors.New("Quilt loader " + loader + " isn't a version BasaltOS recognizes.")
+	}
+	var inst []struct {
+		URL     string `json:"url"`
+		Version string `json:"version"`
+	}
+	if err := getJSON(ctx, quiltMeta+"/installer", &inst); err != nil {
+		return nil, err
+	}
+	if len(inst) == 0 || !strings.HasPrefix(inst[0].URL, "https://maven.quiltmc.org/") || !strings.HasSuffix(inst[0].URL, ".jar") {
+		return nil, errors.New("Quilt's installer list could not be read")
+	}
+	a := &Artifact{URL: inst[0].URL, Build: "loader " + loader, Channel: "stable", Java: base.Java, Loader: loader}
+	if sum, err := getText(ctx, a.URL+".sha256"); err == nil && len(sum) == 64 {
+		a.SHA256 = sum
+	} else if sum, err := getText(ctx, a.URL+".sha1"); err == nil && len(sum) == 40 {
+		a.SHA1 = sum
+	} // else HTTPS is the only protection, as for Fabric's launcher
+	return a, nil
+}
+
+// buildResolvers know an exact loader build, as a modpack or a backup names.
+var buildResolvers = map[string]interface {
+	resolveBuild(ctx context.Context, mc, build string) (*Artifact, error)
+}{"neoforge": neoforgeProvider, "forge": forgeProvider, "quilt": quiltProvider}

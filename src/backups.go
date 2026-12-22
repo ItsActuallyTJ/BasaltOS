@@ -178,9 +178,9 @@ func leaveOut(rel string, dir bool) bool {
 		return false
 	}
 	switch top {
-	case "libraries", "versions", "cache", ".fabric", "logs", "crash-reports", "debug":
+	case "libraries", "versions", "cache", ".fabric", ".quilt", "logs", "crash-reports", "debug":
 		return dir
-	case "server.jar", "eula.txt", "user_jvm_args.txt", neoforgeInstaller:
+	case "server.jar", "eula.txt", "user_jvm_args.txt", neoforgeInstaller, "forge-installer.jar", "quilt-installer.jar", "quilt-server-launch.jar":
 		return !dir
 	}
 	return false

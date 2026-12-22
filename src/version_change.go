@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-var kindNames = map[string]string{"paper": "Paper", "fabric": "Fabric", "vanilla": "Minecraft", "neoforge": "NeoForge"}
+var kindNames = map[string]string{"paper": "Paper", "fabric": "Fabric", "vanilla": "Minecraft", "neoforge": "NeoForge", "purpur": "Purpur", "forge": "Forge", "quilt": "Quilt"}
 
 // changeVersion checks the request and starts the change in the background.
 // Mistakes the person can fix are reported at once.

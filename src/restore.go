@@ -125,8 +125,8 @@ func (a backupArchive) unpack(dir string) error {
 // build may be gone; the newest build of the same version is close enough,
 // as it is for a new server.
 func (m *Manager) resolveFor(ctx context.Context, s BackupServer) (*Artifact, error) {
-	if s.Kind == "neoforge" && s.Loader != "" {
-		return neoforgeProvider.resolveBuild(ctx, s.Version, s.Loader)
+	if b := buildResolvers[s.Kind]; b != nil && s.Loader != "" {
+		return b.resolveBuild(ctx, s.Version, s.Loader)
 	}
 	p, ok := providers[s.Kind]
 	if !ok {

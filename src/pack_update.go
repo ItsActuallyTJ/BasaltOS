@@ -34,6 +34,9 @@ var keptFiles = map[string]bool{
 	"banned-players.json": true, "banned-ips.json": true, "usercache.json": true,
 }
 
+// packKinds are the servers a modpack can run on.
+var packKinds = map[string]bool{"neoforge": true, "forge": true, "fabric": true, "quilt": true}
+
 // packUpdate builds the folder: the backup first, then the new pack over it.
 type packUpdate struct {
 	backup unpacker
@@ -138,8 +141,8 @@ func (b *Backups) updatePack(id, packID string) error {
 	if !s.Installed {
 		return errors.New("This server didn't finish installing.")
 	}
-	if s.Kind != "neoforge" && s.Kind != "fabric" {
-		return errors.New("Only NeoForge and Fabric servers run modpacks.")
+	if !packKinds[s.Kind] {
+		return errors.New("Only NeoForge, Forge, Fabric and Quilt servers run modpacks.")
 	}
 	pk, err := m.packs.take(packID)
 	if err != nil {
