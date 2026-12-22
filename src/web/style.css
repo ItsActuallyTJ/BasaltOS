@@ -273,3 +273,11 @@ dialog fieldset legend { font-weight: 700; margin-bottom: .4rem; }
 .drives h3, .drivelist h3 { margin: 0; font-size: 1rem; }
 .drivelist { margin-top: 1rem; }
 .drivelist .grouphead { margin-top: 1.2rem; }
+
+/* Uploads in progress, each with its Cancel button. */
+#uploads { position: fixed; left: 1rem; bottom: 1rem; z-index: 20; display: grid; gap: .5rem; max-width: min(30rem, calc(100vw - 2rem)); }
+#uploads .upload { display: grid; grid-template-columns: 1fr auto; gap: .3rem .8rem; align-items: center; padding: .7rem .9rem;
+  background: var(--rock); color: var(--fog-light); border-radius: 6px; box-shadow: 0 4px 14px rgb(0 0 0 / .25); }
+#uploads span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#uploads progress { grid-column: 1; width: 100%; accent-color: var(--lichen); }
+#uploads button { grid-row: 1 / span 2; grid-column: 2; color: var(--fog-light); background: transparent; border-color: var(--fog-light); }

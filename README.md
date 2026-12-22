@@ -192,7 +192,7 @@ copy of the game.
 - [ ] Difficulty, game mode, player limit, message of the day and icon on the page
 - [ ] A first-run checklist
 - [ ] Every page working well on a phone
-- [ ] Cancel uploads, and move, copy and paste files
+- [ ] Move, copy and paste files
 - [ ] Wi-Fi that stops scanning by itself once it's connected
 
 **Plugins and mods that stay current** ([milestone](https://github.com/ItsActuallyTJ/BasaltOS/milestone/7))
