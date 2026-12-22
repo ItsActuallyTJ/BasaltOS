@@ -181,6 +181,10 @@ textarea { width: 100%; height: min(60vh, 38rem); font: .88rem/1.55 var(--mono);
 .top-label { position: absolute; left: .4rem; top: .2rem; font-size: .8rem; color: var(--rock-mid); pointer-events: none; }
 .cursor { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--rock); pointer-events: none; }
 .tip { position: absolute; top: .4rem; padding: .3rem .6rem; background: var(--rock); color: #fff; font-size: .85rem; border-radius: 3px; white-space: nowrap; pointer-events: none; z-index: 1; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 0 1rem; }
+textarea.motd { width: 100%; height: auto; min-height: 0; font: inherit; resize: vertical; }
+.iconrow { display: flex; gap: 1rem; align-items: flex-start; margin-top: 1.4rem; }
+img.icon { width: 64px; height: 64px; image-rendering: pixelated; border-radius: 4px; background: var(--rock); flex: none; }
 .access { display: grid; gap: 1rem; margin: .8rem 0 1rem; }
 .access legend { font-weight: 700; margin-bottom: .4rem; }
 .serverpick { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: .2rem 1rem; margin-top: .4rem; }
