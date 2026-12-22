@@ -44,17 +44,21 @@ hosting bill.
   your router to forward the server's port. Or choose "Through BasaltOS Relay"
   for a free address like `mossy-otter.play.basaltos.app` that works behind any
   router. Either way, the page shows the address to share.
+- **Bedrock players too.** Friends on phones, tablets and Windows can join
+  Paper, Purpur, Fabric and NeoForge servers. Tick one box and BasaltOS adds
+  Geyser and Floodgate.
 - **Know what's going on.** Live console, players online, tick speed, processor,
-  memory and network, with graphs of the last day and week. Paste in a Discord webhook to get a message when a
-  server crashes, a backup fails, the disk is nearly full or an update is
-  ready, and if you like, when players join.
+  memory and network, with graphs of the last day and week. Paste in a Discord
+  webhook to get a message when a server crashes, a backup fails, the disk is
+  nearly full or an update is ready, and if you like, when players join.
 - **New versions without starting over.** Move a server to a newer Minecraft
   version or build. BasaltOS backs it up first, keeps the world, plugins and
   settings, and lets you go back if the new version doesn't work out.
 - **Back on its own.** A server that crashes starts again by itself, and big
   modpacks can restart every day at a set time, with warnings in chat first.
 - **Cable or Wi-Fi.** Join Wi-Fi from the PC's own keyboard, and change networks
-  later from the web page.
+  later from the web page. Join your own Tailscale network to manage it from
+  anywhere.
 - **Backups every night.** Servers are backed up while they run, and before an
   update or a delete, on the machine and on a USB drive or second disk if you
   plug one in. Restore one in place, as a new server next to it, or rebuild a
@@ -173,18 +177,22 @@ copy of the game.
 
 ## What's next
 
-- [x] Backups on the machine itself, with restore
-- [x] Backups to a second disk or a USB drive
-- [x] Backups to your own cloud storage
-- [x] Updates from the web page
-- [x] Whitelist, operators and bans without typing commands
-- [x] Restart after a crash, and a daily restart with warnings
-- [x] Discord alerts when a server crashes or the disk fills up
-- [x] Bedrock players on phones, tablets and Windows, through Geyser
-- [x] Purpur, Quilt and Forge servers
-- [x] Bedrock players through BasaltOS Relay
-- [x] Ban by address through BasaltOS Relay
-- [x] Graphs of the last day and week
+**Easier for new owners** ([v0.5](https://github.com/ItsActuallyTJ/BasaltOS/milestone/6))
+- [ ] Difficulty, game mode, player limit, message of the day and icon on the page
+- [ ] A first-run checklist
+- [ ] Every page working well on a phone
+
+**Plugins and mods that stay current** ([milestone](https://github.com/ItsActuallyTJ/BasaltOS/milestone/7))
+- [ ] Update plugins and mods from Modrinth in one press
+- [ ] One-press web map and voice chat
+- [ ] Older modpacks, such as 1.12 and 1.16
+
+**Run it like a host** ([milestone](https://github.com/ItsActuallyTJ/BasaltOS/milestone/8))
+- [ ] Scheduled messages and commands
+- [ ] Who played when
+- [ ] Manage the machine from outside your home without Tailscale
+
+**Later:** Raspberry Pi 5, and more than one person signing in.
 
 Missing something? [Open an issue](https://github.com/ItsActuallyTJ/BasaltOS/issues).
 
