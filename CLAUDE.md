@@ -215,9 +215,7 @@ the Release workflow makes a hidden "Test build" draft.
 
 ## Next
 
-The v0.5 milestone, "Easier for new owners": game settings on the page
-(#67), a first-run checklist (#68), every page on a phone (#69), cancelling
-uploads (#83), moving and copying files (#84) and Wi-Fi that stops scanning
-once connected (#85). After it
+The v0.5 milestone, "Easier for new owners": a first-run checklist (#68),
+every page on a phone (#69) and moving and copying files (#84). After it
 come "Plugins and mods that stay current" (#70 to #73) and "Run it like a
 host" (#74 to #76, and SFTP in #81). Raspberry Pi 5 (#44) is for later: ask before starting it.

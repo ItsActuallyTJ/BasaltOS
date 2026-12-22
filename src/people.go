@@ -198,6 +198,10 @@ var routeNeeds = map[string]need{
 	"PUT /api/servers/{id}/relay-proxy":          needAdmin,
 	"PUT /api/servers/{id}/restarts":             needAdmin,
 	"PUT /api/servers/{id}/settings":             needAdmin,
+	"GET /api/servers/{id}/game":                 needAdmin,
+	"PUT /api/servers/{id}/game":                 needAdmin,
+	"PUT /api/servers/{id}/icon":                 needAdmin,
+	"DELETE /api/servers/{id}/icon":              needAdmin,
 	"POST /api/servers/{id}/version":             needAdmin,
 }
 

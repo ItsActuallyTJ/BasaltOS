@@ -35,6 +35,9 @@ hosting bill.
   swapped, the world and settings stay, and you can go back if it goes wrong.
 - **Plugins and mods.** Search Modrinth and install with one click, including
   anything a plugin depends on. Or upload your own `.jar`.
+- **Game settings without a config file.** Difficulty, game mode, player limit,
+  view distance, spawn protection, flight, command blocks, the message in the
+  server list and its icon are all on the server's Settings page.
 - **Your files, in the browser.** Edit configs, upload and download anything,
   unpack `.zip` files, and download whole folders as a `.zip`. Bring a world
   from single-player by uploading its zip: BasaltOS backs up the old one and
@@ -190,10 +193,9 @@ copy of the game.
 ## What's next
 
 **Easier for new owners** ([v0.5](https://github.com/ItsActuallyTJ/BasaltOS/milestone/6))
-- [ ] Difficulty, game mode, player limit, message of the day and icon on the page
 - [ ] A first-run checklist
 - [ ] Every page working well on a phone
-- [ ] Cancel uploads, and move, copy and paste files
+- [ ] Move, copy and paste files
 
 **Plugins and mods that stay current** ([milestone](https://github.com/ItsActuallyTJ/BasaltOS/milestone/7))
 - [ ] Update plugins and mods from Modrinth in one press
