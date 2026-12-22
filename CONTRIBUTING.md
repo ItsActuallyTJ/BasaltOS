@@ -96,6 +96,7 @@ draws the status screen.
 | `src/` | The program, using only Go's standard library |
 | `src/providers.go` | Where each kind of server comes from (Mojang, Paper, Purpur, Fabric, Quilt, NeoForge, Forge), and checking downloads against published checksums |
 | `src/runner.go` | Starting servers and loader installers in the game's sandbox |
+| `src/game_settings.go` | The game settings form: reads and writes only its lines of `server.properties`, and turns any picture into the 64×64 server icon |
 | `src/archives.go` | Unpacking a `.zip` or `.tar.gz` in a server's folder, putting a world from one in place, and downloading a folder as a `.zip` |
 | `src/files_batch.go` | Several files at once on the Files tab: moving, copying, deleting and zipping what's selected |
 | `src/people.go` | People who can sign in, their roles and servers, one-time invite links, and `routeNeeds`: what each route needs (anything not listed is owner-only) |

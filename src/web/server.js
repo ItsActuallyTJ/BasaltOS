@@ -187,7 +187,7 @@ function addonsTab(body, server) {
 
   pick.addEventListener("change", async () => {
     for (const f of pick.files) {
-      try { await upload("POST", path + "/upload?name=" + encodeURIComponent(f.name), f, p => toast("Uploading " + f.name + ", " + p + "%")); toast(f.name + " added"); }
+      try { await upload("POST", path + "/upload?name=" + encodeURIComponent(f.name), f, () => {}); toast(f.name + " added"); }
       catch (e) { toast(e.message); break; }
     }
     pick.value = "";
@@ -595,8 +595,7 @@ function settingsTab(body, server) {
       found, rows, perr, vm,
       h("div.row", {}, h("button", { onclick: () => { rules.push({ note: "", proto: "tcp", port: "", to: "" }); draw(); rows.querySelector(".port:last-child input").focus(); } }, "Add port"), h("button.primary", { onclick: savePorts }, "Save ports")),
       h("p.hint", {}, "Fill in \"Send to port\" only to redirect: players use the open port, and the plugin gets the traffic on its own one.")),
-    h("section", {}, h("h2", {}, "Game settings"), h("p", {}, "Difficulty, player limit, view distance and the rest are in one file."),
-      h("div.row", {}, h("a.button", { href: "#/server/" + server.id + "/files/server.properties" }, "Edit server.properties"))),
+    gameSection(server),
     h("section", {}, h("h2", {}, "Backups"), lastBackup,
       h("div.row", {}, h("button", { onclick: async () => { try { await api("POST", "/backups/run", { server: server.id }); toast("Backing up " + server.name); } catch (x) { toast(x.message); } } }, "Back up now"),
         h("a.button", { href: "#/backups" }, "See backups and restore"))),
@@ -655,4 +654,71 @@ function settingsTab(body, server) {
     vm.hidden = !(sys.address || sys.behindNAT);
     setText(vm, "This is a virtual machine, so it also has to be told to pass the port on: start it with VM_PORTS=\"8123\" scripts/run-vm.sh, using your own port.");
   };
+}
+
+// gameSection is the settings people change most, written into
+// server.properties line by line, and the icon in the server list.
+function gameSection(server) {
+  const path = serverPath(server.id);
+  const sec = h("section", {}, h("h2", {}, "Game settings"), h("p.hint", {}, "Loading..."));
+  api("GET", path + "/game").then(g => {
+    const pick = (v, list) => h("select", {}, list.map(([k, t]) => h("option", { value: k, selected: k === v }, t)));
+    const num = (v, lo, hi) => h("input.short", { type: "number", min: lo, max: hi, required: true, value: v });
+    const tick = v => h("input", { type: "checkbox", checked: v });
+    const f = {
+      difficulty: pick(g.difficulty, [["peaceful", "Peaceful"], ["easy", "Easy"], ["normal", "Normal"], ["hard", "Hard"]]),
+      mode: pick(g.mode, [["survival", "Survival"], ["creative", "Creative"], ["adventure", "Adventure"], ["spectator", "Spectator"]]),
+      forceMode: tick(g.forceMode), hardcore: tick(g.hardcore), pvp: tick(g.pvp), allowFlight: tick(g.allowFlight), commandBlocks: tick(g.commandBlocks),
+      maxPlayers: num(g.maxPlayers, 1, 1000), view: num(g.view, 3, 32), simulation: num(g.simulation, 3, 32), spawnArea: num(g.spawnArea, 0, 1000),
+      motd: h("textarea.motd", { rows: 2, maxLength: 121, value: g.motd, spellcheck: false }),
+    };
+    const err = h("p.error", { role: "alert", hidden: true });
+    const label = (text, field, hint) => h("label", {}, h("span", {}, text), field, hint && h("p.hint", {}, hint));
+    const check = (field, text, hint) => h("label.check", {}, field, h("span", {}, text, hint && h("span.hint", {}, hint)));
+    const form = h("form.page", {
+      onsubmit: async e => {
+        e.preventDefault();
+        err.hidden = true;
+        const body = Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.type === "checkbox" ? el.checked : el.type === "number" ? +el.value : el.value]));
+        try {
+          await api("PUT", path + "/game", body);
+          const now = (await api("GET", "/overview")).servers.find(x => x.id === server.id);
+          if (now && now.status === "running") {
+            if (await ask("Restart to use them?", "Saved. The game reads these when it starts, so they apply at the next restart. Players are warned and disconnected for a moment.", "Restart now")) {
+              await api("POST", path + "/restart");
+              toast("Restarting " + server.name);
+            } else toast("Saved. They apply at the next restart.");
+          } else toast("Game settings saved");
+        } catch (x) { err.textContent = x.message; err.hidden = false; }
+      },
+    },
+      h("div.two", {}, label("Difficulty", f.difficulty), label("Game mode", f.mode)),
+      check(f.forceMode, "Put everyone in this mode when they join", "Otherwise players keep the mode they had."),
+      check(f.hardcore, "Hardcore", "Hard difficulty, and a player who dies can only watch."),
+      h("div.two", {}, label("Player limit", f.maxPlayers), label("Spawn protection", f.spawnArea, "Blocks around spawn only operators can change. 0 turns it off.")),
+      h("div.two", {}, label("View distance", f.view, "Chunks players see. Lower is lighter on the machine."), label("Simulation distance", f.simulation, "Chunks where crops grow and mobs move.")),
+      check(f.pvp, "Players can hurt each other"),
+      check(f.allowFlight, "Allow flying", "Needed by some mods and by Create contraptions, or players get kicked for flying."),
+      check(f.commandBlocks, "Command blocks work", "Adventure maps often need these."),
+      label("Message in the server list", f.motd, "Up to two lines. \u00a7 codes add colour."),
+      err, h("div.row", {}, h("button.primary", { type: "submit" }, "Save game settings"),
+        h("a.button", { href: "#/server/" + server.id + "/files/server.properties" }, "Edit server.properties")));
+
+    // The icon, shown as the game would show it.
+    const img = h("img.icon", { alt: "Server icon", width: 64, height: 64 });
+    const showIcon = has => { img.hidden = !has; if (has) img.src = "/api" + path + "/files/download?path=server-icon.png&t=" + Date.now(); remove.hidden = !has; };
+    const file = h("input", { type: "file", accept: "image/png,image/jpeg,image/gif", hidden: true });
+    const remove = h("button", { type: "button", onclick: async () => { try { await api("DELETE", path + "/icon"); showIcon(false); toast("Icon removed"); } catch (x) { toast(x.message); } } }, "Remove");
+    file.addEventListener("change", async () => {
+      const pic = file.files[0];
+      file.value = "";
+      if (!pic) return;
+      try { await upload("PUT", path + "/icon", pic, () => {}); showIcon(true); toast("Icon saved. It shows after the next restart."); } catch (x) { toast(x.message); }
+    });
+    showIcon(g.icon);
+    sec.replaceChildren(h("h2", {}, "Game settings"), form,
+      h("div.iconrow", {}, img, h("div", {}, h("b", {}, "Icon"), h("p.hint", {}, "Any picture. BasaltOS crops it square and makes it the 64\u00d764 icon players see next to the server."),
+        h("div.row", {}, h("button", { type: "button", onclick: () => file.click() }, g.icon ? "Change icon" : "Choose a picture"), remove, file))));
+  }).catch(x => sec.replaceChildren(h("h2", {}, "Game settings"), h("p.error", {}, x.message)));
+  return sec;
 }

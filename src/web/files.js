@@ -2,15 +2,40 @@
 
 // The file browser and editor of one server.
 
-// upload sends a file and reports progress, which fetch cannot do.
+// upload sends a file and reports progress, which fetch cannot do. Each one
+// shows in a corner of the page with a Cancel button, whichever page it was
+// started from, and leaving the page while one runs asks first.
+const uploading = new Set();
+addEventListener("beforeunload", e => { if (uploading.size) e.preventDefault(); });
+
+function uploadsBox() {
+  let box = document.getElementById("uploads");
+  if (!box) { box = h("div", { id: "uploads", role: "status" }); document.body.append(box); }
+  return box;
+}
+
 function upload(method, path, file, progress) {
   return new Promise((ok, fail) => {
     const x = new XMLHttpRequest();
+    const label = h("span", {}, "Uploading " + file.name), bar = h("progress", { max: 100, value: 0 });
+    const row = h("div.upload", {}, label, bar, h("button.small", { type: "button", onclick: () => x.abort() }, "Cancel"));
+    uploadsBox().append(row);
+    uploading.add(x);
+    const end = () => { uploading.delete(x); row.remove(); };
     x.open(method, "/api" + path);
     x.setRequestHeader("X-Basalt", "1");
-    x.upload.onprogress = e => { if (e.lengthComputable && e.total) progress(Math.round(e.loaded / e.total * 100)); };
-    x.onerror = () => fail(new Error("The upload was interrupted."));
+    x.upload.onprogress = e => {
+      if (!e.lengthComputable || !e.total) return;
+      const p = Math.round(e.loaded / e.total * 100);
+      bar.value = p;
+      setText(label, (p === 100 ? "Finishing " : "Uploading ") + file.name + (p === 100 ? "" : ", " + p + "%"));
+      progress(p);
+    };
+    // The machine removes the half-written file when the upload stops.
+    x.onabort = () => { end(); fail(Object.assign(new Error("The upload of " + file.name + " was cancelled."), { cancelled: true })); };
+    x.onerror = () => { end(); fail(new Error("The upload was interrupted.")); };
     x.onload = () => {
+      end();
       if (x.status === 200) { try { return ok(JSON.parse(x.responseText)); } catch { return ok(null); } }
       let text = "";
       try { text = JSON.parse(x.responseText).error; } catch { /* not ours */ }
@@ -176,23 +201,25 @@ function filesTab(body, server, path) {
   const folder = list => {
     const files = h("input", { type: "file", multiple: true, hidden: true }), tree = h("input", { type: "file", webkitdirectory: true, hidden: true });
     const send = async items => { // [path, file] pairs
-      let replace = false;
+      let replace = false, sent = 0;
       try {
         const made = new Set();
         for (const [name] of items) name.split("/").slice(0, -1).forEach((_, i, p) => made.add(p.slice(0, i + 1).join("/")));
         for (const d of made) await api("POST", url("/folder", joinPath(path, d)));
         for (const [i, [name, file]] of items.entries()) {
-          const go = () => upload("PUT", url("/upload", joinPath(path, name)) + (replace ? "&replace=1" : ""), file,
-            p => toast("Uploading " + name + ", " + p + "%" + (items.length > 1 ? " (" + (i + 1) + " of " + items.length + ")" : "")));
+          const go = () => upload("PUT", url("/upload", joinPath(path, name)) + (replace ? "&replace=1" : ""), file, () => {});
           try { await go(); } catch (e) {
             if (e.status !== 412) throw e;
             if (!await ask("Replace files?", name + " is already there. Replace it" + (items.length > 1 ? ", and any others that are too?" : "?"), "Replace")) { toast("Upload stopped"); break; }
             replace = true;
             await go();
           }
+          sent++;
           if (i === items.length - 1) toast(items.length === 1 ? name + " uploaded" : items.length + " files uploaded");
         }
-      } catch (e) { toast(e.message); }
+      } catch (e) {
+        toast(e.cancelled && items.length > 1 ? "Upload stopped. " + sent + " of " + items.length + " files got there." : e.message);
+      }
       if (me === visit) open();
     };
     files.addEventListener("change", () => send([...files.files].map(f => [f.name, f])));
@@ -208,7 +235,7 @@ function filesTab(body, server, path) {
         if (!await ask("Use " + file.name + " as the world?", worldText, "Upload and use")) return;
         // Its own name, so the console names it; another if that's taken.
         let name = file.name.replace(/[\/\\\x00-\x1f]/g, "-").replace(/^\.+/, "") || "world.zip";
-        const put = () => upload("PUT", url("/upload", name), file, p => toast("Uploading " + file.name + ", " + p + "%"));
+        const put = () => upload("PUT", url("/upload", name), file, () => {});
         try { await put(); } catch (e) {
           if (e.status !== 412) throw e;
           name = "uploaded-" + Date.now() + "-" + name;
