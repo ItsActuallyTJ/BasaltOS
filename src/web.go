@@ -308,6 +308,7 @@ func (a *App) routes() http.Handler {
 
 	a.moreRoutes(mux)
 	a.peopleRoutes(mux)
+	a.archiveRoutes(mux)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()

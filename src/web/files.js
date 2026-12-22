@@ -22,10 +22,19 @@ function upload(method, path, file, progress) {
 
 const joinPath = (a, b) => a ? a + "/" + b : b;
 const fileSize = n => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(0) + " KB" : gb(Math.round(n / 1048576));
+const isArchive = name => /\.(zip|tar\.gz|tgz|tar)$/i.test(name);
 const editable = f => f.size <= 1048576 && !/\.(jar|zip|gz|dat|dat_old|mca|mcc|nbt|png|jpg|db|sqlite|lock|disabled)$/i.test(f.name);
 
 function filesTab(body, server, path) {
   const base = serverPath(server.id) + "/files", me = visit;
+  // useWorld swaps the server's world for the one in an archive in its folder.
+  const useWorld = async (p, remove) => {
+    await api("POST", serverPath(server.id) + "/world?path=" + encodeURIComponent(p) + (remove ? "&remove=1" : ""));
+    toast("Putting in the new world. The console shows how it's going.");
+    location.hash = "#/server/" + server.id + "/console";
+  };
+  const worldText = "BasaltOS backs the server up first, then swaps its world for the one in the archive. The old world's nether and end go too, since they wouldn't match. " +
+    "The server has to be stopped. A world zipped from .minecraft/saves works as it is.";
   const url = (kind, p) => base + kind + "?path=" + encodeURIComponent(p);
   const link = p => "#/server/" + server.id + "/files" + p.split("/").filter(Boolean).map(x => "/" + encodeURIComponent(x)).join("");
 
@@ -69,6 +78,27 @@ function filesTab(body, server, path) {
       if (me === visit) open();
     };
     files.addEventListener("change", () => send([...files.files].map(f => [f.name, f])));
+    // A world arrives as an archive, is put in place, and the archive goes.
+    const world = h("input", { type: "file", accept: ".zip,.tar.gz,.tgz,.tar", hidden: true });
+    world.addEventListener("change", async () => {
+      const file = world.files[0];
+      world.value = "";
+      if (!file) return;
+      try {
+        const s = (await api("GET", "/overview")).servers.find(x => x.id === server.id);
+        if (s && !["stopped", "crashed"].includes(s.status)) throw new Error("Stop the server first. A world can't be swapped while it's being played.");
+        if (!await ask("Use " + file.name + " as the world?", worldText, "Upload and use")) return;
+        // Its own name, so the console names it; another if that's taken.
+        let name = file.name.replace(/[\/\\\x00-\x1f]/g, "-").replace(/^\.+/, "") || "world.zip";
+        const put = () => upload("PUT", url("/upload", name), file, p => toast("Uploading " + file.name + ", " + p + "%"));
+        try { await put(); } catch (e) {
+          if (e.status !== 412) throw e;
+          name = "uploaded-" + Date.now() + "-" + name;
+          await put();
+        }
+        await useWorld(name, true);
+      } catch (e) { toast(e.message); }
+    });
     tree.addEventListener("change", () => send([...tree.files].map(f => [f.webkitRelativePath || f.name, f])));
 
     const row = f => {
@@ -76,7 +106,18 @@ function filesTab(body, server, path) {
       const name = f.dir || editable(f) ? h("a", { href: link(p) }, f.name) : h("span", {}, f.name);
       return h("tr", {}, h("td.name", {}, h(f.dir ? "i.dir" : "i.file"), name, f.managed && h("span.hint", {}, " looked after by BasaltOS")),
         h("td", {}, f.dir ? "" : fileSize(f.size)), h("td", {}, new Date(f.modified).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })),
-        h("td.do", {}, !f.dir && h("a.button.small", { href: "/api" + url("/download", p), download: f.name }, "Download"),
+        h("td.do", {}, h("a.button.small", { href: "/api" + url(f.dir ? "/zip" : "/download", p), download: f.dir ? f.name + ".zip" : f.name,
+          title: f.dir ? "Download this folder as a .zip" : null }, "Download"),
+          !f.dir && isArchive(f.name) && h("button.small", {
+            onclick: async () => {
+              toast("Unpacking " + f.name);
+              try { const r = await api("POST", url("/unpack", p)); toast("Unpacked into " + r.folder.split("/").pop()); open(); }
+              catch (e) { toast(e.message); }
+            },
+          }, "Unpack"),
+          !f.dir && isArchive(f.name) && h("button.small", {
+            onclick: () => confirmBox("Use " + f.name + " as the world?", worldText, "Use as the world", false, () => useWorld(p, false)),
+          }, "Use as the world"),
           !f.managed && h("button.small", {
             onclick: () => askText("Rename " + f.name, "New name", f.name, "Rename", async to => {
               if (to.includes("/")) throw new Error("A name can't contain a slash.");
@@ -92,7 +133,9 @@ function filesTab(body, server, path) {
     const create = (title, action, run) => h("button", { onclick: () => askText(title, "Name", "", action, async n => { if (n.includes("/")) throw new Error("A name can't contain a slash."); await run(joinPath(path, n)); }) }, title);
     const drop = h("div.drop", {}, h("div.row.filebar", {}, h("button.primary", { onclick: () => files.click() }, "Upload files"), h("button", { onclick: () => tree.click() }, "Upload folder"),
       create("New folder", "Create", async p => { await api("POST", url("/folder", p)); open(); }),
-      create("New file", "Create", async p => { await api("PUT", url("/text", p), { text: "", modified: 0 }); location.hash = link(p); }), files, tree),
+      create("New file", "Create", async p => { await api("PUT", url("/text", p), { text: "", modified: 0 }); location.hash = link(p); }),
+      !path && h("button", { onclick: () => world.click(), title: "A .zip of a world, such as one from .minecraft/saves" }, "Upload a world"),
+      h("a.button", { href: "/api" + url("/zip", path || "."), download: (path.split("/").pop() || server.name) + ".zip" }, "Download as .zip"), files, tree, world),
       !list.length ? h("p.hint", {}, "This folder is empty. Drop files here to upload them.") :
         h("div.scroll", {}, h("table", {}, h("thead", {}, h("tr", {}, ["Name", "Size", "Changed", ""].map(t => h("th", {}, t)))), h("tbody", {}, list.map(row)))));
     drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
