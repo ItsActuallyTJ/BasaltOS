@@ -179,6 +179,7 @@ var routeNeeds = map[string]need{
 	"PUT /api/servers/{id}/files/text":           needAdmin,
 	"PUT /api/servers/{id}/files/upload":         needAdmin,
 	"POST /api/servers/{id}/files/unpack":        needAdmin,
+	"GET /api/servers/{id}/files/archive":        needAdmin,
 	"GET /api/servers/{id}/files/zip":            needAdmin,
 	"POST /api/servers/{id}/world":               needAdmin,
 	"GET /api/servers/{id}/addons":               needAdmin,
