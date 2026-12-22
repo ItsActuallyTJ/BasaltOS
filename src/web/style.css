@@ -298,3 +298,48 @@ ul.folders { max-height: 50vh; overflow: auto; margin: .6rem 0; min-width: min(2
 ul.folders button.link { display: flex; align-items: center; width: 100%; text-align: left; background: none; border: 0; padding: .45rem .2rem; cursor: pointer; font: inherit; color: inherit; }
 ul.folders button.link:hover, ul.folders button.link:focus-visible { background: var(--fog-light); }
 ul.folders i.dir { display: inline-block; width: 1rem; height: .75rem; margin-right: .6rem; background: var(--lichen); clip-path: polygon(0 0, 40% 0, 50% 18%, 100% 18%, 100% 100%, 0 100%); }
+
+/* Phones and other touch screens: targets a finger can hit, and no zooming
+   in when a box is tapped (phones zoom on text smaller than 16 px). */
+label.pickbox { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+@media (max-width: 42rem), (pointer: coarse) {
+  button, .button { min-height: 44px; }
+  .small { padding-block: .55rem; }
+  .top a, .top button { min-height: 44px; display: inline-flex; align-items: center; }
+  .tabs a { padding: .7rem 0; }
+  input, select, textarea { font-size: 16px; }
+  input[type=checkbox], input[type=radio] { width: 1.35rem; height: 1.35rem; }
+  label.pickbox { min-width: 44px; min-height: 44px; margin: -.45rem 0 -.45rem -.5rem; }
+  .crumbs a { display: inline-block; padding: .55rem 0; }
+  .check, .choice { min-height: 44px; }
+}
+@media (max-width: 42rem) {
+  .row { flex-wrap: wrap; }
+  dialog { padding: 1.2rem; width: calc(100vw - 1.5rem); max-height: calc(100dvh - 1.5rem); }
+  #toast { left: 1rem; right: 1rem; }
+
+  /* Files: each row a small card, name first and its buttons under it. */
+  table.files thead th:not(.pick) { display: none; }
+  table.files thead tr { display: block; }
+  table.files th.pick { display: block; width: auto; border-bottom: 2px solid var(--rock); }
+  table.files th.pick label::after { content: "Select all"; margin-left: .5rem; font-weight: 400; }
+  table.files tbody tr { display: grid; grid-template-columns: 2.75rem minmax(0, 1fr) auto; column-gap: .2rem; padding: .45rem 0; border-bottom: 1px solid var(--line); }
+  table.files td { border: 0; padding: 0; width: auto; min-width: 0; }
+  table.files td.pick { grid-row: 1 / span 2; }
+  table.files td.name { align-self: center; padding: .55rem 0; }
+  table.files td.size { align-self: center; padding-left: .4rem; color: var(--rock-mid); font-size: .9rem; }
+  table.files td.when { grid-column: 2 / -1; color: var(--rock-mid); font-size: .9rem; }
+  table.files td.do { grid-column: 2 / -1; text-align: left; white-space: normal; display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .4rem; }
+  table.files td.do > * { margin: 0; }
+  .scroll:has(table.files) { overflow: visible; }
+
+
+  /* Backups: date and size on one line, the buttons under them. */
+  table.list tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .15rem .8rem; padding: .7rem 0; border-bottom: 1px solid var(--line); }
+  table.list td { border: 0; padding: 0; }
+  table.list td.num { grid-column: 2; grid-row: 1; }
+  table.list td.actions { grid-column: 1 / -1; text-align: left; white-space: normal; display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .4rem; }
+  table.list td.actions > * { margin: 0; }
+
+  .log { height: 60dvh; font-size: .8rem; padding: .7rem; }
+}

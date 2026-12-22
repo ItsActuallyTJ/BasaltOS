@@ -195,7 +195,6 @@ copy of the game.
 
 **Easier for new owners** ([v0.5](https://github.com/ItsActuallyTJ/BasaltOS/milestone/6))
 - [ ] A first-run checklist
-- [ ] Every page working well on a phone
 
 **Plugins and mods that stay current** ([milestone](https://github.com/ItsActuallyTJ/BasaltOS/milestone/7))
 - [ ] Update plugins and mods from Modrinth in one press
