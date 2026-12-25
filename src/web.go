@@ -116,6 +116,7 @@ func runDaemon(cfg Config) error {
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer cancel()
+	a.mgr.recoverRebuilds() // before anything starts on a half-made folder
 	go a.mgr.startWanted()
 	go a.mgr.pollPlayers(ctx)
 	go a.stats.run(ctx, a.mgr)
