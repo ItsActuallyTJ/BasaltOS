@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -312,6 +313,46 @@ func (b *Backups) replace(sb *storedBackup) error {
 
 type rebuildWords struct{ doing, start, failed, done string }
 
+// rebuildMarker sits beside a server's folder while it's rebuilt.
+const rebuildMarker = ".rebuilding"
+
+// recoverRebuilds finishes what a power cut interrupted, before any server
+// starts. A rebuild whose token reached the settings finished, so only its
+// leftover old folder goes. Otherwise the folder may be half unpacked, so
+// the old one is put back, and the console says so.
+func (m *Manager) recoverRebuilds() {
+	markers, _ := filepath.Glob(filepath.Join(m.cfg.DataDir, "servers", "*"+rebuildMarker))
+	for _, marker := range markers {
+		dir := strings.TrimSuffix(marker, rebuildMarker)
+		id := filepath.Base(dir)
+		token, _ := os.ReadFile(marker)
+		aside := dir + ".before-restore"
+		s := m.store.server(id)
+		if s != nil && s.Rebuilt != "" && s.Rebuilt == string(token) {
+			os.RemoveAll(aside)
+			os.Remove(marker)
+			continue
+		}
+		if _, err := os.Lstat(aside); err != nil {
+			os.Remove(marker) // cut off before the old folder was moved: nothing changed
+			continue
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			log.Printf("recover %s: %v", id, err)
+			continue
+		}
+		if err := os.Rename(aside, dir); err != nil {
+			log.Printf("recover %s: %v", id, err)
+			continue
+		}
+		os.Remove(marker)
+		log.Printf("recover %s: a restore was cut short, so the server was put back as it was", id)
+		if l := m.get(id); l != nil {
+			l.addLine("[BasaltOS] The last restore or version change was cut short, so the server was put back as it was before. Its backup from just before is on the Backups page.")
+		}
+	}
+}
+
 // rebuild makes a server's folder afresh from a backup, with the server files
 // in art, and starts it again if it was running. The old folder stays until
 // the new one is complete, and comes back if anything fails. apply records
@@ -334,7 +375,16 @@ func (b *Backups) rebuild(s *ServerConfig, l *Live, next *ServerConfig, art *Art
 	dir := b.cfg.serverDir(s.ID)
 	aside := dir + ".before-restore"
 	os.RemoveAll(aside) // from an earlier restore that was cut short
+	// The marker says a rebuild is under way. Its token goes into the
+	// settings in the same write that records the rebuild, so after a power
+	// cut recoverRebuilds can tell a finished one from a half-made folder.
+	token := randomID()
+	marker := dir + rebuildMarker
+	if err := writeFileAtomic(marker, []byte(token), 0o600); err != nil {
+		return err
+	}
 	if err := os.Rename(dir, aside); err != nil && !errors.Is(err, os.ErrNotExist) {
+		os.Remove(marker)
 		return err
 	}
 	l.set(Installing, "")
@@ -344,6 +394,8 @@ func (b *Backups) rebuild(s *ServerConfig, l *Live, next *ServerConfig, art *Art
 		os.RemoveAll(dir)
 		if rerr := os.Rename(aside, dir); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
 			log.Printf("rebuild: putting the old folder back: %v", rerr)
+		} else {
+			os.Remove(marker)
 		}
 		l.set(Stopped, "")
 		l.addLine("[BasaltOS] " + w.failed + ", so the server is as it was: " + err.Error())
@@ -355,8 +407,12 @@ func (b *Backups) rebuild(s *ServerConfig, l *Live, next *ServerConfig, art *Art
 	err = b.store.updateServer(s.ID, func(c *ServerConfig) {
 		apply(c)
 		c.Build, c.Channel, c.Java, c.Flags, c.Installed = art.Build, art.Channel, art.Java, art.Flags, true
+		c.Rebuilt = token
 	})
-	os.RemoveAll(aside)
+	if err == nil {
+		os.Remove(marker)
+		os.RemoveAll(aside)
+	}
 	l.set(Stopped, "")
 	l.addLine("[BasaltOS] " + w.done)
 	if err == nil && wasRunning {

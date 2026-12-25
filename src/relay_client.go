@@ -202,7 +202,11 @@ func (r *Relays) session(ctx context.Context, id string, w *relayWant) error {
 		return err
 	}
 	defer c.Close()
-	go func() { <-ctx.Done(); c.Close() }()
+	// Closing the connection when the server stops unblocks every read. A
+	// goroutine waiting for that would outlive each reconnect, so the wait
+	// is dropped when the session ends.
+	stop := context.AfterFunc(ctx, func() { c.Close() })
+	defer stop()
 	rc := newRelayConn(c)
 	if err := rc.send(relayMsg{Op: "hello", Version: relayProtocol, Token: w.token, Ask: w.ask, Bedrock: w.bedrock}); err != nil {
 		return err

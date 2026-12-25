@@ -17,6 +17,7 @@ import (
 	"net"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -598,5 +599,32 @@ func TestSetRelayName(t *testing.T) {
 	}
 	if c := a.store.server("s"); c.RelayAsk != "" || c.RelayToken != "" || c.RelayName != "" {
 		t.Errorf("a random address wasn't arranged: %+v", c)
+	}
+}
+
+// Each session that ends while the server still runs mustn't leave anything
+// behind, or a box on a shaky connection collects goroutines (#117).
+func TestRelaySessionsLeaveNothingBehind(t *testing.T) {
+	r := &Relays{runs: map[string]*relayState{}}
+	r.dial = func(ctx context.Context) (net.Conn, error) {
+		a, b := net.Pipe()
+		go func() { io.Copy(io.Discard, b); b.Close() }() // reads the hello, then the relay is gone
+		go func() { time.Sleep(time.Millisecond); b.Close() }()
+		return a, nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	before := runtime.NumGoroutine()
+	for i := 0; i < 50; i++ {
+		if err := r.session(ctx, "s", &relayWant{}); err == nil {
+			t.Fatal("a session with no relay worked")
+		}
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for runtime.NumGoroutine() > before+5 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := runtime.NumGoroutine(); n > before+5 {
+		t.Errorf("%d goroutines before 50 sessions, %d after", before, n)
 	}
 }

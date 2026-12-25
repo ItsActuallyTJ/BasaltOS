@@ -333,6 +333,9 @@ func TestRestoreReplacesAndCanBeUndone(t *testing.T) {
 	if c := a.store.server("s"); c.Version != "1.21.4" || c.Build != "99" || !c.Installed {
 		t.Errorf("settings after restore: %+v", c)
 	}
+	if _, err := os.Stat(dir + rebuildMarker); err == nil || a.store.server("s").Rebuilt == "" {
+		t.Error("a finished restore left its marker, or didn't record its token")
+	}
 	if _, err := os.Stat(dir + ".before-restore"); err == nil {
 		t.Error("the old folder was left behind")
 	}
@@ -556,5 +559,50 @@ func TestChangedSince(t *testing.T) {
 	os.Chtimes(filepath.Join(a.cfg.serverDir("s"), "logs/latest.log"), future, future)
 	if a.backups.changedSince("s", time.Now().Add(-time.Minute)) {
 		t.Error("a new log line counted as a change")
+	}
+}
+
+// A power cut during a rebuild leaves the old folder aside. At start-up a
+// half-made folder goes and the old one comes back; a finished rebuild only
+// loses its leftover (#100).
+func TestRecoverRebuilds(t *testing.T) {
+	a := backupRig(t)
+	dir := a.cfg.serverDir("s")
+	put := func(p, body string) {
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(body), 0o644)
+	}
+	read := func(p string) string { b, _ := os.ReadFile(p); return string(b) }
+	gone := func(p string) bool { _, err := os.Lstat(p); return os.IsNotExist(err) }
+
+	// Cut off while unpacking: the settings never got the token.
+	os.Rename(dir, dir+".before-restore")
+	put(filepath.Join(dir, "world", "half.mca"), "half")
+	os.WriteFile(dir+rebuildMarker, []byte("token1"), 0o600)
+	a.mgr.recoverRebuilds()
+	if read(filepath.Join(dir, "world", "level.dat")) != "level" || !gone(filepath.Join(dir, "world", "half.mca")) {
+		t.Error("the old folder wasn't put back")
+	}
+	if !gone(dir+".before-restore") || !gone(dir+rebuildMarker) {
+		t.Error("leftovers after putting the old folder back")
+	}
+	if lines := strings.Join(a.mgr.get("s").tail(10), "\n"); !strings.Contains(lines, "was cut short") {
+		t.Errorf("the console doesn't say what happened: %q", lines)
+	}
+
+	// Cut off after the settings were written: the new folder stays.
+	put(dir+".before-restore/world/level.dat", "old")
+	os.WriteFile(dir+rebuildMarker, []byte("token2"), 0o600)
+	a.store.updateServer("s", func(c *ServerConfig) { c.Rebuilt = "token2" })
+	a.mgr.recoverRebuilds()
+	if read(filepath.Join(dir, "world", "level.dat")) != "level" || !gone(dir+".before-restore") || !gone(dir+rebuildMarker) {
+		t.Error("a finished rebuild wasn't kept, or its leftovers stayed")
+	}
+
+	// Cut off before the old folder was moved: nothing changed.
+	os.WriteFile(dir+rebuildMarker, []byte("token3"), 0o600)
+	a.mgr.recoverRebuilds()
+	if read(filepath.Join(dir, "world", "level.dat")) != "level" || !gone(dir+rebuildMarker) {
+		t.Error("an untouched folder was changed")
 	}
 }
