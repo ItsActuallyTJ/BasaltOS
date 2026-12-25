@@ -61,6 +61,9 @@ hosting bill.
 - **Bedrock players too.** Friends on phones, tablets and Windows can join
   Paper, Purpur, Fabric and NeoForge servers. Tick one box and BasaltOS adds
   Geyser and Floodgate.
+- **A web map and voice chat in one press.** Add BlueMap to see the world as a
+  map in any browser at home, or Simple Voice Chat so players can talk in the
+  game. BasaltOS opens their ports only while the server runs.
 - **Know what's going on.** Live console, players online, tick speed, processor,
   memory and network, with graphs of the last day and week. Paste in a Discord
   webhook to get a message when a server crashes, a backup fails, the disk is

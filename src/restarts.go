@@ -28,6 +28,7 @@ var defaultCrashRule = crashRule{tries: 3, window: 10 * time.Minute, wait: 10 * 
 // started again, unless it keeps crashing.
 func (m *Manager) afterExit(id string, done chan struct{}) {
 	<-done
+	m.serverUp(id, false)
 	l := m.get(id)
 	s := m.store.server(id)
 	if l == nil || s == nil {

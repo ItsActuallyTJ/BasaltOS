@@ -78,7 +78,7 @@ function joinAddress(port) {
 // BasaltOS Relay. One choice, the same on the new-server page and in settings.
 const reaches = [
   ["home", "Only my home network", "Players on your Wi-Fi or cable can join. Nothing is opened to the internet."],
-  ["router", "Through my router", "While the server runs, BasaltOS asks your router to forward its port. Friends join at your home's address. Only the game port is forwarded."],
+  ["router", "Through my router", "While the server runs, BasaltOS asks your router to forward its port. Friends join at your home's address. Only the game port is forwarded, plus voice chat's if you add it."],
   ["relay", "Through BasaltOS Relay (free)", "Friends join at an address like mossy-otter.play.basaltos.app, or one you choose. Works behind any router. Up to 10 players at once and 50 GB a month. The relay sees players' addresses; Minecraft encrypts the game itself."],
 ];
 const reachOf = s => s.relay ? "relay" : s.public ? "router" : "home";

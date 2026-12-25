@@ -30,11 +30,13 @@ async function serverPage(id, tab, rest) {
   }, label);
   const startB = act("start", "Start", ".primary", "Starting"), stopB = act("stop", "Stop", "", "Saving the world and stopping"),
     againB = act("restart", "Restart", "", "Saving the world and restarting");
+  // The web map opens on the address this page was opened on, at its own port.
+  const mapB = h("a.button", { target: "_blank", rel: "noopener", hidden: true }, "Map");
   const changed = h("p.changed", { hidden: true }, "Restart the server to use your changes.");
   const body = h("div.tabbody");
 
   shell(first.name, h("a.back", { href: "#/" }, "Back to servers"),
-    h("div.serverhead", {}, h("div", {}, h("h1", {}, first.name), kind, state), h("div.actions", {}, startB, againB, stopB)),
+    h("div.serverhead", {}, h("div", {}, h("h1", {}, first.name), kind, state), h("div.actions", {}, mapB, startB, againB, stopB)),
     notice, changed,
     h("nav.tabs", { ariaLabel: "Server pages" }, tabs.map(([t, label]) => h("a", { href: "#/server/" + id + "/" + t, "aria-current": t === tab ? "page" : null }, label))),
     body);
@@ -54,6 +56,8 @@ async function serverPage(id, tab, rest) {
     startB.hidden = !["stopped", "crashed"].includes(s.status);
     stopB.hidden = !["running", "starting"].includes(s.status);
     againB.hidden = s.status !== "running";
+    mapB.hidden = !(s.map && s.mapReady && s.status === "running");
+    if (s.map) mapB.href = "http://" + location.hostname + ":" + s.map.port + "/";
     onState(s, o.system);
   });
 }
@@ -681,6 +685,8 @@ function settingsTab(body, server) {
     h("p.hint", {}, "In Bedrock, they choose Play, Servers, Add Server, and type this machine's address and the server's port. " +
       "Their names start with a dot, so add them to the whitelist as .Name. They can join at home, through your router, over Tailscale or through BasaltOS Relay, which gives them a port of their own."));
 
+  const mv = mapVoiceSections(server);
+
   // Who can join
   const pubState = h("p.hint");
   let reach = reachOf(server);
@@ -730,6 +736,7 @@ function settingsTab(body, server) {
   body.append(basics,
     h("section", {}, h("h2", {}, "Who can join"), choice, pubState, relayForm, proxyBox),
     bedSection || "",
+    ...mv.nodes,
     h("section", {}, h("h2", {}, "Extra ports"),
       h("p", {}, "Some plugins listen on a port of their own, such as web maps and voice chat. It stays closed to other computers until you open it here."),
       found, rows, perr, vm,
@@ -786,6 +793,7 @@ function settingsTab(body, server) {
     relayForm.hidden = proxyBox.hidden = reachOf(s) !== "relay";
     if (document.activeElement !== proxyOn) proxyOn.checked = !!s.relayProxy;
     if (document.activeElement !== bedOn && !bedOn.disabled) bedOn.checked = !!s.bedrock;
+    mv.update(s);
     if (!relayIn.dataset.dirty && document.activeElement !== relayIn) relayIn.value = s.relayAsk || s.relayName || "";
     const n = internetText(s);
     setText(pubState, reachOf(s) === "home" ? "" : !n ? "Friends outside your home can join while the server runs." :
@@ -795,6 +803,126 @@ function settingsTab(body, server) {
     del.title = del.disabled ? "Stop the server first" : "";
     vm.hidden = !(sys.address || sys.behindNAT);
     setText(vm, "This is a virtual machine, so it also has to be told to pass the port on: start it with VM_PORTS=\"8123\" scripts/run-vm.sh, using your own port.");
+  };
+}
+
+// mapVoiceSections adds the web map (BlueMap) and voice chat (Simple Voice
+// Chat), each with one press. Their ports open only while the server runs.
+function mapVoiceSections(server) {
+  const path = serverPath(server.id);
+  const mapKind = ["paper", "purpur", "fabric", "neoforge", "forge"].includes(server.kind);
+  if (!mapKind && server.kind !== "quilt") return { nodes: [], update: () => {} };
+
+  // A checkbox that adds or removes one of them, saying what's happening.
+  const toggle = (box, note, url, busy, said) => box.addEventListener("change", async () => {
+    const want = box.checked;
+    box.disabled = true;
+    setText(note, busy(want));
+    try { await api("PUT", url, { on: want }); toast(said(want)); } catch (x) { box.checked = !want; toast(x.message); }
+    box.disabled = false;
+    setText(note, "");
+  });
+  // A clash, and a button that moves it to a free port.
+  const clashRow = (url, what) => {
+    const text = h("p.error"), move = h("button");
+    let free = 0;
+    move.addEventListener("click", async () => {
+      try { await api("PUT", url, { port: free }); toast(cap(what) + " moves to port " + free + " when the server next starts"); } catch (x) { toast(x.message); }
+    });
+    const row = h("div", { hidden: true }, text, h("div.row", {}, move));
+    row.show = p => {
+      row.hidden = !p || !p.clash;
+      if (row.hidden) return;
+      free = p.free;
+      setText(text, "Port " + p.port + " is already taken by " + p.clash + ", so " + what + " can't use it while that runs too.");
+      move.hidden = !p.free;
+      setText(move, "Move " + what + " to port " + p.free);
+    };
+    return row;
+  };
+
+  const nodes = [];
+  let mapUpdate = () => {};
+  if (!mapKind) {
+    nodes.push(h("section", {}, h("h2", {}, "Web map"), h("p.hint", {}, "BlueMap has no build for Quilt, so Quilt servers can't have a web map. It works on Paper, Purpur, Fabric, NeoForge and Forge servers.")));
+  } else {
+    const mapOn = h("input", { type: "checkbox", checked: !!server.map }), mapNote = h("p.hint");
+    toggle(mapOn, mapNote, path + "/map", w => w ? "Downloading BlueMap from Modrinth..." : "Removing BlueMap...",
+      w => w ? "BlueMap added" : "BlueMap removed. Its port is closed.");
+    const agree = h("button.primary", {
+      onclick: async () => {
+        agree.disabled = true;
+        try { await api("POST", path + "/map/accept"); toast("Agreed. BlueMap starts drawing when the server next starts."); } catch (x) { toast(x.message); }
+        agree.disabled = false;
+      },
+    }, "I agree, let BlueMap download it");
+    const terms = h("div.terms", {}, h("p", {}, h("b", {}, "One more step: BlueMap's download terms")),
+      h("p", {}, "To draw the blocks, BlueMap downloads a Minecraft client file from Mojang's servers, and asks you to agree to that first. " +
+        "By agreeing, you accept Mojang's EULA, confirm you own Minecraft: Java Edition, and agree that BlueMap downloads that file for this server. Until then the map stays blank."),
+      h("div.row", {}, h("a", { href: "https://account.mojang.com/documents/minecraft_eula", target: "_blank", rel: "noopener" }, "Mojang's EULA"),
+        h("a", { href: "https://bluemap.bluecolored.de/wiki/getting-started/Installation.html", target: "_blank", rel: "noopener" }, "BlueMap's own guide")),
+      h("div.row", {}, agree));
+    const whereText = h("span"), whereLink = h("a", { target: "_blank", rel: "noopener" });
+    const where = h("p.hint", {}, whereText, whereLink);
+    const clash = clashRow(path + "/map/port", "the map");
+    const routerOn = h("input", { type: "checkbox" });
+    routerOn.addEventListener("change", async () => {
+      const want = routerOn.checked;
+      try {
+        await api("PUT", path + "/map/router", { on: want });
+        toast(want ? "The map is forwarded through your router while the server runs" : "The map works at home only");
+      } catch (x) { routerOn.checked = !want; toast(x.message); }
+    });
+    const routerBox = h("label.check", { hidden: true }, routerOn, h("span", {}, "Also forward the map through my router",
+      h("span.hint", {}, "Off unless you turn it on. Anyone who has your home's address could then see the whole world on the map, with everyone's builds and bases.")));
+    const outside = h("p.hint", { hidden: true });
+    const relay = h("p.hint", { hidden: true }, "BasaltOS Relay only carries the game, so the map works at home, over Tailscale, or through your router.");
+    const body = h("div", { hidden: true }, terms, where, clash, routerBox, outside, relay);
+    nodes.push(h("section", {}, h("h2", {}, "Web map"),
+      h("label.check", {}, mapOn, h("span", {}, "Show the world as a map in a browser", h("span.hint", {},
+        "BasaltOS adds BlueMap from Modrinth. Anyone on your home network can open the map while the server runs."))),
+      mapNote, body));
+    mapUpdate = s => {
+      if (document.activeElement !== mapOn && !mapOn.disabled) mapOn.checked = !!s.map;
+      body.hidden = !s.map;
+      if (!s.map) return;
+      terms.hidden = !!s.mapReady;
+      const url = "http://" + location.hostname + ":" + s.map.port + "/";
+      setText(whereText, s.status === "running" && s.mapReady ? "Open the map at " : "While the server runs, the map is at ");
+      setText(whereLink, url);
+      whereLink.href = url;
+      clash.show(s.map);
+      routerBox.hidden = reachOf(s) !== "router";
+      if (document.activeElement !== routerOn) routerOn.checked = !!s.mapRouter;
+      const out = s.public && s.mapRouter && s.internet && s.internet.mapAddress;
+      outside.hidden = !out;
+      setText(outside, out ? "Friends outside your home open the map at " + out : "");
+      relay.hidden = reachOf(s) !== "relay";
+    };
+  }
+
+  const voiceOn = h("input", { type: "checkbox", checked: !!server.voice }), voiceNote = h("p.hint");
+  toggle(voiceOn, voiceNote, path + "/voice", w => w ? "Downloading Simple Voice Chat from Modrinth..." : "Removing Simple Voice Chat...",
+    w => w ? "Voice chat works after the next restart" : "Voice chat removed. Its port is closed.");
+  const vWhere = h("p.hint"), vClash = clashRow(path + "/voice/port", "voice chat");
+  const vRelay = h("p.hint", { hidden: true }, "BasaltOS Relay doesn't carry voice chat yet. For now it works at home and through your router.");
+  const vBody = h("div", { hidden: true }, vWhere, vClash, vRelay);
+  nodes.push(h("section", {}, h("h2", {}, "Voice chat"),
+    h("label.check", {}, voiceOn, h("span", {}, "Let players talk to each other in the game", h("span.hint", {},
+      "BasaltOS adds Simple Voice Chat from Modrinth. Each player also needs Simple Voice Chat in their own game to talk."))),
+    voiceNote, vBody));
+
+  return {
+    nodes, update: s => {
+      mapUpdate(s);
+      if (document.activeElement !== voiceOn && !voiceOn.disabled) voiceOn.checked = !!s.voice;
+      vBody.hidden = !s.voice;
+      if (!s.voice) return;
+      setText(vWhere, "It uses UDP port " + s.voice.port + ", open at home while the server runs" +
+        (reachOf(s) === "router" ? " and forwarded through your router too." : "."));
+      vClash.show(s.voice);
+      vRelay.hidden = reachOf(s) !== "relay";
+    },
   };
 }
 

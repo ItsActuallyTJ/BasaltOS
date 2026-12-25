@@ -379,9 +379,22 @@ type modrinthVersion struct {
 
 var modrinthID = regexp.MustCompile(`^[A-Za-z0-9]{6,12}$`)
 
+// noBuildError says Modrinth has no build of a project for this server.
+// first is true when it is the project asked for, not something it needs.
+type noBuildError struct {
+	word, version string
+	first         bool
+}
+
+func (e *noBuildError) Error() string {
+	return fmt.Sprintf("Something this %s needs has no version for Minecraft %s, so nothing was installed.", e.word, e.version)
+}
+
 // installAddon installs a project and everything it says it cannot run
 // without. Nothing is put in place until every download has been checked.
-func (m *Manager) installAddon(ctx context.Context, s *ServerConfig, project string) ([]string, error) {
+// prefer names loaders to try first for the project itself, for one that
+// publishes a build made for this server's loader beside a more general one.
+func (m *Manager) installAddon(ctx context.Context, s *ServerConfig, project string, prefer ...string) ([]string, error) {
 	k, ok := addonKinds[s.Kind]
 	if !ok {
 		return nil, errNoAddons
@@ -389,8 +402,11 @@ func (m *Manager) installAddon(ctx context.Context, s *ServerConfig, project str
 	if !modrinthID.MatchString(project) {
 		return nil, errUnexpected
 	}
-	v, err := newestAddonVersion(ctx, s, k, project)
+	v, err := newestAddonVersion(ctx, s, k, project, prefer...)
 	if err != nil {
+		if nb := (*noBuildError)(nil); errors.As(err, &nb) {
+			nb.first = true // the project itself, not something it needs
+		}
 		return nil, err
 	}
 	all, err := m.fetchAddons(ctx, s, k, []*modrinthVersion{v}, m.installedProjects(s))
@@ -425,16 +441,27 @@ func closeJars(all []readyJar) {
 }
 
 // newestAddonVersion asks Modrinth for a project's best version for this
-// server's game version and loader.
-func newestAddonVersion(ctx context.Context, s *ServerConfig, k addonKind, project string) (*modrinthVersion, error) {
-	var vs []modrinthVersion
-	q := url.Values{"loaders": {jsonList(k.Loaders...)}, "game_versions": {jsonList(s.Version)}}
-	if err := getJSON(ctx, modrinthAPI+"/project/"+project+"/version?"+q.Encode(), &vs); err != nil {
-		return nil, err
+// server's game version and loader. prefer names loaders to try first, for a
+// project that publishes a build made for this server's loader beside a more
+// general one.
+func newestAddonVersion(ctx context.Context, s *ServerConfig, k addonKind, project string, prefer ...string) (*modrinthVersion, error) {
+	tries := [][]string{k.Loaders}
+	if len(prefer) > 0 {
+		tries = [][]string{prefer, k.Loaders}
 	}
-	v := bestAddonVersion(vs)
+	var v *modrinthVersion
+	for _, loaders := range tries {
+		var vs []modrinthVersion
+		q := url.Values{"loaders": {jsonList(loaders...)}, "game_versions": {jsonList(s.Version)}}
+		if err := getJSON(ctx, modrinthAPI+"/project/"+project+"/version?"+q.Encode(), &vs); err != nil {
+			return nil, err
+		}
+		if v = bestAddonVersion(vs); v != nil {
+			break
+		}
+	}
 	if v == nil {
-		return nil, fmt.Errorf("Something this %s needs has no version for Minecraft %s, so nothing was installed.", k.Word, s.Version)
+		return nil, &noBuildError{k.Word, s.Version, false}
 	}
 	if v.Project == "" {
 		v.Project = project

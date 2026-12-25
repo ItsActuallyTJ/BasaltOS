@@ -70,6 +70,14 @@ type ServerConfig struct {
 	Previous     *VersionChange `json:"previous,omitempty"`
 	EulaAccepted time.Time      `json:"eulaAccepted"`
 	Created      time.Time      `json:"created"`
+	// The web map (BlueMap) and voice chat (Simple Voice Chat) are on while
+	// their project is in Addons. Their ports are read from their own
+	// settings at each start; 0 means the default, and -1 for voice chat
+	// means the game's own port number.
+	MapPort     int  `json:"mapPort,omitempty"`
+	VoicePort   int  `json:"voicePort,omitempty"`
+	MapRouter   bool `json:"mapRouter,omitempty"`   // the person chose to forward the map's port through the router too
+	MapAccepted bool `json:"mapAccepted,omitempty"` // BlueMap's settings say its download terms are accepted
 }
 
 type VersionChange struct {

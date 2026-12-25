@@ -74,6 +74,15 @@ Use the quickest one that covers the change.
   checksums. BasaltOS changes one setting, `clone-remote-port`, so Bedrock
   uses the server's own port number over UDP and no new port is needed
   (`bedrock.go`).
+- **The web map and voice chat are ordinary plugins or mods** too: BlueMap
+  and Simple Voice Chat from Modrinth, checked against its hash, in the
+  game's sandbox. Their ports, read from their own settings at each start,
+  open in `firewallRules` only while the server runs. Through the router,
+  voice chat is forwarded for "Through my router" servers, the map only when
+  the person also turns that on, since it shows the whole world. Neither goes
+  through the relay, which only carries Minecraft. BlueMap's
+  `accept-download` is set only when the person presses the button that says
+  what they agree to, never by BasaltOS on its own (`mapvoice.go`).
 - **Wi-Fi passwords stay private.** iwd keeps the networks it knows in
   `/data/system/wifi`, bound to `/var/lib/iwd`, so updates keep them. Files there
   are 0600, and passwords are checked before they reach a file iwd reads.
@@ -84,8 +93,9 @@ Use the quickest one that covers the change.
   networks" on the System page undoes all three (`setRoam` in `wifi.go`).
 - **Ports are closed by default.** Anything that opens one goes through
   `firewallRules`. The router forwards a port only for a server set to "Through
-  my router", only its game port (over UDP too when Bedrock players can join),
-  and only while it runs (`portmap.go`). BasaltOS talks only to the router itself, never asks the
+  my router", only its game port (over UDP too when Bedrock players can join)
+  and the ports below for the web map and voice chat, and only while it runs
+  (`portmap.go`). BasaltOS talks only to the router itself, never asks the
   whole network, and never uses a service outside the home for this. The game
   account can't connect to the web page at any of the machine's addresses.
 - **Tailscale is the person's, and off by default.** It joins their own
