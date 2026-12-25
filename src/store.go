@@ -61,6 +61,7 @@ type ServerConfig struct {
 	RelayAsk     string            `json:"relayAsk,omitempty"`     // the address the person chose; empty for a random one
 	Addons       map[string]string `json:"addons,omitempty"`       // jar file to Modrinth project
 	RestoredFrom string            `json:"restoredFrom,omitempty"` // the server a backup made this one from
+	Rebuilt      string            `json:"rebuilt,omitempty"`      // the last rebuild that finished, matched against its marker after a power cut
 	// Off so that servers made before this setting existed restart too.
 	CrashRestartOff bool   `json:"crashRestartOff,omitempty"`
 	RestartAt       string `json:"restartAt,omitempty"` // daily, "15:04" in Settings.Zone; empty for never
