@@ -252,6 +252,7 @@ the Release workflow makes a hidden "Test build" draft.
 
 ## Next
 
-The v0.5 milestone, "Easier for new owners", is done. Next come "Plugins and
-mods that stay current" (#70 to #73) and "Run it like a host" (#74 to #76,
-and SFTP in #81). Raspberry Pi 5 (#44) is for later: ask before starting it.
+Still open: older modpacks with Java 8, 11 and 17 (#73), managing the machine
+from outside the home through the relay (#76), and SFTP (#81), whose design
+waits on TJ's answers. Raspberry Pi 5 (#44) is for later: ask before starting
+it.
