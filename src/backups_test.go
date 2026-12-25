@@ -503,3 +503,50 @@ func TestChangedSince(t *testing.T) {
 		t.Error("a new log line counted as a change")
 	}
 }
+
+// Restoring backs the server up first. That backup used to push out the one
+// being restored, which then failed with its archive gone. Here there's a
+// backup on each day of one week, and the oldest is restored the next Monday:
+// the new backup makes it the eighth day, which the keep rules let go.
+func TestRestoreKeepsTheBackupItRestores(t *testing.T) {
+	a := backupRig(t)
+	fakeServerFiles(a)
+	monday := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
+	var stamp string
+	for d := 0; d < 7; d++ {
+		at := monday.AddDate(0, 0, d)
+		a.backups.now = func() time.Time { return at }
+		info, err := a.backups.backup("s", "manual")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d == 0 {
+			stamp = info.Created.Format(stampLayout)
+		}
+	}
+	dir := a.cfg.serverDir("s")
+	os.Remove(filepath.Join(dir, "world/level.dat"))
+	next := monday.AddDate(0, 0, 7)
+	a.backups.now = func() time.Time { return next }
+
+	if err := a.backups.restore("s", stamp, RestoreRequest{Mode: "replace"}); err != nil {
+		t.Fatal(err)
+	}
+	if v := waitIdle(t, a.backups); v.Problem != "" {
+		t.Fatalf("problem: %s", v.Problem)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "world/level.dat")); string(b) != "level" {
+		t.Error("the world wasn't restored")
+	}
+	// The next backup lets it go, as the keep rules say.
+	later := next.Add(time.Hour)
+	a.backups.now = func() time.Time { return later }
+	if _, err := a.backups.backup("s", "manual"); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range a.backups.stored() {
+		if s.stamp == stamp {
+			t.Error("the restored backup is never let go")
+		}
+	}
+}
