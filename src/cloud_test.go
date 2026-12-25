@@ -218,6 +218,10 @@ func TestCloudStaysUnderTheLimit(t *testing.T) {
 	if v := a.backups.view().Cloud; v.Problem != "" || v.UsedMB > 1 {
 		t.Errorf("view: %+v", v)
 	}
+	// Room was made before each upload, so the bucket never went over (#104).
+	if f.peak > 1_000_000 {
+		t.Errorf("the bucket held %d bytes at one point, over the 1 MB limit", f.peak)
+	}
 
 	// A second server that doesn't fit next to the first is reported, not uploaded.
 	addServer(t, a, "t", randomBytes(600_000))

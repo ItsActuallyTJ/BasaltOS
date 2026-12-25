@@ -49,6 +49,21 @@ type fakeS3 struct {
 	fail    func(r *http.Request) *http.Response
 	puts    int
 	gets    int
+	peak    int // the most the bucket ever held, uploads in progress included
+}
+
+// notePeak records how full the bucket is now, if that's the fullest yet.
+func (f *fakeS3) notePeak() {
+	n := 0
+	for _, b := range f.objects {
+		n += len(b)
+	}
+	for _, parts := range f.uploads {
+		for _, b := range parts {
+			n += len(b)
+		}
+	}
+	f.peak = max(f.peak, n)
 }
 
 func newFakeS3(bucket string) *fakeS3 {
@@ -131,12 +146,14 @@ func (f *fakeS3) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 		n, _ := strconv.Atoi(q.Get("partNumber"))
 		parts[n] = body
+		f.notePeak()
 		res := xmlResponse(200, struct{}{})
 		res.Header.Set("ETag", fmt.Sprintf(`"etag-%d"`, n))
 		return res, nil
 	case r.Method == "PUT":
 		f.objects[key] = body
 		f.puts++
+		f.notePeak()
 		return xmlResponse(200, struct{}{}), nil
 	case r.Method == "POST" && q.Has("uploads"):
 		id := fmt.Sprintf("up%d", len(f.uploads)+1)
@@ -163,6 +180,7 @@ func (f *fakeS3) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 		f.objects[key] = all
 		f.puts++
+		f.notePeak()
 		delete(f.uploads, q.Get("uploadId"))
 		return xmlResponse(200, struct{}{}), nil
 	case r.Method == "DELETE" && q.Get("uploadId") != "":
