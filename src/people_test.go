@@ -61,6 +61,9 @@ func TestRolesAndServers(t *testing.T) {
 		{admin, "PUT /api/backups/settings", 403},
 		{admin, "GET /api/backups/cloud/key", 403},
 		{admin, "GET /api/machine", 200},
+		{admin, "PUT /api/servers/s/schedule", 200}, // an empty schedule
+		{admin, "PUT /api/servers/t/schedule", 403},
+		{mod, "PUT /api/servers/t/schedule", 403}, // the console, but not the timetable
 		{mod, "GET /api/servers/t/players", 200},
 		{mod, "GET /api/servers/t/files", 403},
 		{mod, "GET /api/servers/t/addons", 403},

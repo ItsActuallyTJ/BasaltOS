@@ -130,6 +130,12 @@ input.short { width: 10rem; display: block; }
 .rows { list-style: none; border-top: 2px solid var(--rock); }
 .rows li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .7rem; padding: .7rem .5rem; border-bottom: 1px solid var(--line); }
 .rows .grow { flex: 1 1 18rem; min-width: 0; overflow-wrap: anywhere; }
+.every { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+.every input.short { width: 6rem; }
+.every select { width: auto; }
+fieldset.days { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.5rem, 1fr)); gap: .2rem .6rem; margin: 0; }
+fieldset.days legend { font-weight: 700; margin-bottom: .3rem; }
+.schedform { display: grid; gap: 1rem; }
 .off { margin-left: .5rem; padding: .05rem .5rem; background: var(--line); border-radius: 3px; font-size: .85rem; }
 .search { display: flex; gap: .6rem; margin-bottom: .6rem; }
 .search + .hint { max-width: 46rem; margin-bottom: 1rem; }

@@ -66,6 +66,10 @@ hosting bill.
   settings, and lets you go back if the new version doesn't work out.
 - **Back on its own.** A server that crashes starts again by itself, and big
   modpacks can restart every day at a set time, with warnings in chat first.
+- **Messages and commands on a timetable.** Remind players about your Discord
+  every hour, or clear the weather every evening at eight. Pick every few
+  minutes, every day or chosen days, and only when players are online if you
+  like.
 - **Cable or Wi-Fi.** Join Wi-Fi from the PC's own keyboard, and change networks
   later from the web page. Once connected, it stays on its network instead of
   scanning for others, so players don't feel a stutter. Join your own
