@@ -23,6 +23,7 @@ func testApp(t *testing.T) *App {
 	a := &App{cfg: cfg, store: st, auth: newAuth(), mgr: newManager(cfg, st), stats: &Sampler{}, wifi: newWifi(cfg), upd: newUpdates(cfg, st, func() error { return nil })}
 	a.backups = newBackups(cfg, st, a.mgr)
 	a.mgr.lastBackup = a.backups.lastBackup
+	a.sftp = newSFTPServer(a)
 	return a
 }
 

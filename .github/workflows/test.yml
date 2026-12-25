@@ -42,7 +42,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: src/go.mod
-          cache: false # there are no dependencies to cache
+          cache: false # the one dependency is vendored in src/vendor
       - run: sudo apt-get update && sudo apt-get install -y nftables fdisk shellcheck
       - name: Formatting
         run: test -z "$(gofmt -l src)" || { gofmt -d src; exit 1; }

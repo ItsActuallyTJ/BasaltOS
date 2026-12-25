@@ -35,6 +35,7 @@ type App struct {
 	backups *Backups
 	restart *Restarts
 	sched   *Schedule
+	sftp    *SFTPServer
 	setupMu sync.Mutex
 	addonMu sync.Mutex // one add-on change at a time
 }
@@ -54,6 +55,7 @@ func runDaemon(cfg Config) error {
 	a.backups = newBackups(cfg, st, a.mgr)
 	a.restart = newRestarts(a.mgr, a.backups)
 	a.sched = newSchedule(a.mgr, a.backups.zone)
+	a.sftp = newSFTPServer(a)
 	a.mgr.lastBackup = a.backups.lastBackup
 	a.upd = newUpdates(cfg, st, func() error {
 		// Every server is backed up once it has stopped, so a world is safe
@@ -136,6 +138,7 @@ func runDaemon(cfg Config) error {
 	go a.backups.run(ctx)
 	go a.restart.run(ctx)
 	go a.sched.run(ctx)
+	go a.sftp.run(ctx)
 	if a.certs != nil {
 		go a.certs.keepTailscaleCert(ctx, a.ts)
 	}
@@ -317,6 +320,7 @@ func (a *App) routes() http.Handler {
 	a.archiveRoutes(mux)
 	a.gameRoutes(mux)
 	a.checklistRoutes(mux)
+	a.sftpRoutes(mux)
 	a.batchRoutes(mux)
 	a.mapVoiceRoutes(mux)
 

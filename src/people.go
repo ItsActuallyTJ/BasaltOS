@@ -47,6 +47,7 @@ type User struct {
 	Servers  []string      `json:"servers,omitempty"` // the ones given, when not all
 	Password *PasswordHash `json:"password"`
 	Added    time.Time     `json:"added"`
+	Keys     []SSHKey      `json:"keys,omitempty"` // public keys for SFTP
 }
 
 // Invite is a link that works once. Only a hash of its token is kept, so the
@@ -211,6 +212,9 @@ var routeNeeds = map[string]need{
 	"PUT /api/servers/{id}/relay-proxy":          needAdmin,
 	"PUT /api/servers/{id}/restarts":             needAdmin,
 	"PUT /api/servers/{id}/schedule":             needAdmin,
+	"GET /api/account/keys":                      needAnyone,
+	"POST /api/account/keys":                     needAnyone,
+	"DELETE /api/account/keys":                   needAnyone,
 	"PUT /api/servers/{id}/settings":             needAdmin,
 	"GET /api/servers/{id}/game":                 needAdmin,
 	"PUT /api/servers/{id}/game":                 needAdmin,

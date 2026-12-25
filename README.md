@@ -43,7 +43,8 @@ hosting bill.
 - **Your files, in the browser.** Edit configs, upload and download anything,
   unpack `.zip` files, and download whole folders as a `.zip`. Select several
   files to move, copy, cut and paste, zip or delete them together, or drag
-  them onto a folder. Bring a world from single-player by uploading its zip:
+  them onto a folder. Or use a file client such as FileZilla or WinSCP
+  over SFTP, signing in with your own BasaltOS name. Bring a world from single-player by uploading its zip:
   BasaltOS backs up the old one and swaps it in.
 - **Who can play.** Manage the whitelist, operators and bans from the page,
   without typing commands, whether the server is running or not.
@@ -209,7 +210,6 @@ copy of the game.
 
 **Run it like a host** ([milestone](https://github.com/ItsActuallyTJ/BasaltOS/milestone/8))
 - [ ] Manage the machine from outside your home without Tailscale
-- [ ] SFTP, for file clients like FileZilla and WinSCP
 
 **Later:** Raspberry Pi 5.
 

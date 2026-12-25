@@ -26,8 +26,11 @@ Use the quickest one that covers the change.
 
 ## Rules that keep it safe
 
-- **Go standard library only.** No modules, no npm, no build step for the web.
-  The image build runs without any network access.
+- **Go standard library only**, with one exception: Go's own SSH package
+  (`golang.org/x/crypto/ssh`, with the `golang.org/x/sys` it needs), vendored
+  in `src/vendor` for SFTP, because SSH is not something to write ourselves.
+  Add nothing else without asking TJ. No npm, no build step for the web. The
+  image build runs without any network access.
 - **The control service runs as root, and a server's folder is hostile.** A
   plugin can plant links or pipes there at any moment. Reach it only through
   `ServerFiles` in `files.go` (`os.Root`), never with plain `os` calls. The one
@@ -177,6 +180,19 @@ Use the quickest one that covers the change.
   server keeps at most 400 sessions a day, 40 per player, and five weeks in
   all, in `/data/system/sessions` where plugins can't reach. Sessions still
   open end when the server stops or crashes (`sessions.go`).
+- **SFTP carries files and nothing else.** The SSH server is inside
+  `basaltd` (`sshd.go`), off until an owner turns it on, on port 2222 at home
+  and over Tailscale, never forwarded by the router or carried by the relay.
+  Sessions get only the `sftp` subsystem: no shell, commands, forwarding or
+  agent. People sign in with their own BasaltOS name and a key; their
+  BasaltOS password works only while an owner allows it, and wrong guesses
+  share the web page's lockout. Only owners and admins get in, and only to
+  the servers they may use. Who they are, their role, their key and the
+  settings are read again for every request, so a change ends a session at
+  once. Every file operation goes through `ServerFiles` (`sftp.go`): links
+  are shown but never followed, `eula.txt` and `server.jar` stay put, uploads
+  land beside the target and replace it only when closed, and the disk keeps
+  room for worlds. The host key is in `/data/system/ssh` (0600).
 - **The worlds partition is sacred.** Updates rewrite partitions 1 and 2 only,
   and their size can't change without breaking updates of existing machines.
 - **Settings are read by newer versions.** Add fields to `Settings`, don't
@@ -252,7 +268,6 @@ the Release workflow makes a hidden "Test build" draft.
 
 ## Next
 
-Still open: older modpacks with Java 8, 11 and 17 (#73), managing the machine
-from outside the home through the relay (#76), and SFTP (#81), whose design
-waits on TJ's answers. Raspberry Pi 5 (#44) is for later: ask before starting
-it.
+Still open: older modpacks with Java 8, 11 and 17 (#73) and managing the
+machine from outside the home through the relay (#76). Raspberry Pi 5 (#44)
+is for later: ask before starting it.

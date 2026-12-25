@@ -39,7 +39,7 @@ func (p PortRule) protos() []string {
 
 // Ports BasaltOS itself needs, whatever the protocol.
 func reservedPort(cfg Config, p int) bool {
-	return p < 1024 || p == 5353 || p == cfg.webPort() || p == cfg.tlsPort()
+	return p < 1024 || p == 5353 || p == sftpPort || p == cfg.webPort() || p == cfg.tlsPort()
 }
 
 func (c Config) webPort() int {
@@ -136,6 +136,7 @@ func checkRules(cfg Config, servers []*ServerConfig, id string, rules []PortRule
 type firewallExtras struct {
 	gameUID   int  // the game account, kept off the web page; -1 if unknown
 	tailscale bool // Tailscale is set up, so peers may reach it directly
+	sftp      bool // SFTP is on: its port opens, and the router never forwards it
 	// The servers whose game is running now. Only they get their web map's
 	// and voice chat's ports, so nothing answers there while they're off.
 	running map[string]bool
@@ -154,6 +155,9 @@ func firewallRules(cfg Config, servers []*ServerConfig, x firewallExtras) string
 	}
 	if x.tailscale {
 		open["udp"][tailscalePort] = true
+	}
+	if x.sftp {
+		open["tcp"][sftpPort] = true
 	}
 	var redirects []string
 	for _, s := range servers {
@@ -200,7 +204,7 @@ func firewallRules(cfg Config, servers []*ServerConfig, x firewallExtras) string
 	// A plugin runs as the game account. It has no business with the web page
 	// on this machine, at any of its addresses, so it can't guess passwords there.
 	if x.gameUID > 0 {
-		web := map[int]bool{}
+		web := map[int]bool{sftpPort: true} // nor with SFTP, to guess passwords there
 		for _, p := range cfg.webPorts() {
 			web[p] = true
 		}

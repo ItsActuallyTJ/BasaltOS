@@ -31,6 +31,7 @@ type Settings struct {
 	// the single password of earlier versions, moved into People at start.
 	WifiRoam  bool              `json:"wifiRoam,omitempty"` // look for other networks and access points while connected
 	Checklist ChecklistSettings `json:"checklist"`
+	SFTP      SFTPSettings      `json:"sftp"`
 	People    []*User           `json:"people,omitempty"`
 	Invites   []*Invite         `json:"invites,omitempty"`
 }
