@@ -6,3 +6,4 @@ mkosi.local.conf
 src/dev-data/
 src/basalt
 /src/basaltos
+/deploy/relay/basalt
