@@ -1,0 +1,234 @@
+package main
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"net"
+	"os"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+)
+
+// sftpRig is a machine with SFTP on, an owner with a key, and a moderator
+// with one too. Connections go over a socket pair, so no port is opened.
+type sftpRig struct {
+	a     *App
+	owner string
+	key   ssh.Signer
+	mod   ssh.Signer
+}
+
+func newSFTPRig(t *testing.T) *sftpRig {
+	t.Helper()
+	a, _, _, _ := signedInApp(t)
+	signer := func() (ssh.Signer, string) {
+		_, priv, _ := ed25519.GenerateKey(rand.Reader)
+		s, _ := ssh.NewSignerFromKey(priv)
+		return s, strings.TrimSpace(string(ssh.MarshalAuthorizedKey(s.PublicKey())))
+	}
+	key, line := signer()
+	mod, modLine := signer()
+	hash, _ := hashPassword("moderator1")
+	a.store.update(func(s *Settings) {
+		s.SFTP.On = true
+		s.People[0].Name = "TJ"
+		s.People[0].Keys = []SSHKey{{Key: line, Name: "laptop"}}
+		s.People = append(s.People, &User{ID: "m", Name: "Mod", Role: roleModerator, Servers: []string{"s"}, Password: hash, Keys: []SSHKey{{Key: modLine}}})
+	})
+	return &sftpRig{a: a, owner: "TJ", key: key, mod: mod}
+}
+
+// connPair is two ends of a Unix socket pair: buffered like a real
+// connection, which net.Pipe isn't (both sides of SSH write first), and no
+// port or network is needed.
+func connPair(t *testing.T) (net.Conn, net.Conn) {
+	t.Helper()
+	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := func(fd int) net.Conn {
+		f := os.NewFile(uintptr(fd), "pair")
+		defer f.Close()
+		c, err := net.FileConn(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	return conn(fds[0]), conn(fds[1])
+}
+
+// dial connects a client to the SSH server over a socket pair.
+func (r *sftpRig) dial(t *testing.T, user string, auth ...ssh.AuthMethod) (*ssh.Client, error) {
+	t.Helper()
+	sc, cc := connPair(t)
+	go r.a.sftp.serve(sc, "192.0.2.7")
+	host, err := r.a.sftp.hostKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, chans, reqs, err := ssh.NewClientConn(cc, "basalt", &ssh.ClientConfig{
+		User: user, Auth: auth, HostKeyCallback: ssh.FixedHostKey(host.PublicKey()), Timeout: 10 * time.Second,
+	})
+	if err != nil {
+		cc.Close()
+		return nil, err
+	}
+	c := ssh.NewClient(conn, chans, reqs)
+	t.Cleanup(func() { c.Close() })
+	return c, nil
+}
+
+func sftpOver(t *testing.T, c *ssh.Client) *sftpClient {
+	t.Helper()
+	s, err := c.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, _ := s.StdinPipe()
+	out, _ := s.StdoutPipe()
+	if err := s.RequestSubsystem("sftp"); err != nil {
+		t.Fatal(err)
+	}
+	sc := &sftpClient{t: t, in: out, out: in, done: make(chan error, 1)}
+	go func() { sc.done <- s.Wait() }()
+	sc.hello()
+	return sc
+}
+
+func TestSFTPSignInWithKey(t *testing.T) {
+	r := newSFTPRig(t)
+	c, err := r.dial(t, "tj", ssh.PublicKeys(r.key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := sftpOver(t, c)
+	if l := s.list("/"); len(l) != 1 {
+		t.Fatalf("/ lists %v", l)
+	}
+	if got, _ := s.get("/s/server.properties"); !strings.Contains(got, "motd=hi") {
+		t.Errorf("read %q", got)
+	}
+	// Removing the key ends the session at its next request.
+	r.a.store.update(func(st *Settings) { st.People[0].Keys = nil })
+	s.send(fxpStat, nil, true, strb("/"))
+	select {
+	case <-s.done:
+	case <-time.After(5 * time.Second):
+		t.Error("the session went on after its key was removed")
+	}
+}
+
+func TestSFTPRefusesEverythingElse(t *testing.T) {
+	r := newSFTPRig(t)
+	c, err := r.dial(t, "TJ", ssh.PublicKeys(r.key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, try := range []func(*ssh.Session) error{
+		func(s *ssh.Session) error { return s.Shell() },
+		func(s *ssh.Session) error { return s.Run("id") },
+		func(s *ssh.Session) error { return s.RequestSubsystem("not-sftp") },
+	} {
+		s, err := c.NewSession()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := try(s); err == nil {
+			t.Error("a session did more than SFTP")
+		}
+		s.Close()
+	}
+	if _, err := c.Dial("tcp", "127.0.0.1:80"); err == nil {
+		t.Error("port forwarding was allowed")
+	}
+	if ok, _, _ := c.SendRequest("tcpip-forward", true, nil); ok {
+		t.Error("remote forwarding was allowed")
+	}
+	// The wrong key, an unknown name and a moderator get nowhere.
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	other, _ := ssh.NewSignerFromKey(priv)
+	if _, err := r.dial(t, "TJ", ssh.PublicKeys(other)); err == nil {
+		t.Error("a key nobody added signed in")
+	}
+	if _, err := r.dial(t, "nobody", ssh.PublicKeys(r.key)); err == nil {
+		t.Error("an unknown name signed in")
+	}
+	if _, err := r.dial(t, "Mod", ssh.PublicKeys(r.mod)); err == nil {
+		t.Error("a moderator signed in")
+	}
+}
+
+func TestSFTPPasswords(t *testing.T) {
+	r := newSFTPRig(t)
+	if _, err := r.dial(t, "TJ", ssh.Password("longenough1")); err == nil {
+		t.Fatal("a password worked while passwords are off")
+	}
+	r.a.store.update(func(s *Settings) { s.SFTP.Passwords = true })
+	c, err := r.dial(t, "TJ", ssh.Password("longenough1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := sftpOver(t, c)
+	if l := s.list("/"); len(l) != 1 {
+		t.Fatalf("/ lists %v", l)
+	}
+	// Turning passwords off ends a password session at its next request.
+	r.a.store.update(func(st *Settings) { st.SFTP.Passwords = false })
+	s.send(fxpStat, nil, true, strb("/"))
+	select {
+	case <-s.done:
+	case <-time.After(5 * time.Second):
+		t.Error("a password session went on after passwords were turned off")
+	}
+
+	// Wrong guesses share the web page's lockout.
+	r.a.store.update(func(st *Settings) { st.SFTP.Passwords = true })
+	for i := 0; i < maxFailures; i++ {
+		r.dial(t, "TJ", ssh.Password("wrong-guess"))
+	}
+	if _, err := r.dial(t, "TJ", ssh.Password("longenough1")); err == nil {
+		t.Error("the right password worked during a lockout")
+	}
+	if _, err := r.dial(t, "Mod", ssh.Password("moderator1")); err == nil {
+		t.Error("a moderator signed in with a password")
+	}
+}
+
+func TestSFTPHostKeyStays(t *testing.T) {
+	a := testApp(t)
+	first := a.sftp.fingerprint()
+	if first == "" || first != newSFTPServer(a).fingerprint() {
+		t.Errorf("host key changed: %q", first)
+	}
+}
+
+func TestCheckSSHKey(t *testing.T) {
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	s, _ := ssh.NewSignerFromKey(priv)
+	line := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(s.PublicKey())))
+	k, err := checkSSHKey(line + " tj@laptop")
+	if err != nil || k.Name != "tj@laptop" || k.Key != line {
+		t.Fatalf("%+v %v", k, err)
+	}
+	for _, bad := range []string{"", "hello", line + "\n" + line, `command="sh" ` + line, "ssh-dss AAAAB3NzaC1kc3MAAACBAP"} {
+		if _, err := checkSSHKey(bad); err == nil {
+			t.Errorf("took %q", bad)
+		}
+	}
+}
+
+func TestSFTPFirewall(t *testing.T) {
+	cfg := Config{Listen: ":80"}
+	if strings.Contains(firewallRules(cfg, nil, firewallExtras{}), "2222 }") {
+		t.Error("the SFTP port is open while SFTP is off")
+	}
+	if r := firewallRules(cfg, nil, firewallExtras{sftp: true}); !strings.Contains(r, "tcp dport { 80, 2222 } accept") {
+		t.Errorf("SFTP on:\n%s", r)
+	}
+}

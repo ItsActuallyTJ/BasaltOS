@@ -374,3 +374,13 @@ label.pickbox { display: inline-flex; align-items: center; justify-content: cent
 
   .log { height: 60dvh; font-size: .8rem; padding: .7rem; }
 }
+
+/* SFTP and keys */
+dl.sftpinfo { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .4rem 1.2rem; margin: 1rem 0; }
+dl.sftpinfo dt { color: var(--rock-mid); }
+dl.sftpinfo dd { margin: 0; }
+code.wrap { font: .85rem var(--mono); overflow-wrap: anywhere; user-select: all; }
+textarea.key { height: auto; min-height: 0; font: .85rem/1.4 var(--mono); }
+.keyrow { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .7rem 0; border-bottom: 1px solid var(--line); }
+.keyrow > div { display: grid; gap: .15rem; min-width: 0; }
+textarea.key, .keyrow { max-width: 36rem; }

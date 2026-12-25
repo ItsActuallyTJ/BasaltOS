@@ -99,6 +99,9 @@ draws the status screen.
 | `src/game_settings.go` | The game settings form: reads and writes only its lines of `server.properties`, and turns any picture into the 64×64 server icon |
 | `src/archives.go` | Unpacking a `.zip` or `.tar.gz` in a server's folder, putting a world from one in place, and downloading a folder as a `.zip` |
 | `src/files_batch.go` | Several files at once on the Files tab: moving, copying, deleting and zipping what's selected |
+| `src/sshd.go` | SFTP's SSH server: the listener and its limits, sign-in with a key or the BasaltOS password, the host key, and the routes for the System and Account pages |
+| `src/sftp.go` | The SFTP protocol itself (version 3), with every file operation going through `ServerFiles` |
+| `src/vendor/` | Go's own SSH package, the one outside library, kept here so the image builds offline. Update it with `go get golang.org/x/crypto@vX` and `go mod vendor` |
 | `src/checklist.go` | The getting-started list on the home page, ticked from what the machine already knows |
 | `src/people.go` | People who can sign in, their roles and servers, one-time invite links, and `routeNeeds`: what each route needs (anything not listed is owner-only) |
 | `src/auth.go` | Passwords, sessions and the code on the machine's screen for setup and owner resets |

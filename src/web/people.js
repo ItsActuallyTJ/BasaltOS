@@ -149,7 +149,8 @@ function accountPage() {
       h("label", {}, h("span", {}, "New password"), pw, h("p.hint", {}, "Leave empty to keep your password. At least 10 characters.")),
       h("label", {}, h("span", {}, "Repeat the new password"), again),
       h("label", {}, h("span", {}, "Your current password"), current, h("p.hint", {}, "Needed for any change here.")),
-      err, h("div.row", {}, h("button.primary", { type: "submit" }, "Save"))));
+      err, h("div.row", {}, h("button.primary", { type: "submit" }, "Save"))),
+    keysSection());
 }
 
 // joinPage is what an invite or new-password link opens.

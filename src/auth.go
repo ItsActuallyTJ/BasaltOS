@@ -127,7 +127,12 @@ var errLockedOut = errors.New("Too many wrong attempts. Wait 30 seconds and try 
 // attempt counts the try before check runs, so parallel guesses cannot slip
 // past the limit. A correct answer clears the count.
 func (a *Auth) attempt(r *http.Request, check func() bool) (bool, error) {
-	ip := clientIP(r)
+	return a.attemptFrom(clientIP(r), check)
+}
+
+// attemptFrom is attempt for an address known some other way, such as an
+// SFTP sign-in, which shares the web page's count and lockout.
+func (a *Auth) attemptFrom(ip string, check func() bool) (bool, error) {
 	now := time.Now()
 	a.mu.Lock()
 	for k, f := range a.failures {

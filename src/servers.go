@@ -850,7 +850,7 @@ func (m *Manager) refreshFirewall() error {
 // firewallNow builds the rules wanted now. The caller holds fwMu.
 func (m *Manager) firewallNow() string {
 	st := m.store.view()
-	x := firewallExtras{gameUID: -1, tailscale: st.Tailscale != nil && st.Tailscale.Enabled, running: m.fwRunning}
+	x := firewallExtras{gameUID: -1, tailscale: st.Tailscale != nil && st.Tailscale.Enabled, sftp: st.SFTP.On, running: m.fwRunning}
 	if uid, _, err := gameUser(m.cfg); err == nil {
 		x.gameUID = uid
 	}

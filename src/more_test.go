@@ -41,7 +41,7 @@ func TestNewPagesNeedSignIn(t *testing.T) {
 		"GET /api/people", "PUT /api/people/x", "DELETE /api/people/x", "POST /api/people/x/reset", "POST /api/invites", "DELETE /api/invites/x", "PUT /api/account",
 		"POST /api/servers/s/files/unpack", "GET /api/servers/s/files/archive", "GET /api/servers/s/files/zip", "POST /api/servers/s/world",
 		"GET /api/servers/s/game", "PUT /api/servers/s/game", "PUT /api/servers/s/icon", "DELETE /api/servers/s/icon",
-		"POST /api/servers/s/files/move", "POST /api/servers/s/files/copy", "POST /api/servers/s/files/delete", "POST /api/servers/s/files/zip", "PUT /api/wifi/roam", "GET /api/checklist", "PUT /api/checklist",
+		"POST /api/servers/s/files/move", "POST /api/servers/s/files/copy", "POST /api/servers/s/files/delete", "POST /api/servers/s/files/zip", "PUT /api/wifi/roam", "GET /api/checklist", "PUT /api/checklist", "GET /api/sftp", "PUT /api/sftp", "GET /api/account/keys", "POST /api/account/keys", "DELETE /api/account/keys",
 		"PUT /api/servers/s/map", "POST /api/servers/s/map/accept", "PUT /api/servers/s/map/router", "PUT /api/servers/s/map/port", "PUT /api/servers/s/voice", "PUT /api/servers/s/voice/port"} {
 		m, p, _ := strings.Cut(c, " ")
 		if w := call(h, m, p, "{}"); w.Code != 401 {
@@ -192,7 +192,7 @@ func TestFirewallIsValid(t *testing.T) {
 	servers := []*ServerConfig{{Port: 25565, Ports: []PortRule{{Proto: "both", Port: 24454, To: 24454}, {Proto: "tcp", Port: 8124, To: 8123}}}}
 	rules := firewallRules(Config{Listen: ":80", TLS: ":443"}, servers, firewallExtras{gameUID: 999, tailscale: true})
 	for _, want := range []string{"tcp dport { 80, 443, 24454, 25565 } accept", "udp dport { 24454, 25565, 41641 } accept", "tcp dport 8124 redirect to :8123", "policy drop",
-		"meta skuid 999 tcp dport { 80, 443 } fib daddr type local reject with tcp reset"} {
+		"meta skuid 999 tcp dport { 80, 443, 2222 } fib daddr type local reject with tcp reset"} {
 		if !strings.Contains(rules, want) {
 			t.Errorf("missing %q in\n%s", want, rules)
 		}
