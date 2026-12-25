@@ -329,6 +329,7 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 	}))
 
 	// ---- Plugins and mods
+	a.addonUpdateRoutes(mux)
 	mux.HandleFunc("GET /api/servers/{id}/addons", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
 		l, err := a.mgr.addons(s)
 		if err != nil {

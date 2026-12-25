@@ -34,7 +34,9 @@ hosting bill.
   the pack updates, upload its new server files: the mods and configs are
   swapped, the world and settings stay, and you can go back if it goes wrong.
 - **Plugins and mods.** Search Modrinth and install with one click, including
-  anything a plugin depends on. Or upload your own `.jar`.
+  anything a plugin depends on. Or upload your own `.jar`. The tab shows which
+  ones from Modrinth have a newer version for your server, and updates one or
+  all of them when you press the button, after a backup.
 - **Game settings without a config file.** Difficulty, game mode, player limit,
   view distance, spawn protection, flight, command blocks, the message in the
   server list and its icon are all on the server's Settings page.

@@ -60,6 +60,14 @@ Use the quickest one that covers the change.
   copy is checked against the free space first and built beside its target,
   `eula.txt` and `server.jar` stay put, and copying or moving a world while
   the server runs asks first (`files_batch.go`).
+- **Plugin and mod updates are pressed by a person, never automatic.** A jar
+  counts as Modrinth's only if Modrinth knows its SHA-512; others are left
+  alone. Checks are batched and kept for hours, so opening the tab doesn't ask
+  Modrinth again, and a newer version must be a later one of the same project,
+  for this game version and loader, never a test build for someone on a
+  release. Downloads come only from cdn.modrinth.com and must match the
+  published SHA-512 before the server is backed up, and each new jar goes in
+  before its old one goes (`addon_updates.go`).
 - **Bedrock players come in through Geyser and Floodgate, as ordinary
   plugins or mods** in the game's sandbox, downloaded from GeyserMC's releases
   (Modrinth, or download.geysermc.org for Floodgate on Paper) with their
