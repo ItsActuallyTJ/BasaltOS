@@ -118,6 +118,7 @@ func runDaemon(cfg Config) error {
 	go a.mgr.pollPlayers(ctx)
 	go a.stats.run(ctx, a.mgr)
 	go a.mgr.history.run(ctx, a.stats, a.mgr)
+	go a.mgr.sessions.run(ctx)
 	go a.mgr.guardFirewall(ctx)
 	a.wifi.roam = func() bool { return a.store.view().WifiRoam }
 	go a.wifi.keepOne(ctx)
@@ -152,6 +153,7 @@ func runDaemon(cfg Config) error {
 	}
 	a.mgr.stopAll()
 	a.mgr.history.save()
+	a.mgr.sessions.save()
 	if !cfg.Dev {
 		a.mgr.portmap.removeAll() // routers forget them within the hour anyway
 	}

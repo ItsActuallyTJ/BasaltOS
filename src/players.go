@@ -14,9 +14,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -62,6 +64,7 @@ type PlayersView struct {
 	Banned      []PlayerEntry     `json:"banned"`
 	BannedIPs   []AddressEntry    `json:"bannedIPs"`
 	RelayAddrs  map[string]string `json:"relayAddrs,omitempty"` // real addresses of players on through the relay, by name
+	Since       map[string]int64  `json:"since,omitempty"`      // when each player on now joined, Unix seconds, by name
 	Offline     bool              `json:"offline"`              // online-mode=false: names aren't checked with Minecraft's servers
 }
 
@@ -220,6 +223,9 @@ func (m *Manager) players(id string) (PlayersView, error) {
 		}
 	}
 	l.mu.Unlock()
+	if v.Status == Running {
+		m.addSince(&v, id)
+	}
 
 	f, err := openFiles(m.cfg, id)
 	if err != nil {
@@ -429,4 +435,30 @@ func (f *ServerFiles) settle(ctx context.Context, name string, before time.Time)
 		}
 		time.Sleep(150 * time.Millisecond)
 	}
+}
+
+// addSince says since when each player has been on. The game's own list
+// names at most a dozen of them, at random, so anyone else the console saw
+// join is added to it.
+func (m *Manager) addSince(v *PlayersView, id string) {
+	on := m.sessions.onNow(id)
+	if len(on) == 0 {
+		return
+	}
+	v.Since = map[string]int64{}
+	listed := map[string]bool{}
+	for _, n := range v.Online {
+		listed[strings.ToLower(n)] = true
+	}
+	for _, key := range slices.Sorted(maps.Keys(on)) {
+		if !listed[key] {
+			v.Online = append(v.Online, on[key].Name)
+		}
+	}
+	for _, n := range v.Online {
+		if e, ok := on[strings.ToLower(n)]; ok {
+			v.Since[n] = e.Joined
+		}
+	}
+	v.OnlineCount = max(v.OnlineCount, len(v.Online))
 }

@@ -159,6 +159,7 @@ var routeNeeds = map[string]need{
 	"POST /api/servers/{id}/players":    needModerator,
 	"GET /api/servers/{id}/performance": needModerator,
 	"GET /api/servers/{id}/history":     needModerator,
+	"GET /api/servers/{id}/sessions":    needModerator,
 
 	"GET /api/versions/{kind}": needAdmin,
 	"POST /api/servers":        needAdmin,

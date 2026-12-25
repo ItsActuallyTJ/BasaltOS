@@ -45,6 +45,8 @@ hosting bill.
   BasaltOS backs up the old one and swaps it in.
 - **Who can play.** Manage the whitelist, operators and bans from the page,
   without typing commands, whether the server is running or not.
+- **Who played when.** See who's on and since when, each player's sessions
+  over the last five weeks, and how long everyone has played in all.
 - **Share the running of it.** Invite friends with a one-time link, as admins
   who run their own servers or moderators who start them and keep order.
   Each person has their own password and sees only the servers you give them.
