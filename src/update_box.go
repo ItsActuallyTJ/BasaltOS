@@ -329,16 +329,31 @@ func (u *Updates) get(ctx context.Context, addr string, limit int64) ([]byte, er
 
 // download fetches the update in the background. An interrupted download
 // carries on where it stopped next time.
+// download looks for the newest release again first, since the last check
+// can be a day old and a box should never install a version only to be
+// offered the next one straight after. If GitHub can't be reached, it takes
+// what the last check found, which is still signed and newer than this.
 func (u *Updates) download() error {
 	u.mu.Lock()
-	f := u.found
-	if f == nil || f.urls == nil || u.v.State != "idle" {
+	if u.found == nil || u.found.urls == nil || u.v.State != "idle" {
 		u.mu.Unlock()
 		return errors.New("There's no update to download. Check for updates first.")
 	}
-	u.v.State, u.v.Progress, u.v.Problem = "downloading", 0, ""
+	u.v.State, u.v.Progress, u.v.Problem = "checking", 0, ""
 	u.mu.Unlock()
 	go func() {
+		if err := u.lookUp(context.Background()); err != nil {
+			log.Printf("checking for updates before downloading: %v", err)
+		}
+		u.mu.Lock()
+		f := u.found
+		if f == nil {
+			u.v.State, u.v.Problem = "idle", "That version is no longer offered, and there's nothing newer to install."
+			u.mu.Unlock()
+			return
+		}
+		u.v.State = "downloading"
+		u.mu.Unlock()
 		err := u.fetchAll(f)
 		u.set(func(v *UpdateView) {
 			if err != nil {
