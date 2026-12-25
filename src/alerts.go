@@ -346,4 +346,4 @@ func (a *Alerts) checkDisk() {
 // directly, where chat puts the sender in angle brackets. The prefix is
 // anchored to the start, or a chat message ending in "]: Bob joined the
 // game" would pass.
-var joinLine = regexp.MustCompile(`^\[[^\]]{0,40}\](?: \[[^\]]{0,80}\])+: ([A-Za-z0-9_]{1,16}) (joined|left) the game$`)
+var joinLine = regexp.MustCompile(`^\[[^\]]{0,40}\](?: \[[^\]]{0,80}\])*: ([A-Za-z0-9_]{1,16}) (joined|left) the game$`)
