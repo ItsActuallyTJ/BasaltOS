@@ -89,6 +89,7 @@ type fakeGitHub struct {
 	releases []map[string]any
 	cutOnce  string // a file to break off halfway through, once
 	ranges   []string
+	listDown bool // the list of releases can't be had
 }
 
 func (g *fakeGitHub) add(tag string, draft, pre bool, files map[string][]byte) {
@@ -110,6 +111,9 @@ func (g *fakeGitHub) RoundTrip(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: code, Status: strconv.Itoa(code), Header: h, Body: io.NopCloser(bytes.NewReader(b)), Request: r}, nil
 	}
 	if r.URL.Host == "api.github.test" {
+		if g.listDown {
+			return resp(503, nil, nil)
+		}
 		b, _ := json.Marshal(g.releases)
 		return resp(200, b, nil)
 	}
@@ -423,4 +427,50 @@ func TestSignRefusesUnknownKey(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, manifestName)); err == nil {
 		t.Error("a manifest was written anyway")
 	}
+}
+
+// A check can be a day old by the time someone presses Download, so it looks
+// again, and a box two versions behind gets the newest in one go.
+func TestDownloadTakesTheNewest(t *testing.T) {
+	ctx := context.Background()
+	t.Run("a newer release came out", func(t *testing.T) {
+		u, g, priv, _ := testUpdates(t)
+		g.add("v99.0.0", false, false, release(t, priv, "99.0.0"))
+		u.check(ctx, false)
+		g.add("v99.1.0", false, false, release(t, priv, "99.1.0"))
+		if err := u.download(); err != nil {
+			t.Fatal(err)
+		}
+		if v := waitState(t, u, "ready"); v.Available != "99.1.0" {
+			t.Fatalf("downloaded %+v", v)
+		}
+		img, _ := os.ReadFile(filepath.Join(u.dir, "basaltos-99.1.0.raw.zst"))
+		if !bytes.Equal(img, g.files["v99.1.0/basaltos-99.1.0.raw.zst"]) {
+			t.Error("the newer image isn't on disk")
+		}
+	})
+	t.Run("GitHub can't be reached", func(t *testing.T) {
+		u, g, priv, _ := testUpdates(t)
+		g.add("v99.0.0", false, false, release(t, priv, "99.0.0"))
+		u.check(ctx, false)
+		g.mu.Lock()
+		g.listDown = true
+		g.mu.Unlock()
+		u.download()
+		if v := waitState(t, u, "ready"); v.Available != "99.0.0" {
+			t.Fatalf("downloaded %+v", v)
+		}
+	})
+	t.Run("the release was withdrawn", func(t *testing.T) {
+		u, g, priv, _ := testUpdates(t)
+		g.add("v99.0.0", false, false, release(t, priv, "99.0.0"))
+		u.check(ctx, false)
+		g.mu.Lock()
+		g.releases = nil
+		g.mu.Unlock()
+		u.download()
+		if v := waitState(t, u, "idle"); v.Available != "" || !strings.Contains(v.Problem, "no longer offered") {
+			t.Fatalf("after withdrawing: %+v", v)
+		}
+	})
 }
