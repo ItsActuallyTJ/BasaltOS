@@ -62,6 +62,8 @@ func TestRolesAndServers(t *testing.T) {
 		{admin, "GET /api/backups/cloud/key", 403},
 		{admin, "GET /api/machine", 200},
 		{mod, "GET /api/servers/t/players", 200},
+		{mod, "GET /api/servers/t/sessions", 200},
+		{mod, "GET /api/servers/s/sessions", 403},
 		{mod, "GET /api/servers/t/files", 403},
 		{mod, "GET /api/servers/t/addons", 403},
 		{mod, "DELETE /api/servers/t", 403},

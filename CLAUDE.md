@@ -147,6 +147,12 @@ Use the quickest one that covers the change.
   or the page. Messages can't mention anyone, names in them are escaped, and
   each alert is rationed so a crash loop can't flood the channel
   (`alerts.go`).
+- **Who played when is read from untrusted console lines.** Only proper
+  names count (3 to 16 letters, digits and underscores, or Floodgate's dot),
+  and only straight after the log prefix, so chat can't fake a join. Each
+  server keeps at most 400 sessions a day, 40 per player, and five weeks in
+  all, in `/data/system/sessions` where plugins can't reach. Sessions still
+  open end when the server stops or crashes (`sessions.go`).
 - **The worlds partition is sacred.** Updates rewrite partitions 1 and 2 only,
   and their size can't change without breaking updates of existing machines.
 - **Settings are read by newer versions.** Add fields to `Settings`, don't

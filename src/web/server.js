@@ -241,8 +241,9 @@ function playersTab(body, server) {
     const more = v.onlineCount - v.online.length;
     online.replaceChildren(!up ? h("p.empty", {}, "Nobody can play while the server is stopped.")
       : !v.onlineCount ? h("p.empty", {}, "Nobody is playing right now.")
-      : h("div", {}, rows(v.online.map(name => ({ name, ip: (v.relayAddrs || {})[name] })), "", p => [
-        h("div.grow", {}, h("b", {}, p.name), p.ip && h("span.hint", {}, " through BasaltOS Relay from " + p.ip)),
+      : h("div", {}, rows(v.online.map(name => ({ name, ip: (v.relayAddrs || {})[name], since: (v.since || {})[name] })), "", p => [
+        h("div.grow", {}, h("b", {}, p.name), p.since && h("span.hint", {}, " on since " + clock(p.since)),
+          p.ip && h("span.hint", {}, " through BasaltOS Relay from " + p.ip)),
         h("button.small", { onclick: tap({ action: "kick", name: p.name }, p.name + " was removed from the game") }, "Remove from game"),
         h("button.small.danger", {
           onclick: () => confirmBox("Ban " + p.name + "?", "They're removed from the game and can't join again until you unban them.", "Ban", false,
@@ -319,8 +320,88 @@ function playersTab(body, server) {
     bans, addForm("ban", "Ban", n => n + " is banned", true),
     h("div.listhead", {}, h("h2", {}, "Banned addresses")),
     h("p.hint.lead", {}, "Nobody can join from these, under any name. Players who come through BasaltOS Relay are turned away by their real address."),
-    ipBans, addForm("ban-ip", "Ban address", n => n + " is banned", true, "Address, such as 203.0.113.7", 45));
+    ipBans, addForm("ban-ip", "Ban address", n => n + " is banned", true, "Address, such as 203.0.113.7", 45),
+    playHistory(server));
   pollPath(path, 5, (v, e) => { setText(err, v ? "" : e.message); if (v && !busy) draw(v); });
+}
+
+// Times on this page are the browser's own, so they match the person's clock.
+const clock = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+function dayName(t, now) {
+  const d = new Date(t * 1000), today = new Date(now * 1000), yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  if (d.toDateString() === today.toDateString()) return "Today";
+  if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
+}
+function seenAt(t, now) {
+  const day = dayName(t, now);
+  return (day === "Today" || day === "Yesterday" ? day.toLowerCase() : new Date(t * 1000).toLocaleDateString([], { month: "short", day: "numeric" })) + " at " + clock(t);
+}
+
+// playHistory is who played when: everyone's time over the last five weeks,
+// and their sessions, newest first, a day at a time.
+function playHistory(server) {
+  const path = serverPath(server.id) + "/sessions";
+  const intro = h("p.hint.lead"), err = h("p.error", { role: "alert" });
+  const totals = h("div"), recent = h("div");
+  const allB = h("button.small", { hidden: true }), olderB = h("button.small", { hidden: true }, "Show older sessions");
+  let showAll = false, older = [], more = false, last = null;
+
+  const ends = { stop: "Still on when the server stopped.", crash: "Still on when the server crashed.", lost: "Still on when BasaltOS itself stopped, so the end time is approximate." };
+  const key = e => e.name.toLowerCase() + " " + e.joined;
+
+  function draw(v) {
+    last = v;
+    setText(intro, "The last " + Math.round(v.days / 7) + " weeks, from the game's own messages when players join and leave.");
+    const players = showAll ? v.players : v.players.slice(0, 10);
+    totals.replaceChildren(players.length ? h("ul.rows", {}, players.map(p => h("li", {},
+      h("div.grow", {}, h("b", {}, p.name), h("div.hint", {},
+        duration(p.seconds) + " in " + p.sessions + (p.sessions === 1 ? " session" : " sessions") + ", " + (p.last ? "last seen " + seenAt(p.last, v.now) : "playing now")))))) :
+      h("p.empty", {}, "Nobody has played here in the last " + Math.round(v.days / 7) + " weeks."));
+    allB.hidden = showAll || v.players.length <= 10;
+    setText(allB, "Show all " + v.players.length);
+    const extra = v.playerCount - v.players.length;
+    if (showAll && extra > 0) totals.append(h("p.hint", {}, "And " + extra + " more who played less recently."));
+
+    // The newest page comes with every refresh; older pages stay as loaded.
+    const seen = new Set(v.sessions.map(key));
+    const list = v.sessions.concat(older.filter(e => !seen.has(key(e))));
+    olderB.hidden = !(older.length ? more : v.more);
+    const days = [];
+    for (const e of list) {
+      const name = dayName(e.joined, v.now);
+      if (!days.length || days[days.length - 1].name !== name) days.push({ name, list: [] });
+      days[days.length - 1].list.push(e);
+    }
+    recent.replaceChildren(...(days.length ? days.map(d => h("section.day", {}, h("h3", {}, d.name), h("ul.rows", {}, d.list.map(e => h("li", {},
+      h("div.grow", {}, h("b", {}, e.name),
+        h("div.hint", {}, clock(e.joined) + " to " + (e.left ? clock(e.left) : "now") + ", " + duration((e.left || v.now) - e.joined) +
+          (e.left && dayName(e.left, v.now) !== d.name ? " (ended " + seenAt(e.left, v.now) + ")" : "")),
+        ends[e.end] && h("div.hint", {}, ends[e.end]),
+        e.addr && h("div.hint", {}, "Through BasaltOS Relay from " + e.addr))))))) :
+      [h("p.empty", {}, "No sessions yet. They show up here once someone joins.")]));
+  }
+
+  allB.addEventListener("click", () => { showAll = true; if (last) draw(last); });
+  olderB.addEventListener("click", async () => {
+    const all = last ? last.sessions.concat(older) : older;
+    if (!all.length) return;
+    olderB.disabled = true;
+    try {
+      const v = await api("GET", path + "?before=" + Math.min(...all.map(e => e.joined)));
+      older = older.concat(v.sessions);
+      more = v.more;
+      if (last) draw(last);
+    } catch (e) { toast(e.message); }
+    olderB.disabled = false;
+  });
+
+  pollPath(path, 20, (v, e) => { setText(err, v ? "" : e.message); if (v) draw(v); });
+  return h("div.played", {},
+    h("div.listhead", {}, h("h2", {}, "Who played when")), intro, err,
+    h("h3", {}, "Time played"), totals, allB,
+    h("h3", {}, "Sessions"), recent, olderB);
 }
 
 // ---- Performance ----------------------------------------------------------
