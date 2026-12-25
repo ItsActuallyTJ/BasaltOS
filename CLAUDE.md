@@ -147,6 +147,12 @@ Use the quickest one that covers the change.
   or the page. Messages can't mention anyone, names in them are escaped, and
   each alert is rationed so a crash loop can't flood the channel
   (`alerts.go`).
+- **A scheduled message or command is one console line.** It goes in through
+  `Manager.command`, like the Console tab, so editing schedules needs the same
+  admin role as other server settings. Line breaks, control characters and
+  invisible marks are stripped when saved, text is capped (256 for a message,
+  500 for a command), and a server has at most 20. They run only while it
+  runs; a missed run is skipped, never saved up (`schedule.go`).
 - **Who played when is read from untrusted console lines.** Only proper
   names count (3 to 16 letters, digits and underscores, or Floodgate's dot),
   and only straight after the log prefix, so chat can't fake a join. Each
