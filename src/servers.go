@@ -53,6 +53,7 @@ type Live struct {
 
 	mu       sync.Mutex
 	status   Status
+	starting bool   // start has claimed it and is getting ready, outside the Manager's lock
 	message  string // why it failed or crashed
 	progress int    // install percentage
 	since    time.Time
@@ -108,6 +109,8 @@ type Manager struct {
 	mu       sync.Mutex // guards live, and makes create/start/delete one at a time
 	live     map[string]*Live
 	stopping bool
+	// removeAll deletes a deleted server's folder; tests check what it holds.
+	removeAll func(string) error
 
 	updates addonUpdates // what Modrinth said about each server's add-ons
 
@@ -116,7 +119,7 @@ type Manager struct {
 }
 
 func newManager(cfg Config, st *Store) *Manager {
-	m := &Manager{cfg: cfg, store: st, javas: installedJavas(), packs: newPacks(cfg), live: map[string]*Live{}, fetch: download, crash: defaultCrashRule, fwRunning: map[string]bool{}}
+	m := &Manager{cfg: cfg, store: st, javas: installedJavas(), packs: newPacks(cfg), live: map[string]*Live{}, fetch: download, crash: defaultCrashRule, fwRunning: map[string]bool{}, removeAll: os.RemoveAll}
 	m.alerts = newAlerts(cfg, st)
 	m.portmap = newPortmap(m.wantedForwards)
 	m.history = newHistory(cfg)
@@ -459,44 +462,27 @@ func escapeProperty(s string) string {
 
 // ---- Start and stop ------------------------------------------------------
 
+// busy says whether a server is running, being set up, or about to start,
+// so nothing else may change its folder or settings. The caller holds l.mu.
+func (l *Live) busy() bool { return l.status.alive() || l.status == Installing || l.starting }
+
 func (m *Manager) start(id string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.stopping {
-		return errors.New("The machine is shutting down.")
+	s, l, err := m.claimStart(id)
+	if err != nil {
+		return err
 	}
-	s, l := m.store.server(id), m.live[id]
-	if s == nil || l == nil {
-		return errors.New("That server no longer exists.")
-	}
-	if !s.Installed {
-		return errors.New("This server did not finish installing.")
-	}
-	l.mu.Lock()
-	st := l.status
-	l.mu.Unlock()
-	if st.alive() || st == Installing {
-		return errors.New("This server is already " + string(st) + ".")
-	}
-	// Memory is promised, not shared: refuse rather than let two servers
-	// fight over it and have the kernel kill one mid-save.
-	free := totalMemoryMB() - systemReserve
-	for _, o := range m.store.view().Servers {
-		if ol := m.live[o.ID]; ol != nil && o.ID != id {
-			ol.mu.Lock()
-			if ol.status.alive() {
-				free -= memoryLimit(o.MemoryMB)
-			}
-			ol.mu.Unlock()
-		}
-	}
-	if need := memoryLimit(s.MemoryMB); need > free {
-		return fmt.Errorf("Not enough memory: this server needs %d MB and %d MB is free. Stop another server first.", need, max(free, 0))
-	}
+	defer func() {
+		l.mu.Lock()
+		l.starting = false
+		l.mu.Unlock()
+	}()
 	java, major := pickJava(s.Java, m.javas)
 	if java == "" {
 		return fmt.Errorf("This server needs Java %d, which is not installed.", s.Java)
 	}
+	// The slow part, files and systemctl, happens outside the Manager's lock,
+	// so the other servers' pages don't wait. The claim keeps a second start,
+	// a delete or a change of settings out meanwhile.
 	if err := m.syncPort(s); err != nil {
 		return err
 	}
@@ -519,7 +505,17 @@ func (m *Manager) start(id string) error {
 		return err
 	}
 	cmd.Stdout, cmd.Stderr = pw, pw
+	// Starting the process holds the lock again, so a shutdown that began
+	// meanwhile either stops it or is seen here.
+	m.mu.Lock()
+	if m.stopping {
+		m.mu.Unlock()
+		pr.Close()
+		pw.Close()
+		return errors.New("The machine is shutting down.")
+	}
 	if err := cmd.Start(); err != nil {
+		m.mu.Unlock()
 		pr.Close()
 		pw.Close()
 		return err
@@ -532,6 +528,7 @@ func (m *Manager) start(id string) error {
 	l.pid, l.changed, l.tick, l.tickNext, l.tickAsked = 0, false, nil, nil, time.Time{}
 	l.relayPorts, l.relayNames, l.sessions = nil, nil, m.sessions
 	l.mu.Unlock()
+	m.mu.Unlock()
 	l.addLine(fmt.Sprintf("[BasaltOS] Starting %s %s with Java %d", s.Kind, s.Version, major))
 	l.onPlayer = func(name, verb string) {
 		if s := m.store.server(id); s != nil {
@@ -545,6 +542,50 @@ func (m *Manager) start(id string) error {
 		log.Printf("save: %v", err) // it is running all the same
 	}
 	return nil
+}
+
+// claimStart checks a server may start, under the Manager's lock, and marks
+// it as starting. Memory is promised, not shared: it refuses rather than let
+// two servers fight over it and have the kernel kill one mid-save.
+func (m *Manager) claimStart(id string) (*ServerConfig, *Live, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.stopping {
+		return nil, nil, errors.New("The machine is shutting down.")
+	}
+	s, l := m.store.server(id), m.live[id]
+	if s == nil || l == nil {
+		return nil, nil, errors.New("That server no longer exists.")
+	}
+	if !s.Installed {
+		return nil, nil, errors.New("This server did not finish installing.")
+	}
+	l.mu.Lock()
+	st, starting := l.status, l.starting
+	l.mu.Unlock()
+	if starting {
+		return nil, nil, errors.New("This server is already starting.")
+	}
+	if st.alive() || st == Installing {
+		return nil, nil, errors.New("This server is already " + string(st) + ".")
+	}
+	free := totalMemoryMB() - systemReserve
+	for _, o := range m.store.view().Servers {
+		if ol := m.live[o.ID]; ol != nil && o.ID != id {
+			ol.mu.Lock()
+			if ol.status.alive() || ol.starting {
+				free -= memoryLimit(o.MemoryMB)
+			}
+			ol.mu.Unlock()
+		}
+	}
+	if need := memoryLimit(s.MemoryMB); need > free {
+		return nil, nil, fmt.Errorf("Not enough memory: this server needs %d MB and %d MB is free. Stop another server first.", need, max(free, 0))
+	}
+	l.mu.Lock()
+	l.starting = true
+	l.mu.Unlock()
+	return s, l, nil
 }
 
 // Every server type logs this line, with its own prefix, once it is joinable.
@@ -698,18 +739,25 @@ func (m *Manager) command(id, line string) error {
 
 func (m *Manager) remove(id string) error {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	l := m.live[id]
 	if l == nil {
+		m.mu.Unlock()
 		return errors.New("That server no longer exists.")
 	}
 	l.mu.Lock()
-	st := l.status
+	busy := l.busy()
 	l.mu.Unlock()
-	if st.alive() || st == Installing {
+	if busy {
+		m.mu.Unlock()
 		return errors.New("Stop the server before deleting it.")
 	}
-	if err := os.RemoveAll(m.cfg.serverDir(id)); err != nil {
+	// The folder is renamed under the lock, which is quick, and deleted
+	// after it, which can take a long time for a big world: every other
+	// page needs this lock to look up servers.
+	dir := m.cfg.serverDir(id)
+	gone := filepath.Join(filepath.Dir(dir), deletingPrefix+id+"-"+randomID())
+	if err := os.Rename(dir, gone); err != nil && !errors.Is(err, os.ErrNotExist) {
+		m.mu.Unlock()
 		return err
 	}
 	delete(m.live, id)
@@ -730,10 +778,28 @@ func (m *Manager) remove(id string) error {
 			}
 		}
 	})
+	m.mu.Unlock()
+	if rerr := m.removeAll(gone); rerr != nil {
+		log.Printf("deleting %s: %v", id, rerr) // cleanDeleted tries again at the next start
+	}
 	if err == nil {
 		err = m.refreshFirewall()
 	}
 	return err
+}
+
+// deletingPrefix marks a deleted server's folder that isn't gone yet. A
+// server's own folder can't start with a dot.
+const deletingPrefix = ".deleting-"
+
+// cleanDeleted finishes deleting folders a power cut or an error left.
+func (m *Manager) cleanDeleted() {
+	left, _ := filepath.Glob(filepath.Join(m.cfg.DataDir, "servers", deletingPrefix+"*"))
+	for _, d := range left {
+		if err := os.RemoveAll(d); err != nil {
+			log.Printf("deleting %s: %v", filepath.Base(d), err)
+		}
+	}
 }
 
 // ---- Settings ------------------------------------------------------------
@@ -910,9 +976,9 @@ func (m *Manager) configure(id string, port, memoryMB int) error {
 		return errors.New("That server no longer exists.")
 	}
 	l.mu.Lock()
-	st := l.status
+	busy := l.busy()
 	l.mu.Unlock()
-	if st.alive() || st == Installing {
+	if busy {
 		return errors.New("Stop the server before changing its port or memory.")
 	}
 	if err := checkPortNumber(m.cfg, port); err != nil {

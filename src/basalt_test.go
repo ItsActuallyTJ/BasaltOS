@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -292,5 +293,72 @@ func TestStatusScreenFits(t *testing.T) {
 				t.Errorf("%v: line is %d wide", size, n)
 			}
 		}
+	}
+}
+
+// Deleting a server renames its folder under the Manager's lock and deletes
+// it after, so other pages don't wait for a big world to go (#99).
+func TestDeleteDoesNotHoldTheLock(t *testing.T) {
+	a := backupRig(t)
+	m := a.mgr
+	free := false
+	m.removeAll = func(p string) error {
+		if m.mu.TryLock() {
+			free = true
+			m.mu.Unlock()
+		}
+		return os.RemoveAll(p)
+	}
+	if err := m.remove("s"); err != nil {
+		t.Fatal(err)
+	}
+	if !free {
+		t.Error("the lock was held while the folder was deleted")
+	}
+	left, _ := filepath.Glob(filepath.Join(a.cfg.DataDir, "servers", "*"))
+	if len(left) != 0 {
+		t.Errorf("left behind: %v", left)
+	}
+	// A folder a power cut left half deleted goes at the next start.
+	os.MkdirAll(filepath.Join(a.cfg.DataDir, "servers", deletingPrefix+"x-1", "world"), 0o755)
+	m.cleanDeleted()
+	if left, _ := filepath.Glob(filepath.Join(a.cfg.DataDir, "servers", "*")); len(left) != 0 {
+		t.Errorf("after cleaning: %v", left)
+	}
+}
+
+// Starting does its slow part outside the lock, so two starts at once must
+// still give one running server.
+func TestStartsDoNotOverlap(t *testing.T) {
+	m, l := runFakeWith(t, countingServer, nil)
+	l.waitFor(t, Running)
+	if err := m.stop("s", true); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	ok := 0
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if m.start("s") == nil {
+				mu.Lock()
+				ok++
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	if ok != 1 {
+		t.Fatalf("%d starts worked at once", ok)
+	}
+	l.waitFor(t, Running)
+	if err := m.remove("s"); err == nil {
+		t.Error("a running server was deleted")
+	}
+	m.stop("s", true)
+	if n := starts(t, m); n != 2 {
+		t.Errorf("the game was started %d times, want 2", n)
 	}
 }
