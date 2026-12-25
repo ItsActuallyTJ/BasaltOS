@@ -1069,8 +1069,9 @@ type ServerView struct {
 	LastBackup int64         `json:"lastBackup,omitempty"` // Unix seconds
 	Internet   *InternetView `json:"internet,omitempty"`   // the router forward, while there is one
 	// Restarts
-	CrashRestart bool   `json:"crashRestart"`
-	RestartAt    string `json:"restartAt,omitempty"`
+	CrashRestart bool            `json:"crashRestart"`
+	RestartAt    string          `json:"restartAt,omitempty"`
+	Schedule     []ScheduledItem `json:"schedule"`
 	// What it ran before its last version change, to offer going back.
 	Previous *VersionChange `json:"previous,omitempty"`
 }
@@ -1091,7 +1092,7 @@ func (m *Manager) views() []ServerView {
 			Port: s.Port, MemoryMB: s.MemoryMB, Status: l.status, Message: l.message, Progress: l.progress,
 			Seconds: int(time.Since(l.since).Seconds()), Players: l.players, Ports: append([]PortRule{}, s.Ports...), Changed: l.changed, Public: s.Public, Relay: s.Relay, Bedrock: s.Bedrock, RelayProxy: s.RelayProxy,
 			RelayName: s.RelayName, RelayAsk: s.RelayAsk, LastBackup: last[s.ID],
-			CrashRestart: !s.CrashRestartOff, RestartAt: s.RestartAt, Previous: s.Previous}
+			CrashRestart: !s.CrashRestartOff, RestartAt: s.RestartAt, Schedule: append([]ScheduledItem{}, s.Schedule...), Previous: s.Previous}
 		if l.status.alive() {
 			v.ReservedMB = memoryLimit(s.MemoryMB)
 		}

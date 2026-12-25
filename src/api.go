@@ -524,6 +524,21 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 		}
 		reply(w, 200, map[string]bool{"ok": true})
 	}))
+	// The whole list at once, so the page never has to merge.
+	mux.HandleFunc("PUT /api/servers/{id}/schedule", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct {
+			Items []ScheduledItem `json:"items"`
+		}
+		if !readBody(w, r, &req) {
+			return
+		}
+		items, err := a.mgr.setSchedule(s.ID, req.Items)
+		if err != nil {
+			replyErr(w, 400, err)
+			return
+		}
+		reply(w, 200, map[string]any{"items": items})
+	}))
 
 	// ---- Players: whitelist, operators and bans
 	mux.HandleFunc("GET /api/servers/{id}/players", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
