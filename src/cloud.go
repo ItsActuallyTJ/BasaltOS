@@ -378,6 +378,10 @@ func (b *Backups) cloudSyncLocked() {
 			problems = append(problems, fmt.Sprintf("%s's newest backup (%s) doesn't fit under your cloud limit of %s next to the other servers' copies, so it wasn't uploaded. Raise the limit or turn off another server's cloud copy.", s.Name, sizeText(size), sizeText(limit)))
 			continue
 		}
+		if err := b.makeCloudRoom(ctx, c, copies, s.ID, size, limit); err != nil {
+			problems = append(problems, fmt.Sprintf("%s wasn't uploaded: there was no room, and old copies couldn't be removed (%s).", s.Name, strings.TrimSuffix(err.Error(), ".")))
+			continue
+		}
 		if err := b.upload(ctx, c, sec.Key, base, s, newest, archive, info.Size(), desc); err != nil {
 			problems = append(problems, fmt.Sprintf("%s wasn't uploaded: %s.", s.Name, strings.TrimSuffix(err.Error(), ".")))
 			continue
@@ -440,6 +444,35 @@ func (b *Backups) upload(ctx context.Context, c *S3, key []byte, base string, s 
 	}
 	if l := b.mgr.get(s.ID); l != nil {
 		l.addLine(fmt.Sprintf("[BasaltOS] Uploaded the backup to the cloud (%s)", sizeText(sealed.Size())))
+	}
+	return nil
+}
+
+// makeCloudRoom deletes old copies until one of size more fits under the
+// limit, before it's uploaded: a storage service with a hard cap would
+// refuse an upload that goes over, every time. Other servers' newest copies
+// always stay. This server's newest goes last, only when nothing else makes
+// room, since the new copy replaces it. If the upload then fails, the local
+// backups are still there and the next sync tries again.
+func (b *Backups) makeCloudRoom(ctx context.Context, c *S3, copies map[string]*cloudCopy, server string, size, limit int64) error {
+	used := b.trimCloud(ctx, c, copies, limit-size)
+	if used+size <= limit {
+		return nil
+	}
+	for k, cc := range copies {
+		if cc.server != server {
+			continue
+		}
+		for _, key := range cc.keys {
+			if err := c.Delete(ctx, key); err != nil {
+				return err
+			}
+		}
+		used -= cc.size
+		delete(copies, k)
+	}
+	if used+size > limit {
+		return errors.New("the other servers' copies take the room")
 	}
 	return nil
 }
