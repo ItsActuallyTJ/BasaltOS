@@ -313,6 +313,7 @@ func (a *App) routes() http.Handler {
 	a.gameRoutes(mux)
 	a.checklistRoutes(mux)
 	a.batchRoutes(mux)
+	a.mapVoiceRoutes(mux)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()

@@ -136,6 +136,9 @@ func checkRules(cfg Config, servers []*ServerConfig, id string, rules []PortRule
 type firewallExtras struct {
 	gameUID   int  // the game account, kept off the web page; -1 if unknown
 	tailscale bool // Tailscale is set up, so peers may reach it directly
+	// The servers whose game is running now. Only they get their web map's
+	// and voice chat's ports, so nothing answers there while they're off.
+	running map[string]bool
 }
 
 // tailscalePort is where tailscaled listens for peers. Open, it lets them
@@ -163,6 +166,14 @@ func firewallRules(cfg Config, servers []*ServerConfig, x firewallExtras) string
 				} else {
 					redirects = append(redirects, fmt.Sprintf("\t\t%s dport %d redirect to :%d\n", p, r.Port, r.To))
 				}
+			}
+		}
+		if x.running[s.ID] {
+			if p := s.webMap(); p > 0 && !reservedPort(cfg, p) {
+				open["tcp"][p] = true
+			}
+			if p := s.voice(); p > 0 && !reservedPort(cfg, p) {
+				open["udp"][p] = true
 			}
 		}
 	}
@@ -202,12 +213,12 @@ func firewallRules(cfg Config, servers []*ServerConfig, x firewallExtras) string
 
 // applyFirewall replaces all rules in one step, so there is no moment where
 // the box is open or where existing players are cut off.
-func applyFirewall(cfg Config, servers []*ServerConfig, x firewallExtras) error {
+func applyFirewall(cfg Config, rules string) error {
 	if cfg.Dev {
 		return nil
 	}
 	c := exec.Command("nft", "-f", "-")
-	c.Stdin = strings.NewReader(firewallRules(cfg, servers, x))
+	c.Stdin = strings.NewReader(rules)
 	if out, err := c.CombinedOutput(); err != nil {
 		log.Printf("firewall: %v: %s", err, bytes.TrimSpace(out))
 		return errors.New("The firewall could not be updated.")
@@ -226,6 +237,10 @@ func (m *Manager) guardFirewall(ctx context.Context) {
 		ok := err == nil && bytes.Contains(out, []byte("policy drop"))
 		if !ok {
 			log.Print("firewall rules are missing, setting them again")
+			ok = m.refreshFirewall() == nil
+		} else if m.firewallStale() {
+			// Something changed without a refresh, such as a web map
+			// deleted on the Mods tab, whose port should close.
 			ok = m.refreshFirewall() == nil
 		}
 		m.firewallDown.Store(!ok)

@@ -352,9 +352,22 @@ type modrinthVersion struct {
 
 var modrinthID = regexp.MustCompile(`^[A-Za-z0-9]{6,12}$`)
 
+// noBuildError says Modrinth has no build of a project for this server.
+// first is true when it is the project asked for, not something it needs.
+type noBuildError struct {
+	word, version string
+	first         bool
+}
+
+func (e *noBuildError) Error() string {
+	return fmt.Sprintf("Something this %s needs has no version for Minecraft %s, so nothing was installed.", e.word, e.version)
+}
+
 // installAddon installs a project and everything it says it cannot run
 // without. Nothing is put in place until every download has been checked.
-func (m *Manager) installAddon(ctx context.Context, s *ServerConfig, project string) ([]string, error) {
+// prefer names loaders to try first for the project itself, for one that
+// publishes a build made for this server's loader beside a more general one.
+func (m *Manager) installAddon(ctx context.Context, s *ServerConfig, project string, prefer ...string) ([]string, error) {
 	k, ok := addonKinds[s.Kind]
 	if !ok {
 		return nil, errNoAddons
@@ -376,14 +389,24 @@ func (m *Manager) installAddon(ctx context.Context, s *ServerConfig, project str
 		if !modrinthID.MatchString(p) || len(all) >= 25 {
 			return nil, errors.New("Modrinth sent something unexpected, so nothing was installed.")
 		}
-		var vs []modrinthVersion
-		q := url.Values{"loaders": {jsonList(k.Loaders...)}, "game_versions": {jsonList(s.Version)}}
-		if err := getJSON(ctx, modrinthAPI+"/project/"+p+"/version?"+q.Encode(), &vs); err != nil {
-			return nil, err
+		tries := [][]string{k.Loaders}
+		if p == project && len(prefer) > 0 {
+			tries = [][]string{prefer, k.Loaders}
 		}
-		v := bestAddonVersion(vs)
+		var v *modrinthVersion
+		for _, loaders := range tries {
+			if v != nil {
+				break
+			}
+			var vs []modrinthVersion
+			q := url.Values{"loaders": {jsonList(loaders...)}, "game_versions": {jsonList(s.Version)}}
+			if err := getJSON(ctx, modrinthAPI+"/project/"+p+"/version?"+q.Encode(), &vs); err != nil {
+				return nil, err
+			}
+			v = bestAddonVersion(vs)
+		}
 		if v == nil {
-			return nil, fmt.Errorf("Something this %s needs has no version for Minecraft %s, so nothing was installed.", k.Word, s.Version)
+			return nil, &noBuildError{k.Word, s.Version, p == project}
 		}
 		f := v.Files[0]
 		for _, o := range v.Files {

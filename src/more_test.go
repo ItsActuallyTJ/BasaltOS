@@ -41,7 +41,8 @@ func TestNewPagesNeedSignIn(t *testing.T) {
 		"GET /api/people", "PUT /api/people/x", "DELETE /api/people/x", "POST /api/people/x/reset", "POST /api/invites", "DELETE /api/invites/x", "PUT /api/account",
 		"POST /api/servers/s/files/unpack", "GET /api/servers/s/files/archive", "GET /api/servers/s/files/zip", "POST /api/servers/s/world",
 		"GET /api/servers/s/game", "PUT /api/servers/s/game", "PUT /api/servers/s/icon", "DELETE /api/servers/s/icon",
-		"POST /api/servers/s/files/move", "POST /api/servers/s/files/copy", "POST /api/servers/s/files/delete", "POST /api/servers/s/files/zip", "PUT /api/wifi/roam", "GET /api/checklist", "PUT /api/checklist"} {
+		"POST /api/servers/s/files/move", "POST /api/servers/s/files/copy", "POST /api/servers/s/files/delete", "POST /api/servers/s/files/zip", "PUT /api/wifi/roam", "GET /api/checklist", "PUT /api/checklist",
+		"PUT /api/servers/s/map", "POST /api/servers/s/map/accept", "PUT /api/servers/s/map/router", "PUT /api/servers/s/map/port", "PUT /api/servers/s/voice", "PUT /api/servers/s/voice/port"} {
 		m, p, _ := strings.Cut(c, " ")
 		if w := call(h, m, p, "{}"); w.Code != 401 {
 			t.Errorf("%s: got %d, want 401", c, w.Code)

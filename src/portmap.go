@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,8 +25,9 @@ import (
 // "Open to the internet": while a server with it switched on runs, BasaltOS
 // asks the home router to forward the server's port to this machine, with
 // NAT-PMP or UPnP, the two ways home routers accept such requests. Only the
-// game port is forwarded, and only while the server runs. Nothing outside the
-// home network is involved.
+// game port is forwarded, voice chat's too when it's added, and the web map's
+// only when the person turned that on; and only while the server runs.
+// Nothing outside the home network is involved.
 
 const (
 	leaseTime  = time.Hour
@@ -51,6 +53,8 @@ type InternetView struct {
 	Notice  string `json:"notice,omitempty"`  // limits worth knowing, from the relay
 	// BedrockPort is the relay's port for Bedrock players, at Address's host.
 	BedrockPort int `json:"bedrockPort,omitempty"`
+	// MapAddress is the web map's link for people outside, once forwarded.
+	MapAddress string `json:"mapAddress,omitempty"`
 }
 
 type forward struct {
@@ -61,12 +65,23 @@ type forward struct {
 	udpMapped bool
 	address   string
 	problem   string
+	extra     []extraForward
+	extraMap  []bool // which of extra the router holds
+	mapURL    string
 }
 
 type wantedForward struct {
+	port  int
+	name  string
+	udp   bool           // Bedrock players join on the same number over UDP
+	extra []extraForward // voice chat and the web map, each on its own port
+}
+
+// extraForward is one more port a server's plugin listens on.
+type extraForward struct {
 	port int
-	name string
-	udp  bool // Bedrock players join on the same number over UDP
+	udp  bool
+	what string // for people: "voice chat" or "web map"
 }
 
 type Portmap struct {
@@ -101,7 +116,7 @@ func (p *Portmap) view(id string) *InternetView {
 	if f == nil {
 		return nil
 	}
-	return &InternetView{Address: f.address, Problem: f.problem, Waiting: f.address == "" && f.problem == ""}
+	return &InternetView{Address: f.address, Problem: f.problem, Waiting: f.address == "" && f.problem == "", MapAddress: f.mapURL}
 }
 
 func (p *Portmap) run(ctx context.Context) {
@@ -125,18 +140,20 @@ func (p *Portmap) step(now time.Time) {
 	defer p.talk.Unlock()
 	want := p.wanted()
 	type job struct {
-		id     string
-		port   int
-		name   string
-		udp    bool
-		mapped bool // the router holds it from before, even if renewing fails
-		udpMap bool
+		id       string
+		port     int
+		name     string
+		udp      bool
+		mapped   bool // the router holds it from before, even if renewing fails
+		udpMap   bool
+		extra    []extraForward
+		extraMap []bool
 	}
 	var drops []forward
 	var jobs []job
 	p.mu.Lock()
 	for id, f := range p.fwd {
-		if w, ok := want[id]; !ok || w.port != f.port || w.udp != f.udp {
+		if w, ok := want[id]; !ok || w.port != f.port || w.udp != f.udp || !slices.Equal(w.extra, f.extra) {
 			drops = append(drops, *f)
 			delete(p.fwd, id)
 		}
@@ -144,11 +161,11 @@ func (p *Portmap) step(now time.Time) {
 	for id, w := range want {
 		f := p.fwd[id]
 		if f == nil {
-			f = &forward{port: w.port, udp: w.udp}
+			f = &forward{port: w.port, udp: w.udp, extra: w.extra}
 			p.fwd[id] = f
 		}
 		if !now.Before(f.renew) {
-			jobs = append(jobs, job{id, w.port, w.name, w.udp, f.mapped, f.udpMapped})
+			jobs = append(jobs, job{id, w.port, w.name, w.udp, f.mapped, f.udpMapped, w.extra, slices.Clone(f.extraMap)})
 		}
 	}
 	p.mu.Unlock()
@@ -157,12 +174,18 @@ func (p *Portmap) step(now time.Time) {
 		p.drop(&drops[i])
 	}
 	for _, j := range jobs {
-		res := forward{port: j.port, udp: j.udp}
+		res := forward{port: j.port, udp: j.udp, extra: j.extra}
 		p.open(&res, j.name, now)
 		res.mapped = res.mapped || j.mapped
 		res.udpMapped = res.udpMapped || j.udpMap
+		if len(res.extraMap) != len(j.extra) { // the router said no before getting to them
+			res.extraMap = make([]bool, len(j.extra))
+		}
+		for i := range res.extraMap {
+			res.extraMap[i] = res.extraMap[i] || i < len(j.extraMap) && j.extraMap[i]
+		}
 		p.mu.Lock()
-		if f := p.fwd[j.id]; f != nil && f.port == j.port && f.udp == j.udp {
+		if f := p.fwd[j.id]; f != nil && f.port == j.port && f.udp == j.udp && slices.Equal(f.extra, j.extra) {
 			*f = res
 		}
 		p.mu.Unlock()
@@ -200,6 +223,14 @@ func (p *Portmap) open(f *forward, name string, now time.Time) {
 			f.udpMapped = true
 		}
 	}
+	f.extraMap = make([]bool, len(f.extra))
+	for i, e := range f.extra {
+		if _, err := r.add(e.port, e.udp, "BasaltOS "+name+" ("+e.what+")"); err != nil {
+			bedrock += " " + extraProblem(e, err, r.local())
+		} else {
+			f.extraMap[i] = true
+		}
+	}
 	defer func() {
 		if bedrock != "" {
 			f.problem = strings.TrimSpace(f.problem + bedrock)
@@ -215,7 +246,30 @@ func (p *Portmap) open(f *forward, name string, now time.Time) {
 		f.problem = fmt.Sprintf("Your router forwarded port %d, but it is connected through another router, which gave it the address %s. Forward port %d on that other router too, to %s, or switch one of the two routers to bridge mode.", f.port, ip, f.port, ip)
 	default:
 		f.address = joinAddress(ip.String(), f.port)
+		for i, e := range f.extra {
+			if f.extraMap[i] && e.what == "web map" {
+				f.mapURL = "http://" + joinAddress(ip.String(), e.port)
+			}
+		}
 	}
+}
+
+// extraProblem says plainly why voice chat or the map can't be reached from
+// outside, and what to do about it.
+func extraProblem(e extraForward, err error, me net.IP) string {
+	proto := "TCP"
+	if e.udp {
+		proto = "UDP"
+	}
+	why := fmt.Sprintf("your router didn't forward %s port %d (%v)", proto, e.port, err)
+	if errors.Is(err, errPortTaken) {
+		why = fmt.Sprintf("your router already forwards %s port %d to another device", proto, e.port)
+	}
+	lead := "Voice chat doesn't reach players outside yet"
+	if e.what == "web map" {
+		lead = "The web map can't be opened from outside yet"
+	}
+	return fmt.Sprintf("%s: %s. Forward %s port %d to %s by hand in the router's settings.", lead, why, proto, e.port, me)
 }
 
 // router returns the router to ask, looking for it at most once a minute.
@@ -243,6 +297,13 @@ func (p *Portmap) drop(f *forward) {
 	if f.udpMapped && p.r != nil {
 		if err := p.r.remove(f.port, true); err != nil {
 			log.Printf("port forwarding: removing UDP port %d: %v", f.port, err)
+		}
+	}
+	for i, e := range f.extra {
+		if i < len(f.extraMap) && f.extraMap[i] && p.r != nil {
+			if err := p.r.remove(e.port, e.udp); err != nil {
+				log.Printf("port forwarding: removing %s port %d: %v", e.what, e.port, err)
+			}
 		}
 	}
 }

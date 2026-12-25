@@ -89,6 +89,9 @@ type Manager struct {
 	history *History
 
 	firewallDown atomic.Bool
+	fwMu         sync.Mutex      // one firewall change at a time; guards fwRunning and fwLast
+	fwRunning    map[string]bool // servers whose game is running, for their web map and voice ports
+	fwLast       string          // the rules last set
 	portmap      *Portmap
 	playersMu    sync.Mutex // one whitelist, operator or ban change at a time
 	crash        crashRule  // when a crashed server is started again
@@ -106,7 +109,7 @@ type Manager struct {
 }
 
 func newManager(cfg Config, st *Store) *Manager {
-	m := &Manager{cfg: cfg, store: st, javas: installedJavas(), packs: newPacks(cfg), live: map[string]*Live{}, fetch: download, crash: defaultCrashRule}
+	m := &Manager{cfg: cfg, store: st, javas: installedJavas(), packs: newPacks(cfg), live: map[string]*Live{}, fetch: download, crash: defaultCrashRule, fwRunning: map[string]bool{}}
 	m.alerts = newAlerts(cfg, st)
 	m.portmap = newPortmap(m.wantedForwards)
 	m.history = newHistory(cfg)
@@ -495,6 +498,8 @@ func (m *Manager) start(id string) error {
 			log.Printf("geyser settings for %s: %v", id, err)
 		}
 	}
+	// The web map and voice chat read their ports now, and so do we.
+	m.readMapVoice(s)
 	clearOldUnit(m.cfg, id)
 	cmd := serverCommand(m.cfg, s, java)
 	stdin, err := cmd.StdinPipe()
@@ -525,6 +530,7 @@ func (m *Manager) start(id string) error {
 			m.alerts.send("players", "", fmt.Sprintf("%s %s %s.", discordEscape(name), verb, discordEscape(s.Name)))
 		}
 	}
+	m.serverUp(id, true)
 	go l.watch(cmd, pr, done)
 	go m.afterExit(id, done)
 	if err := m.store.updateServer(id, func(c *ServerConfig) { c.WantRunning = true }); err != nil {
@@ -724,7 +730,7 @@ func (m *Manager) wantedForwards() map[string]wantedForward {
 		if l := m.get(s.ID); s.Public && l != nil {
 			l.mu.Lock()
 			if l.status.alive() {
-				out[s.ID] = wantedForward{port: s.Port, name: s.Name, udp: s.Bedrock}
+				out[s.ID] = wantedForward{port: s.Port, name: s.Name, udp: s.Bedrock, extra: m.extraForwards(s)}
 			}
 			l.mu.Unlock()
 		}
@@ -812,13 +818,50 @@ func (m *Manager) setPublic(id string, open bool) error {
 	return nil
 }
 
+// refreshFirewall sets the rules for how things are now. One at a time, so
+// the last one to finish always reflects the latest change.
 func (m *Manager) refreshFirewall() error {
+	m.fwMu.Lock()
+	defer m.fwMu.Unlock()
+	rules := m.firewallNow()
+	if err := applyFirewall(m.cfg, rules); err != nil {
+		return err
+	}
+	m.fwLast = rules
+	return nil
+}
+
+// firewallNow builds the rules wanted now. The caller holds fwMu.
+func (m *Manager) firewallNow() string {
 	st := m.store.view()
-	x := firewallExtras{gameUID: -1, tailscale: st.Tailscale != nil && st.Tailscale.Enabled}
+	x := firewallExtras{gameUID: -1, tailscale: st.Tailscale != nil && st.Tailscale.Enabled, running: m.fwRunning}
 	if uid, _, err := gameUser(m.cfg); err == nil {
 		x.gameUID = uid
 	}
-	return applyFirewall(m.cfg, st.Servers, x)
+	return firewallRules(m.cfg, st.Servers, x)
+}
+
+// firewallStale says the rules last set are no longer the ones wanted.
+func (m *Manager) firewallStale() bool {
+	m.fwMu.Lock()
+	defer m.fwMu.Unlock()
+	return m.firewallNow() != m.fwLast
+}
+
+// serverUp records that a server's game started or ended, which opens or
+// closes the ports only a running server needs: its web map and voice chat.
+// It takes no other lock, so start can call it while holding m.mu.
+func (m *Manager) serverUp(id string, up bool) {
+	m.fwMu.Lock()
+	if up {
+		m.fwRunning[id] = true
+	} else {
+		delete(m.fwRunning, id)
+	}
+	m.fwMu.Unlock()
+	if err := m.refreshFirewall(); err != nil {
+		log.Printf("firewall after %s started or stopped: %v", id, err)
+	}
 }
 
 // syncPort makes the game's own settings agree with the panel.
@@ -1066,6 +1109,11 @@ type ServerView struct {
 	RelayAsk   string        `json:"relayAsk,omitempty"`
 	LastBackup int64         `json:"lastBackup,omitempty"` // Unix seconds
 	Internet   *InternetView `json:"internet,omitempty"`   // the router forward, while there is one
+	// The web map and voice chat, while they're added.
+	Map       *AddonPort `json:"map,omitempty"`
+	MapReady  bool       `json:"mapReady,omitempty"` // its download terms are accepted, so it can draw
+	MapRouter bool       `json:"mapRouter,omitempty"`
+	Voice     *AddonPort `json:"voice,omitempty"`
 	// Restarts
 	CrashRestart bool   `json:"crashRestart"`
 	RestartAt    string `json:"restartAt,omitempty"`
@@ -1079,13 +1127,15 @@ func (m *Manager) views() []ServerView {
 	if m.lastBackup != nil {
 		last = m.lastBackup()
 	}
-	for _, s := range m.store.view().Servers {
+	all := m.store.view().Servers
+	for _, s := range all {
 		l := m.get(s.ID)
 		if l == nil {
 			continue
 		}
 		l.mu.Lock()
-		v := ServerView{ID: s.ID, Name: s.Name, Kind: s.Kind, Version: s.Version, Build: s.Build, Channel: s.Channel,
+		v := ServerView{Map: addonPort(m.cfg, all, s, false), MapReady: s.MapAccepted, MapRouter: s.MapRouter, Voice: addonPort(m.cfg, all, s, true),
+			ID: s.ID, Name: s.Name, Kind: s.Kind, Version: s.Version, Build: s.Build, Channel: s.Channel,
 			Port: s.Port, MemoryMB: s.MemoryMB, Status: l.status, Message: l.message, Progress: l.progress,
 			Seconds: int(time.Since(l.since).Seconds()), Players: l.players, Ports: append([]PortRule{}, s.Ports...), Changed: l.changed, Public: s.Public, Relay: s.Relay, Bedrock: s.Bedrock, RelayProxy: s.RelayProxy,
 			RelayName: s.RelayName, RelayAsk: s.RelayAsk, LastBackup: last[s.ID],
