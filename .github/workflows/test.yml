@@ -55,6 +55,14 @@ jobs:
         run: for f in src/web/*.js; do node --check "$f"; done
       - name: Scripts
         run: shellcheck -S warning scripts/*.sh
+      # The image and installer builds have no network, and only the image is
+      # built on every pull request, so check the installer's build here.
+      - name: Installer builds offline
+        run: |
+          for f in mkosi.build.chroot installer/mkosi.build.chroot; do
+            grep -q 'GOFLAGS=-mod=vendor' "$f" || { echo "$f must build from src/vendor"; exit 1; }
+          done
+          sudo env "PATH=$PATH" SRCDIR="$PWD" DESTDIR="$(mktemp -d)" IMAGE_VERSION=test GOMODCACHE="$(mktemp -d)" GOCACHE="$(mktemp -d)" unshare -n sh installer/mkosi.build.chroot
 
   boot:
     name: Build and boot
