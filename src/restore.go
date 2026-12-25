@@ -280,6 +280,9 @@ func (b *Backups) replace(sb *storedBackup) error {
 	if st == Installing {
 		return errors.New("the server is being set up. Try again when it's done")
 	}
+	// The backup made first must not push out the one being restored.
+	b.restoring = sb
+	defer func() { b.restoring = nil }()
 	if s.Installed {
 		if _, err := b.backupLocked(s.ID, "before-restore"); err != nil {
 			return fmt.Errorf("the server couldn't be backed up first, so nothing was changed (%s)", strings.TrimSuffix(err.Error(), "."))
