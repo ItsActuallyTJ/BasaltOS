@@ -190,6 +190,8 @@ var routeNeeds = map[string]need{
 	"POST /api/servers/{id}/addons/install":      needAdmin,
 	"GET /api/servers/{id}/addons/search":        needAdmin,
 	"POST /api/servers/{id}/addons/upload":       needAdmin,
+	"GET /api/servers/{id}/addons/updates":       needAdmin,
+	"POST /api/servers/{id}/addons/update":       needAdmin,
 	"POST /api/servers/{id}/addons/{action}":     needAdmin,
 	"PUT /api/servers/{id}/bedrock":              needAdmin,
 	"PUT /api/servers/{id}/cloud":                needAdmin,

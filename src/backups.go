@@ -67,7 +67,7 @@ type BackupServer struct {
 type BackupManifest struct {
 	Format   int          `json:"format"`
 	Created  time.Time    `json:"created"`
-	Reason   string       `json:"reason"` // nightly, manual, before-update, before-restore, before-delete, before-version-change
+	Reason   string       `json:"reason"` // nightly, manual, before-update, before-restore, before-delete, before-version-change, before-addon-update
 	BasaltOS string       `json:"basaltos"`
 	Server   BackupServer `json:"server"`
 	Files    int          `json:"files"`

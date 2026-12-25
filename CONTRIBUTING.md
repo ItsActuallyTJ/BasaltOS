@@ -102,6 +102,7 @@ draws the status screen.
 | `src/checklist.go` | The getting-started list on the home page, ticked from what the machine already knows |
 | `src/people.go` | People who can sign in, their roles and servers, one-time invite links, and `routeNeeds`: what each route needs (anything not listed is owner-only) |
 | `src/auth.go` | Passwords, sessions and the code on the machine's screen for setup and owner resets |
+| `src/addon_updates.go` | Updates for plugins and mods: knowing Modrinth's jars by their SHA-512, batched and cached checks, and swapping in checked downloads after a backup |
 | `src/players.go` | A server's whitelist, operators and bans: commands while it runs, its own files while it is stopped |
 | `src/cloud.go` | Cloud backups: setup, which servers go up, uploading after the nightly backup, the size limit |
 | `src/cloud_restore.go` | Listing every machine's copies in the bucket, downloading and unsealing one, deleting one |

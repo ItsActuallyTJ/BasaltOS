@@ -130,6 +130,10 @@ input.short { width: 10rem; display: block; }
 .rows { list-style: none; border-top: 2px solid var(--rock); }
 .rows li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .7rem; padding: .7rem .5rem; border-bottom: 1px solid var(--line); }
 .rows .grow { flex: 1 1 18rem; min-width: 0; overflow-wrap: anywhere; }
+.updates { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; margin-bottom: .8rem; }
+.updates:empty { display: none; }
+.updates .row { gap: .5rem; }
+.newer { margin-top: .2rem; padding-left: .5rem; border-left: 4px solid var(--lichen); }
 .off { margin-left: .5rem; padding: .05rem .5rem; background: var(--line); border-radius: 3px; font-size: .85rem; }
 .search { display: flex; gap: .6rem; margin-bottom: .6rem; }
 .search + .hint { max-width: 46rem; margin-bottom: 1rem; }

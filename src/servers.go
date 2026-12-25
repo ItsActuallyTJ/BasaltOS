@@ -101,6 +101,8 @@ type Manager struct {
 	live     map[string]*Live
 	stopping bool
 
+	updates addonUpdates // what Modrinth said about each server's add-ons
+
 	lastBackup func() map[string]int64 // set once backups are ready
 	fetch      func(ctx context.Context, a *Artifact, path string, progress func(done, total int64)) error
 }

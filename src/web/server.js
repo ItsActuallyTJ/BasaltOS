@@ -143,19 +143,75 @@ function addonsTab(body, server) {
   const pick = h("input", { type: "file", accept: ".jar", multiple: true, hidden: true });
   const query = h("input", { type: "search", placeholder: "Search " + word + "s, or leave empty for the most popular", ariaLabel: "Search " + word + "s" });
 
-  const load = async () => {
-    let all;
-    try { all = await api("GET", path); } catch (e) { setText(err, e.message); return; }
+  // Updates come from a separate check, so the list shows at once and a
+  // slow or unreachable Modrinth only leaves the update line waiting.
+  const status = h("div.updates", { ariaLive: "polite" });
+  let all = [], upd = null, updErr = "", checking = false;
+  const andList = l => l.length > 1 ? l.slice(0, -1).join(", ") + " and " + l[l.length - 1] : l.join("");
+  const plural = (n, one) => n + " " + (n === 1 ? one : one + "s");
+  const nameOf = file => (all.find(a => a.file === file) || { name: file }).name;
+
+  const update = (files, title, what) => confirmBox(title,
+    "BasaltOS backs up the server first. Then it puts in " + what + " from Modrinth, with anything " + (files.length === 1 ? "it needs" : "they need") +
+    ". To go back, restore that backup on the Backups page. A running server keeps the old " + (files.length === 1 ? "version" : "versions") + " until it restarts.",
+    "Back up and update", false, async () => {
+      const r = await api("POST", path + "/update", { files });
+      const n = r.updated.length, extra = r.added.length;
+      toast((n === 1 ? "Updated " + nameOf(files[0]) : "Updated " + plural(n, word)) +
+        (extra ? ", and added " + plural(extra, word) + (n === 1 ? " it needs" : " they need") : "") + "." +
+        (r.restart ? " Restart the server to use " + (n + extra === 1 ? "it" : "them") + "." : ""));
+      load();
+    });
+
+  const check = async again => {
+    checking = true;
+    draw();
+    try { upd = await api("GET", path + "/updates" + (again ? "?again=1" : "")); updErr = ""; } catch (e) { updErr = e.message; }
+    checking = false;
+    draw();
+  };
+
+  function draw() {
+    const byFile = {};
+    for (const u of (upd && upd.addons) || []) byFile[u.file] = u;
+    const waiting = all.filter(a => byFile[a.file] && byFile[a.file].latest);
+    const fromModrinth = all.some(a => byFile[a.file] && byFile[a.file].from === "modrinth");
+    const again = h("button.small", { disabled: checking, onclick: () => check(true) }, "Check again");
+    if (checking) status.replaceChildren(h("p.hint", {}, "Checking Modrinth for updates..."));
+    else if (updErr) status.replaceChildren(h("p.hint", {}, updErr), again);
+    else if (!upd || !all.length) status.replaceChildren();
+    else {
+      const when = Math.max(0, (Date.now() - upd.checked) / 1000);
+      const ago = when < 60 ? "just now" : duration(when) + " ago";
+      const line = waiting.length ? plural(waiting.length, "update") + " waiting." : fromModrinth ? "Everything from Modrinth is up to date." : "None of these came from Modrinth, so there are no updates to check.";
+      status.replaceChildren(h("p", {}, h("b", {}, line), " ", h("span.hint", {}, "Checked " + ago + ".")),
+        h("div.row", {}, waiting.length > 1 && h("button.small.primary", {
+          onclick: () => update(waiting.map(a => a.file), "Update " + plural(waiting.length, word) + "?", "the newest versions of " + andList(waiting.map(a => a.name))),
+        }, "Update all"), again));
+    }
+
     const change = (a, action) => async () => {
       try { await api("POST", path + "/" + action, { file: a.file }); } catch (e) { toast(e.message); }
       load();
     };
-    list.replaceChildren(!all.length ? h("p.empty", {}, "No " + word + "s yet. Find one below, or upload a .jar file.") : h("ul.rows", {}, all.map(a => h("li", {},
-      h("div.grow", {}, h("b", {}, a.name), " ", h("span.hint", {}, a.version), !a.enabled && h("span.off", {}, "Off"), h("div.hint", {}, a.file)),
-      h("button.small", { onclick: change(a, a.enabled ? "disable" : "enable") }, a.enabled ? "Turn off" : "Turn on"),
-      h("button.small.danger", {
-        onclick: () => confirmBox("Delete " + a.name + "?", "Its .jar is deleted. Settings it saved stay in the server's files.", "Delete", false, async () => { await change(a, "delete")(); }),
-      }, "Delete")))));
+    list.replaceChildren(!all.length ? h("p.empty", {}, "No " + word + "s yet. Find one below, or upload a .jar file.") : h("ul.rows", {}, all.map(a => {
+      const u = byFile[a.file];
+      return h("li", {},
+        h("div.grow", {}, h("b", {}, a.name), " ", h("span.hint", {}, a.version), !a.enabled && h("span.off", {}, "Off"), h("div.hint", {}, a.file),
+          u && u.latest && h("div.newer", {}, "Version " + u.latest + " is out for " + kinds[server.kind] + " " + server.version + "."),
+          u && u.from === "other" && h("div.hint", {}, "Not from Modrinth, so it isn't checked for updates.")),
+        u && u.latest && h("button.small.primary", { onclick: () => update([a.file], "Update " + a.name + "?", "version " + u.latest) }, "Update"),
+        h("button.small", { onclick: change(a, a.enabled ? "disable" : "enable") }, a.enabled ? "Turn off" : "Turn on"),
+        h("button.small.danger", {
+          onclick: () => confirmBox("Delete " + a.name + "?", "Its .jar is deleted. Settings it saved stay in the server's files.", "Delete", false, async () => { await change(a, "delete")(); }),
+        }, "Delete"));
+    })));
+  }
+
+  const load = async () => {
+    try { all = await api("GET", path); } catch (e) { setText(err, e.message); return; }
+    draw();
+    if (all.length) check(false);
   };
 
   const search = async () => {
@@ -194,7 +250,7 @@ function addonsTab(body, server) {
     load();
   });
 
-  body.append(h("div.listhead", {}, h("h2", {}, "Installed"), h("button", { onclick: () => pick.click() }, "Upload .jar"), pick), err, list,
+  body.append(h("div.listhead", {}, h("h2", {}, "Installed"), h("button", { onclick: () => pick.click() }, "Upload .jar"), pick), err, status, list,
     h("div.listhead", {}, h("h2", {}, "Find " + word + "s")),
     h("form.search", { onsubmit: e => { e.preventDefault(); search(); } }, query, h("button", { type: "submit" }, "Search")),
     h("p.hint", {}, "From Modrinth, limited to what works with " + kinds[server.kind] + " " + server.version + ". Anyone can publish there, and a " + word + " can change anything in this server's world, so prefer well-known ones."),
