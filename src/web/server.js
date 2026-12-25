@@ -520,6 +520,8 @@ function settingsTab(body, server) {
   dailyOn.addEventListener("change", () => saveRestarts(() => dailyOn.checked ? "It restarts every day at " + dailyAt.value : "No daily restart"));
   dailyAt.addEventListener("change", () => { if (dailyAt.value) saveRestarts(() => "It restarts every day at " + dailyAt.value); });
 
+  const sched = scheduleSection(server);
+
   // Bedrock players, through Geyser and Floodgate.
   const bedOn = h("input", { type: "checkbox", checked: !!server.bedrock });
   const bedText = h("p.hint");
@@ -606,6 +608,7 @@ function settingsTab(body, server) {
         h("span.hint", {}, "BasaltOS waits 10 seconds, and stops trying after 3 crashes in 10 minutes."))),
       h("label.check", {}, dailyOn, h("span", {}, "Restart it every day at ", dailyAt,
         h("span.hint", {}, "Big modpacks run smoother after a daily restart. Players get warnings in chat 15, 5 and 1 minute before. The time is in your time zone.")))),
+    sched,
     h("section", {}, h("h2", {}, "Delete"), h("div.row", {}, del)));
 
   let ready = false;
@@ -641,6 +644,7 @@ function settingsTab(body, server) {
       if (s.restartAt) dailyAt.value = s.restartAt;
       dailyAt.disabled = !dailyOn.checked;
     }
+    sched.update(s);
     relayForm.hidden = proxyBox.hidden = reachOf(s) !== "relay";
     if (document.activeElement !== proxyOn) proxyOn.checked = !!s.relayProxy;
     if (document.activeElement !== bedOn && !bedOn.disabled) bedOn.checked = !!s.bedrock;

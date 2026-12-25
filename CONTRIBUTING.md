@@ -112,6 +112,7 @@ draws the status screen.
 | `src/alerts.go` | Discord alerts: the webhook, which messages go out, and how often |
 | `src/version_change.go` | Moving a server to a newer version: a backup, then a restore with the new server files |
 | `src/restarts.go` | Starting a crashed server again, and daily restarts with warnings in chat |
+| `src/schedule.go` | Scheduled messages and commands: checking what the page sends, and sending them to the console on time while the server runs |
 | `src/portmap.go` | "Open to the internet": asks the router for port forwards, by NAT-PMP or UPnP |
 | `src/tailscale.go` | Joining the person's own Tailscale network, for relays they run elsewhere |
 | `src/tls.go` | The web page over HTTPS: the machine's own certificate, or Tailscale's |
