@@ -136,6 +136,9 @@ type Backups struct {
 	cloud     cloudState
 
 	work sync.Mutex // one backup or restore at a time
+	// restoring is the backup being restored, which prune leaves alone.
+	// Guarded by work.
+	restoring *storedBackup
 
 	mu      sync.Mutex
 	job     *BackupJob
@@ -604,6 +607,10 @@ func trim(kept []storedBackup, used, limit int64) (gone []storedBackup) {
 
 // prune applies the keep rules on this machine, then makes everything fit
 // the room set aside for backups.
+//
+// Restoring makes a backup first, which can push out the very one being
+// restored. That one stays until the next backup, even if it means going over
+// the room for a while.
 func (b *Backups) prune() {
 	kept, gone := b.keepRules(b.stored())
 	var used int64
@@ -611,6 +618,9 @@ func (b *Backups) prune() {
 		used += s.info.Size
 	}
 	for _, s := range append(gone, trim(kept, used, b.capBytes())...) {
+		if r := b.restoring; r != nil && s.server == r.server && s.stamp == r.stamp {
+			continue
+		}
 		b.remove(s)
 	}
 }
