@@ -60,6 +60,14 @@ Use the quickest one that covers the change.
   copy is checked against the free space first and built beside its target,
   `eula.txt` and `server.jar` stay put, and copying or moving a world while
   the server runs asks first (`files_batch.go`).
+- **Plugin and mod updates are pressed by a person, never automatic.** A jar
+  counts as Modrinth's only if Modrinth knows its SHA-512; others are left
+  alone. Checks are batched and kept for hours, so opening the tab doesn't ask
+  Modrinth again, and a newer version must be a later one of the same project,
+  for this game version and loader, never a test build for someone on a
+  release. Downloads come only from cdn.modrinth.com and must match the
+  published SHA-512 before the server is backed up, and each new jar goes in
+  before its old one goes (`addon_updates.go`).
 - **Bedrock players come in through Geyser and Floodgate, as ordinary
   plugins or mods** in the game's sandbox, downloaded from GeyserMC's releases
   (Modrinth, or download.geysermc.org for Floodgate on Paper) with their
@@ -157,6 +165,18 @@ Use the quickest one that covers the change.
   or the page. Messages can't mention anyone, names in them are escaped, and
   each alert is rationed so a crash loop can't flood the channel
   (`alerts.go`).
+- **A scheduled message or command is one console line.** It goes in through
+  `Manager.command`, like the Console tab, so editing schedules needs the same
+  admin role as other server settings. Line breaks, control characters and
+  invisible marks are stripped when saved, text is capped (256 for a message,
+  500 for a command), and a server has at most 20. They run only while it
+  runs; a missed run is skipped, never saved up (`schedule.go`).
+- **Who played when is read from untrusted console lines.** Only proper
+  names count (3 to 16 letters, digits and underscores, or Floodgate's dot),
+  and only straight after the log prefix, so chat can't fake a join. Each
+  server keeps at most 400 sessions a day, 40 per player, and five weeks in
+  all, in `/data/system/sessions` where plugins can't reach. Sessions still
+  open end when the server stops or crashes (`sessions.go`).
 - **The worlds partition is sacred.** Updates rewrite partitions 1 and 2 only,
   and their size can't change without breaking updates of existing machines.
 - **Settings are read by newer versions.** Add fields to `Settings`, don't

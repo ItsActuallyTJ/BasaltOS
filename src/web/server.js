@@ -2,7 +2,8 @@
 
 // One server: console, players, plugins or mods, files, performance and settings.
 
-const addonWord = { paper: "plugin", fabric: "mod" };
+// What each server kind calls its add-ons, matching addonKinds in addons.go.
+const addonWord = { paper: "plugin", purpur: "plugin", fabric: "mod", quilt: "mod", neoforge: "mod", forge: "mod" };
 const serverPath = id => "/servers/" + encodeURIComponent(id);
 const cap = s => s[0].toUpperCase() + s.slice(1);
 
@@ -147,19 +148,75 @@ function addonsTab(body, server) {
   const pick = h("input", { type: "file", accept: ".jar", multiple: true, hidden: true });
   const query = h("input", { type: "search", placeholder: "Search " + word + "s, or leave empty for the most popular", ariaLabel: "Search " + word + "s" });
 
-  const load = async () => {
-    let all;
-    try { all = await api("GET", path); } catch (e) { setText(err, e.message); return; }
+  // Updates come from a separate check, so the list shows at once and a
+  // slow or unreachable Modrinth only leaves the update line waiting.
+  const status = h("div.updates", { ariaLive: "polite" });
+  let all = [], upd = null, updErr = "", checking = false;
+  const andList = l => l.length > 1 ? l.slice(0, -1).join(", ") + " and " + l[l.length - 1] : l.join("");
+  const plural = (n, one) => n + " " + (n === 1 ? one : one + "s");
+  const nameOf = file => (all.find(a => a.file === file) || { name: file }).name;
+
+  const update = (files, title, what) => confirmBox(title,
+    "BasaltOS backs up the server first. Then it puts in " + what + " from Modrinth, with anything " + (files.length === 1 ? "it needs" : "they need") +
+    ". To go back, restore that backup on the Backups page. A running server keeps the old " + (files.length === 1 ? "version" : "versions") + " until it restarts.",
+    "Back up and update", false, async () => {
+      const r = await api("POST", path + "/update", { files });
+      const n = r.updated.length, extra = r.added.length;
+      toast((n === 1 ? "Updated " + nameOf(files[0]) : "Updated " + plural(n, word)) +
+        (extra ? ", and added " + plural(extra, word) + (n === 1 ? " it needs" : " they need") : "") + "." +
+        (r.restart ? " Restart the server to use " + (n + extra === 1 ? "it" : "them") + "." : ""));
+      load();
+    });
+
+  const check = async again => {
+    checking = true;
+    draw();
+    try { upd = await api("GET", path + "/updates" + (again ? "?again=1" : "")); updErr = ""; } catch (e) { updErr = e.message; }
+    checking = false;
+    draw();
+  };
+
+  function draw() {
+    const byFile = {};
+    for (const u of (upd && upd.addons) || []) byFile[u.file] = u;
+    const waiting = all.filter(a => byFile[a.file] && byFile[a.file].latest);
+    const fromModrinth = all.some(a => byFile[a.file] && byFile[a.file].from === "modrinth");
+    const again = h("button.small", { disabled: checking, onclick: () => check(true) }, "Check again");
+    if (checking) status.replaceChildren(h("p.hint", {}, "Checking Modrinth for updates..."));
+    else if (updErr) status.replaceChildren(h("p.hint", {}, updErr), again);
+    else if (!upd || !all.length) status.replaceChildren();
+    else {
+      const when = Math.max(0, (Date.now() - upd.checked) / 1000);
+      const ago = when < 60 ? "just now" : duration(when) + " ago";
+      const line = waiting.length ? plural(waiting.length, "update") + " waiting." : fromModrinth ? "Everything from Modrinth is up to date." : "None of these came from Modrinth, so there are no updates to check.";
+      status.replaceChildren(h("p", {}, h("b", {}, line), " ", h("span.hint", {}, "Checked " + ago + ".")),
+        h("div.row", {}, waiting.length > 1 && h("button.small.primary", {
+          onclick: () => update(waiting.map(a => a.file), "Update " + plural(waiting.length, word) + "?", "the newest versions of " + andList(waiting.map(a => a.name))),
+        }, "Update all"), again));
+    }
+
     const change = (a, action) => async () => {
       try { await api("POST", path + "/" + action, { file: a.file }); } catch (e) { toast(e.message); }
       load();
     };
-    list.replaceChildren(!all.length ? h("p.empty", {}, "No " + word + "s yet. Find one below, or upload a .jar file.") : h("ul.rows", {}, all.map(a => h("li", {},
-      h("div.grow", {}, h("b", {}, a.name), " ", h("span.hint", {}, a.version), !a.enabled && h("span.off", {}, "Off"), h("div.hint", {}, a.file)),
-      h("button.small", { onclick: change(a, a.enabled ? "disable" : "enable") }, a.enabled ? "Turn off" : "Turn on"),
-      h("button.small.danger", {
-        onclick: () => confirmBox("Delete " + a.name + "?", "Its .jar is deleted. Settings it saved stay in the server's files.", "Delete", false, async () => { await change(a, "delete")(); }),
-      }, "Delete")))));
+    list.replaceChildren(!all.length ? h("p.empty", {}, "No " + word + "s yet. Find one below, or upload a .jar file.") : h("ul.rows", {}, all.map(a => {
+      const u = byFile[a.file];
+      return h("li", {},
+        h("div.grow", {}, h("b", {}, a.name), " ", h("span.hint", {}, a.version), !a.enabled && h("span.off", {}, "Off"), h("div.hint", {}, a.file),
+          u && u.latest && h("div.newer", {}, "Version " + u.latest + " is out for " + kinds[server.kind] + " " + server.version + "."),
+          u && u.from === "other" && h("div.hint", {}, "Not from Modrinth, so it isn't checked for updates.")),
+        u && u.latest && h("button.small.primary", { onclick: () => update([a.file], "Update " + a.name + "?", "version " + u.latest) }, "Update"),
+        h("button.small", { onclick: change(a, a.enabled ? "disable" : "enable") }, a.enabled ? "Turn off" : "Turn on"),
+        h("button.small.danger", {
+          onclick: () => confirmBox("Delete " + a.name + "?", "Its .jar is deleted. Settings it saved stay in the server's files.", "Delete", false, async () => { await change(a, "delete")(); }),
+        }, "Delete"));
+    })));
+  }
+
+  const load = async () => {
+    try { all = await api("GET", path); } catch (e) { setText(err, e.message); return; }
+    draw();
+    if (all.length) check(false);
   };
 
   const search = async () => {
@@ -198,7 +255,7 @@ function addonsTab(body, server) {
     load();
   });
 
-  body.append(h("div.listhead", {}, h("h2", {}, "Installed"), h("button", { onclick: () => pick.click() }, "Upload .jar"), pick), err, list,
+  body.append(h("div.listhead", {}, h("h2", {}, "Installed"), h("button", { onclick: () => pick.click() }, "Upload .jar"), pick), err, status, list,
     h("div.listhead", {}, h("h2", {}, "Find " + word + "s")),
     h("form.search", { onsubmit: e => { e.preventDefault(); search(); } }, query, h("button", { type: "submit" }, "Search")),
     h("p.hint", {}, "From Modrinth, limited to what works with " + kinds[server.kind] + " " + server.version + ". Anyone can publish there, and a " + word + " can change anything in this server's world, so prefer well-known ones."),
@@ -245,8 +302,9 @@ function playersTab(body, server) {
     const more = v.onlineCount - v.online.length;
     online.replaceChildren(!up ? h("p.empty", {}, "Nobody can play while the server is stopped.")
       : !v.onlineCount ? h("p.empty", {}, "Nobody is playing right now.")
-      : h("div", {}, rows(v.online.map(name => ({ name, ip: (v.relayAddrs || {})[name] })), "", p => [
-        h("div.grow", {}, h("b", {}, p.name), p.ip && h("span.hint", {}, " through BasaltOS Relay from " + p.ip)),
+      : h("div", {}, rows(v.online.map(name => ({ name, ip: (v.relayAddrs || {})[name], since: (v.since || {})[name] })), "", p => [
+        h("div.grow", {}, h("b", {}, p.name), p.since && h("span.hint", {}, " on since " + clock(p.since)),
+          p.ip && h("span.hint", {}, " through BasaltOS Relay from " + p.ip)),
         h("button.small", { onclick: tap({ action: "kick", name: p.name }, p.name + " was removed from the game") }, "Remove from game"),
         h("button.small.danger", {
           onclick: () => confirmBox("Ban " + p.name + "?", "They're removed from the game and can't join again until you unban them.", "Ban", false,
@@ -323,8 +381,88 @@ function playersTab(body, server) {
     bans, addForm("ban", "Ban", n => n + " is banned", true),
     h("div.listhead", {}, h("h2", {}, "Banned addresses")),
     h("p.hint.lead", {}, "Nobody can join from these, under any name. Players who come through BasaltOS Relay are turned away by their real address."),
-    ipBans, addForm("ban-ip", "Ban address", n => n + " is banned", true, "Address, such as 203.0.113.7", 45));
+    ipBans, addForm("ban-ip", "Ban address", n => n + " is banned", true, "Address, such as 203.0.113.7", 45),
+    playHistory(server));
   pollPath(path, 5, (v, e) => { setText(err, v ? "" : e.message); if (v && !busy) draw(v); });
+}
+
+// Times on this page are the browser's own, so they match the person's clock.
+const clock = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+function dayName(t, now) {
+  const d = new Date(t * 1000), today = new Date(now * 1000), yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  if (d.toDateString() === today.toDateString()) return "Today";
+  if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
+}
+function seenAt(t, now) {
+  const day = dayName(t, now);
+  return (day === "Today" || day === "Yesterday" ? day.toLowerCase() : new Date(t * 1000).toLocaleDateString([], { month: "short", day: "numeric" })) + " at " + clock(t);
+}
+
+// playHistory is who played when: everyone's time over the last five weeks,
+// and their sessions, newest first, a day at a time.
+function playHistory(server) {
+  const path = serverPath(server.id) + "/sessions";
+  const intro = h("p.hint.lead"), err = h("p.error", { role: "alert" });
+  const totals = h("div"), recent = h("div");
+  const allB = h("button.small", { hidden: true }), olderB = h("button.small", { hidden: true }, "Show older sessions");
+  let showAll = false, older = [], more = false, last = null;
+
+  const ends = { stop: "Still on when the server stopped.", crash: "Still on when the server crashed.", lost: "Still on when BasaltOS itself stopped, so the end time is approximate." };
+  const key = e => e.name.toLowerCase() + " " + e.joined;
+
+  function draw(v) {
+    last = v;
+    setText(intro, "The last " + Math.round(v.days / 7) + " weeks, from the game's own messages when players join and leave.");
+    const players = showAll ? v.players : v.players.slice(0, 10);
+    totals.replaceChildren(players.length ? h("ul.rows", {}, players.map(p => h("li", {},
+      h("div.grow", {}, h("b", {}, p.name), h("div.hint", {},
+        duration(p.seconds) + " in " + p.sessions + (p.sessions === 1 ? " session" : " sessions") + ", " + (p.last ? "last seen " + seenAt(p.last, v.now) : "playing now")))))) :
+      h("p.empty", {}, "Nobody has played here in the last " + Math.round(v.days / 7) + " weeks."));
+    allB.hidden = showAll || v.players.length <= 10;
+    setText(allB, "Show all " + v.players.length);
+    const extra = v.playerCount - v.players.length;
+    if (showAll && extra > 0) totals.append(h("p.hint", {}, "And " + extra + " more who played less recently."));
+
+    // The newest page comes with every refresh; older pages stay as loaded.
+    const seen = new Set(v.sessions.map(key));
+    const list = v.sessions.concat(older.filter(e => !seen.has(key(e))));
+    olderB.hidden = !(older.length ? more : v.more);
+    const days = [];
+    for (const e of list) {
+      const name = dayName(e.joined, v.now);
+      if (!days.length || days[days.length - 1].name !== name) days.push({ name, list: [] });
+      days[days.length - 1].list.push(e);
+    }
+    recent.replaceChildren(...(days.length ? days.map(d => h("section.day", {}, h("h3", {}, d.name), h("ul.rows", {}, d.list.map(e => h("li", {},
+      h("div.grow", {}, h("b", {}, e.name),
+        h("div.hint", {}, clock(e.joined) + " to " + (e.left ? clock(e.left) : "now") + ", " + duration((e.left || v.now) - e.joined) +
+          (e.left && dayName(e.left, v.now) !== d.name ? " (ended " + seenAt(e.left, v.now) + ")" : "")),
+        ends[e.end] && h("div.hint", {}, ends[e.end]),
+        e.addr && h("div.hint", {}, "Through BasaltOS Relay from " + e.addr))))))) :
+      [h("p.empty", {}, "No sessions yet. They show up here once someone joins.")]));
+  }
+
+  allB.addEventListener("click", () => { showAll = true; if (last) draw(last); });
+  olderB.addEventListener("click", async () => {
+    const all = last ? last.sessions.concat(older) : older;
+    if (!all.length) return;
+    olderB.disabled = true;
+    try {
+      const v = await api("GET", path + "?before=" + Math.min(...all.map(e => e.joined)));
+      older = older.concat(v.sessions);
+      more = v.more;
+      if (last) draw(last);
+    } catch (e) { toast(e.message); }
+    olderB.disabled = false;
+  });
+
+  pollPath(path, 20, (v, e) => { setText(err, v ? "" : e.message); if (v) draw(v); });
+  return h("div.played", {},
+    h("div.listhead", {}, h("h2", {}, "Who played when")), intro, err,
+    h("h3", {}, "Time played"), totals, allB,
+    h("h3", {}, "Sessions"), recent, olderB);
 }
 
 // ---- Performance ----------------------------------------------------------
@@ -524,6 +662,8 @@ function settingsTab(body, server) {
   dailyOn.addEventListener("change", () => saveRestarts(() => dailyOn.checked ? "It restarts every day at " + dailyAt.value : "No daily restart"));
   dailyAt.addEventListener("change", () => { if (dailyAt.value) saveRestarts(() => "It restarts every day at " + dailyAt.value); });
 
+  const sched = scheduleSection(server);
+
   // Bedrock players, through Geyser and Floodgate.
   const bedOn = h("input", { type: "checkbox", checked: !!server.bedrock });
   const bedText = h("p.hint");
@@ -613,6 +753,7 @@ function settingsTab(body, server) {
         h("span.hint", {}, "BasaltOS waits 10 seconds, and stops trying after 3 crashes in 10 minutes."))),
       h("label.check", {}, dailyOn, h("span", {}, "Restart it every day at ", dailyAt,
         h("span.hint", {}, "Big modpacks run smoother after a daily restart. Players get warnings in chat 15, 5 and 1 minute before. The time is in your time zone.")))),
+    sched,
     h("section", {}, h("h2", {}, "Delete"), h("div.row", {}, del)));
 
   let ready = false;
@@ -648,6 +789,7 @@ function settingsTab(body, server) {
       if (s.restartAt) dailyAt.value = s.restartAt;
       dailyAt.disabled = !dailyOn.checked;
     }
+    sched.update(s);
     relayForm.hidden = proxyBox.hidden = reachOf(s) !== "relay";
     if (document.activeElement !== proxyOn) proxyOn.checked = !!s.relayProxy;
     if (document.activeElement !== bedOn && !bedOn.disabled) bedOn.checked = !!s.bedrock;

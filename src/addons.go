@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -153,8 +154,17 @@ func (m *Manager) addons(s *ServerConfig) ([]Addon, error) {
 	return out, nil
 }
 
-// addAddon checks a jar and puts it in place, replacing replaces if given.
+// addAddon checks a jar and puts it in place. A jar from the same Modrinth
+// project takes the place of the one already there.
 func (m *Manager) addAddon(s *ServerConfig, file string, jar *os.File, project string) error {
+	return m.putAddon(s, file, jar, project, "", false)
+}
+
+// putAddon is addAddon for an update: replaces names the jar this one takes
+// the place of, even if BasaltOS didn't install it, and off keeps the new
+// one turned off like the old. The old jar goes only once the new one is in
+// place.
+func (m *Manager) putAddon(s *ServerConfig, file string, jar *os.File, project, replaces string, off bool) error {
 	k, ok := addonKinds[s.Kind]
 	if !ok {
 		return errNoAddons
@@ -187,16 +197,27 @@ func (m *Manager) addAddon(s *ServerConfig, file string, jar *os.File, project s
 	if _, err := jar.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	if err := f.save(path.Join(k.Folder, file), jar, maxUploadSize); err != nil {
+	target, twin := path.Join(k.Folder, file), path.Join(k.Folder, file+offSuffix)
+	if off {
+		target, twin = twin, target
+	}
+	if err := f.save(target, jar, maxUploadSize); err != nil {
 		return err
 	}
-	_ = f.root.Remove(path.Join(k.Folder, file+offSuffix))
+	_ = f.root.Remove(twin)
 	// A newer version usually has a new file name: take the old one out.
+	var olds []string
 	for old, p := range s.Addons {
 		if p == project && project != "" && old != file {
-			_ = f.root.Remove(path.Join(k.Folder, old))
-			_ = f.root.Remove(path.Join(k.Folder, old+offSuffix))
+			olds = append(olds, old)
 		}
+	}
+	if replaces != "" && replaces != file {
+		olds = append(olds, replaces)
+	}
+	for _, old := range olds {
+		_ = f.root.Remove(path.Join(k.Folder, old))
+		_ = f.root.Remove(path.Join(k.Folder, old+offSuffix))
 	}
 	m.needsRestart(s.ID)
 	return m.store.updateServer(s.ID, func(c *ServerConfig) {
@@ -204,6 +225,9 @@ func (m *Manager) addAddon(s *ServerConfig, file string, jar *os.File, project s
 			if old == file || p == project && project != "" {
 				delete(c.Addons, old)
 			}
+		}
+		for _, old := range olds {
+			delete(c.Addons, old)
 		}
 		if project != "" {
 			if c.Addons == nil {
@@ -334,11 +358,14 @@ func (m *Manager) searchAddons(ctx context.Context, s *ServerConfig, query strin
 }
 
 type modrinthVersion struct {
-	ID      string `json:"id"`
-	Project string `json:"project_id"`
-	Number  string `json:"version_number"`
-	Type    string `json:"version_type"`
-	Files   []struct {
+	ID           string    `json:"id"`
+	Project      string    `json:"project_id"`
+	Number       string    `json:"version_number"`
+	Type         string    `json:"version_type"`
+	Published    time.Time `json:"date_published"`
+	Loaders      []string  `json:"loaders"`
+	GameVersions []string  `json:"game_versions"`
+	Files        []struct {
 		URL      string            `json:"url"`
 		Filename string            `json:"filename"`
 		Primary  bool              `json:"primary"`
@@ -372,74 +399,142 @@ func (m *Manager) installAddon(ctx context.Context, s *ServerConfig, project str
 	if !ok {
 		return nil, errNoAddons
 	}
-	have := m.installedProjects(s)
-	type ready struct {
-		file, project string
-		jar           *os.File
+	if !modrinthID.MatchString(project) {
+		return nil, errUnexpected
 	}
-	var all []ready
-	defer func() {
-		for _, r := range all {
-			r.jar.Close()
+	v, err := newestAddonVersion(ctx, s, k, project, prefer...)
+	if err != nil {
+		if nb := (*noBuildError)(nil); errors.As(err, &nb) {
+			nb.first = true // the project itself, not something it needs
 		}
-	}()
-	seen := map[string]bool{project: true}
-	for queue := []string{project}; len(queue) > 0; queue = queue[1:] {
-		p := queue[0]
-		if !modrinthID.MatchString(p) || len(all) >= 25 {
-			return nil, errors.New("Modrinth sent something unexpected, so nothing was installed.")
-		}
-		tries := [][]string{k.Loaders}
-		if p == project && len(prefer) > 0 {
-			tries = [][]string{prefer, k.Loaders}
-		}
-		var v *modrinthVersion
-		for _, loaders := range tries {
-			if v != nil {
-				break
-			}
-			var vs []modrinthVersion
-			q := url.Values{"loaders": {jsonList(loaders...)}, "game_versions": {jsonList(s.Version)}}
-			if err := getJSON(ctx, modrinthAPI+"/project/"+p+"/version?"+q.Encode(), &vs); err != nil {
-				return nil, err
-			}
-			v = bestAddonVersion(vs)
-		}
-		if v == nil {
-			return nil, &noBuildError{k.Word, s.Version, p == project}
-		}
-		f := v.Files[0]
-		for _, o := range v.Files {
-			if o.Primary {
-				f = o
-			}
-		}
-		if !strings.HasPrefix(f.URL, "https://cdn.modrinth.com/") || f.Hashes["sha512"] == "" || !jarName.MatchString(f.Filename) {
-			return nil, errors.New("Modrinth sent something unexpected, so nothing was installed.")
-		}
-		jar, err := m.tempFile()
-		if err != nil {
-			return nil, err
-		}
-		all = append(all, ready{f.Filename, p, jar})
-		if err := downloadTo(ctx, &Artifact{URL: f.URL, SHA512: f.Hashes["sha512"]}, jar, nil); err != nil {
-			return nil, err
-		}
-		for _, d := range v.Dependencies {
-			if d.Type == "required" && d.Project != "" && !seen[d.Project] && !have[d.Project] {
-				seen[d.Project] = true
-				queue = append(queue, d.Project)
-			}
-		}
+		return nil, err
+	}
+	all, err := m.fetchAddons(ctx, s, k, []*modrinthVersion{v}, m.installedProjects(s))
+	defer closeJars(all)
+	if err != nil {
+		return nil, err
 	}
 	var names []string
 	for i := len(all) - 1; i >= 0; i-- { // what it needs first, itself last
-		if err := m.addAddon(m.store.server(s.ID), all[i].file, all[i].jar, all[i].project); err != nil {
+		if err := m.addAddon(m.store.server(s.ID), all[i].file, all[i].jar, all[i].version.Project); err != nil {
 			return names, err
 		}
 		names = append(names, all[i].file)
 	}
 	return names, nil
+}
+
+var errUnexpected = errors.New("Modrinth sent something unexpected, so nothing was installed.")
+
+// readyJar is a download that matched Modrinth's checksum, in a private
+// file the game can't reach.
+type readyJar struct {
+	file    string
+	jar     *os.File
+	version *modrinthVersion
+}
+
+func closeJars(all []readyJar) {
+	for _, r := range all {
+		r.jar.Close()
+	}
+}
+
+// newestAddonVersion asks Modrinth for a project's best version for this
+// server's game version and loader. prefer names loaders to try first, for a
+// project that publishes a build made for this server's loader beside a more
+// general one.
+func newestAddonVersion(ctx context.Context, s *ServerConfig, k addonKind, project string, prefer ...string) (*modrinthVersion, error) {
+	tries := [][]string{k.Loaders}
+	if len(prefer) > 0 {
+		tries = [][]string{prefer, k.Loaders}
+	}
+	var v *modrinthVersion
+	for _, loaders := range tries {
+		var vs []modrinthVersion
+		q := url.Values{"loaders": {jsonList(loaders...)}, "game_versions": {jsonList(s.Version)}}
+		if err := getJSON(ctx, modrinthAPI+"/project/"+project+"/version?"+q.Encode(), &vs); err != nil {
+			return nil, err
+		}
+		if v = bestAddonVersion(vs); v != nil {
+			break
+		}
+	}
+	if v == nil {
+		return nil, &noBuildError{k.Word, s.Version, false}
+	}
+	if v.Project == "" {
+		v.Project = project
+	}
+	if v.Project != project {
+		return nil, errUnexpected
+	}
+	return v, nil
+}
+
+// addonFile picks the file to download from a version, and checks it comes
+// from Modrinth's own CDN with a SHA-512 to check it against.
+func addonFile(v *modrinthVersion) (name, link, sha512 string, ok bool) {
+	if len(v.Files) == 0 {
+		return "", "", "", false
+	}
+	f := v.Files[0]
+	for _, o := range v.Files {
+		if o.Primary {
+			f = o
+		}
+	}
+	sum := strings.ToLower(f.Hashes["sha512"])
+	if !strings.HasPrefix(f.URL, "https://cdn.modrinth.com/") || !sha512Hex.MatchString(sum) || !jarName.MatchString(f.Filename) {
+		return "", "", "", false
+	}
+	return f.Filename, f.URL, sum, true
+}
+
+var sha512Hex = regexp.MustCompile(`^[0-9a-f]{128}$`)
+
+// fetchAddons downloads each of start, then everything they say they cannot
+// run without that isn't in have. The caller closes what it returns, even
+// with an error.
+func (m *Manager) fetchAddons(ctx context.Context, s *ServerConfig, k addonKind, start []*modrinthVersion, have map[string]bool) ([]readyJar, error) {
+	var all []readyJar
+	seen := map[string]bool{}
+	for _, v := range start {
+		seen[v.Project] = true
+	}
+	for queue := start; len(queue) > 0; queue = queue[1:] {
+		v := queue[0]
+		if !modrinthID.MatchString(v.Project) || len(all) >= 25 {
+			return all, errUnexpected
+		}
+		name, link, sum, ok := addonFile(v)
+		if !ok {
+			return all, errUnexpected
+		}
+		jar, err := m.tempFile()
+		if err != nil {
+			return all, err
+		}
+		all = append(all, readyJar{name, jar, v})
+		if err := downloadTo(ctx, &Artifact{URL: link, SHA512: sum}, jar, nil); err != nil {
+			return all, err
+		}
+		for _, d := range v.Dependencies {
+			if d.Type != "required" || d.Project == "" || seen[d.Project] || have[d.Project] {
+				continue
+			}
+			seen[d.Project] = true
+			if !modrinthID.MatchString(d.Project) {
+				return all, errUnexpected
+			}
+			need, err := newestAddonVersion(ctx, s, k, d.Project)
+			if err != nil {
+				return all, err
+			}
+			queue = append(queue, need)
+		}
+	}
+	return all, nil
 }
 
 // bestAddonVersion prefers the newest finished release over newer test builds.

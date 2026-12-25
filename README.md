@@ -34,7 +34,9 @@ hosting bill.
   the pack updates, upload its new server files: the mods and configs are
   swapped, the world and settings stay, and you can go back if it goes wrong.
 - **Plugins and mods.** Search Modrinth and install with one click, including
-  anything a plugin depends on. Or upload your own `.jar`.
+  anything a plugin depends on. Or upload your own `.jar`. The tab shows which
+  ones from Modrinth have a newer version for your server, and updates one or
+  all of them when you press the button, after a backup.
 - **Game settings without a config file.** Difficulty, game mode, player limit,
   view distance, spawn protection, flight, command blocks, the message in the
   server list and its icon are all on the server's Settings page.
@@ -45,6 +47,8 @@ hosting bill.
   BasaltOS backs up the old one and swaps it in.
 - **Who can play.** Manage the whitelist, operators and bans from the page,
   without typing commands, whether the server is running or not.
+- **Who played when.** See who's on and since when, each player's sessions
+  over the last five weeks, and how long everyone has played in all.
 - **Share the running of it.** Invite friends with a one-time link, as admins
   who run their own servers or moderators who start them and keep order.
   Each person has their own password and sees only the servers you give them.
@@ -69,6 +73,10 @@ hosting bill.
   settings, and lets you go back if the new version doesn't work out.
 - **Back on its own.** A server that crashes starts again by itself, and big
   modpacks can restart every day at a set time, with warnings in chat first.
+- **Messages and commands on a timetable.** Remind players about your Discord
+  every hour, or clear the weather every evening at eight. Pick every few
+  minutes, every day or chosen days, and only when players are online if you
+  like.
 - **Cable or Wi-Fi.** Join Wi-Fi from the PC's own keyboard, and change networks
   later from the web page. Once connected, it stays on its network instead of
   scanning for others, so players don't feel a stutter. Join your own

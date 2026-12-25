@@ -64,6 +64,8 @@ type ServerConfig struct {
 	CrashRestartOff bool   `json:"crashRestartOff,omitempty"`
 	RestartAt       string `json:"restartAt,omitempty"` // daily, "15:04" in Settings.Zone; empty for never
 	Cloud           bool   `json:"cloud,omitempty"`     // its newest backup goes to the person's cloud storage
+	// Messages and commands sent on a timetable while it runs.
+	Schedule []ScheduledItem `json:"schedule,omitempty"`
 	// What it ran before its last version change, and the backup made then.
 	Previous     *VersionChange `json:"previous,omitempty"`
 	EulaAccepted time.Time      `json:"eulaAccepted"`

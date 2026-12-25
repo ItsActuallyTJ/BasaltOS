@@ -66,6 +66,10 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 		reply(w, 200, map[string]any{"history": a.stats.server(s.ID), "tick": l.askTick(s.Version), "tickSupported": supportsTick(s.Version),
 			"limitMB": memoryLimit(s.MemoryMB), "folderMB": a.mgr.folderSize(s.ID) >> 20, "every": int(sampleEvery / time.Second)})
 	}))
+	mux.HandleFunc("GET /api/servers/{id}/sessions", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
+		reply(w, 200, a.mgr.sessions.view(s.ID, max(before, 0)))
+	}))
 	mux.HandleFunc("GET /api/servers/{id}/history", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
 		v := a.mgr.history.view(s.ID, r.URL.Query().Get("range") == "week")
 		reply(w, 200, map[string]any{"history": v, "limitMB": memoryLimit(s.MemoryMB), "tickSupported": supportsTick(s.Version)})
@@ -325,6 +329,7 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 	}))
 
 	// ---- Plugins and mods
+	a.addonUpdateRoutes(mux)
 	mux.HandleFunc("GET /api/servers/{id}/addons", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
 		l, err := a.mgr.addons(s)
 		if err != nil {
@@ -522,6 +527,21 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 			return
 		}
 		reply(w, 200, map[string]bool{"ok": true})
+	}))
+	// The whole list at once, so the page never has to merge.
+	mux.HandleFunc("PUT /api/servers/{id}/schedule", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct {
+			Items []ScheduledItem `json:"items"`
+		}
+		if !readBody(w, r, &req) {
+			return
+		}
+		items, err := a.mgr.setSchedule(s.ID, req.Items)
+		if err != nil {
+			replyErr(w, 400, err)
+			return
+		}
+		reply(w, 200, map[string]any{"items": items})
 	}))
 
 	// ---- Players: whitelist, operators and bans

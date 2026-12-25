@@ -34,6 +34,7 @@ type App struct {
 	upd     *Updates
 	backups *Backups
 	restart *Restarts
+	sched   *Schedule
 	setupMu sync.Mutex
 	addonMu sync.Mutex // one add-on change at a time
 }
@@ -52,6 +53,7 @@ func runDaemon(cfg Config) error {
 	a := &App{cfg: cfg, store: st, auth: newAuth(), mgr: newManager(cfg, st), stats: &Sampler{}, wifi: newWifi(cfg), ts: newTailscale(cfg, st)}
 	a.backups = newBackups(cfg, st, a.mgr)
 	a.restart = newRestarts(a.mgr, a.backups)
+	a.sched = newSchedule(a.mgr, a.backups.zone)
 	a.mgr.lastBackup = a.backups.lastBackup
 	a.upd = newUpdates(cfg, st, func() error {
 		// Every server is backed up once it has stopped, so a world is safe
@@ -116,6 +118,7 @@ func runDaemon(cfg Config) error {
 	go a.mgr.pollPlayers(ctx)
 	go a.stats.run(ctx, a.mgr)
 	go a.mgr.history.run(ctx, a.stats, a.mgr)
+	go a.mgr.sessions.run(ctx)
 	go a.mgr.guardFirewall(ctx)
 	a.wifi.roam = func() bool { return a.store.view().WifiRoam }
 	go a.wifi.keepOne(ctx)
@@ -132,6 +135,7 @@ func runDaemon(cfg Config) error {
 	go a.mgr.alerts.run(ctx)
 	go a.backups.run(ctx)
 	go a.restart.run(ctx)
+	go a.sched.run(ctx)
 	if a.certs != nil {
 		go a.certs.keepTailscaleCert(ctx, a.ts)
 	}
@@ -149,6 +153,7 @@ func runDaemon(cfg Config) error {
 	}
 	a.mgr.stopAll()
 	a.mgr.history.save()
+	a.mgr.sessions.save()
 	if !cfg.Dev {
 		a.mgr.portmap.removeAll() // routers forget them within the hour anyway
 	}

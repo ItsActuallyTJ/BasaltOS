@@ -343,5 +343,7 @@ func (a *Alerts) checkDisk() {
 
 // joinLine is the game's own log line for a player joining or leaving. A
 // chat message can't look like it: the name must follow the log prefix
-// directly, and chat puts it in angle brackets.
-var joinLine = regexp.MustCompile(`\]: ([A-Za-z0-9_]{1,16}) (joined|left) the game$`)
+// directly, where chat puts the sender in angle brackets. The prefix is
+// anchored to the start, or a chat message ending in "]: Bob joined the
+// game" would pass.
+var joinLine = regexp.MustCompile(`^\[[^\]]{0,40}\](?: \[[^\]]{0,80}\])*: ([A-Za-z0-9_]{1,16}) (joined|left) the game$`)

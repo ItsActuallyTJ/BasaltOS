@@ -78,6 +78,9 @@ type Live struct {
 	// local port, and the real addresses of those on now, by name.
 	relayPorts map[int]relayPort
 	relayNames map[string]string
+
+	// sessions hears who joins and leaves; set before the game starts.
+	sessions *Sessions
 }
 
 type Manager struct {
@@ -87,6 +90,8 @@ type Manager struct {
 	packs *Packs
 	// history: each server's numbers over the last week
 	history *History
+	// sessions: who played when on each server, for the last five weeks
+	sessions *Sessions
 
 	firewallDown atomic.Bool
 	fwMu         sync.Mutex      // one firewall change at a time; guards fwRunning and fwLast
@@ -104,6 +109,8 @@ type Manager struct {
 	live     map[string]*Live
 	stopping bool
 
+	updates addonUpdates // what Modrinth said about each server's add-ons
+
 	lastBackup func() map[string]int64 // set once backups are ready
 	fetch      func(ctx context.Context, a *Artifact, path string, progress func(done, total int64)) error
 }
@@ -113,6 +120,7 @@ func newManager(cfg Config, st *Store) *Manager {
 	m.alerts = newAlerts(cfg, st)
 	m.portmap = newPortmap(m.wantedForwards)
 	m.history = newHistory(cfg)
+	m.sessions = newSessions(cfg)
 	m.relays = newRelays(cfg, m.wantedRelays, m.saveRelay)
 	m.relays.admit, m.relays.arrived = m.relayAdmit, m.relayArrived
 	for _, s := range st.view().Servers {
@@ -522,7 +530,7 @@ func (m *Manager) start(id string) error {
 	l.cmd, l.stdin, l.done = cmd, stdin, done
 	l.status, l.message, l.since, l.players = Starting, "", time.Now(), nil
 	l.pid, l.changed, l.tick, l.tickNext, l.tickAsked = 0, false, nil, nil, time.Time{}
-	l.relayPorts, l.relayNames = nil, nil
+	l.relayPorts, l.relayNames, l.sessions = nil, nil, m.sessions
 	l.mu.Unlock()
 	l.addLine(fmt.Sprintf("[BasaltOS] Starting %s %s with Java %d", s.Kind, s.Version, major))
 	l.onPlayer = func(name, verb string) {
@@ -559,6 +567,7 @@ func (l *Live) watch(cmd *exec.Cmd, out *os.File, done chan struct{}) {
 			if m := relayLogin.FindStringSubmatch(line); m != nil {
 				l.seeLogin(m[1], m[2])
 			}
+			l.sessions.see(l.id, line, l.relayAddress)
 			if m := joinLine.FindStringSubmatch(line); m != nil {
 				if m[2] == "left" {
 					l.seeLeave(m[1])
@@ -584,6 +593,12 @@ func (l *Live) watch(cmd *exec.Cmd, out *os.File, done chan struct{}) {
 	l.mu.Lock()
 	was := l.status
 	l.mu.Unlock()
+	// The game may not say who it dropped on the way out.
+	end := endCrash
+	if was == Stopping || was == Running && err == nil {
+		end = endStop
+	}
+	l.sessions.endAll(l.id, end)
 	switch {
 	case was == Stopping, was == Running && err == nil: // an operator can also stop it from in the game
 		l.set(Stopped, "")
@@ -700,6 +715,7 @@ func (m *Manager) remove(id string) error {
 	delete(m.live, id)
 	l.closeSubs()
 	m.history.forget(id)
+	m.sessions.forget(id)
 	err := m.store.update(func(s *Settings) {
 		for _, u := range s.People {
 			u.Servers = slices.DeleteFunc(u.Servers, func(v string) bool { return v == id })
@@ -1115,8 +1131,9 @@ type ServerView struct {
 	MapRouter bool       `json:"mapRouter,omitempty"`
 	Voice     *AddonPort `json:"voice,omitempty"`
 	// Restarts
-	CrashRestart bool   `json:"crashRestart"`
-	RestartAt    string `json:"restartAt,omitempty"`
+	CrashRestart bool            `json:"crashRestart"`
+	RestartAt    string          `json:"restartAt,omitempty"`
+	Schedule     []ScheduledItem `json:"schedule"`
 	// What it ran before its last version change, to offer going back.
 	Previous *VersionChange `json:"previous,omitempty"`
 }
@@ -1139,7 +1156,7 @@ func (m *Manager) views() []ServerView {
 			Port: s.Port, MemoryMB: s.MemoryMB, Status: l.status, Message: l.message, Progress: l.progress,
 			Seconds: int(time.Since(l.since).Seconds()), Players: l.players, Ports: append([]PortRule{}, s.Ports...), Changed: l.changed, Public: s.Public, Relay: s.Relay, Bedrock: s.Bedrock, RelayProxy: s.RelayProxy,
 			RelayName: s.RelayName, RelayAsk: s.RelayAsk, LastBackup: last[s.ID],
-			CrashRestart: !s.CrashRestartOff, RestartAt: s.RestartAt, Previous: s.Previous}
+			CrashRestart: !s.CrashRestartOff, RestartAt: s.RestartAt, Schedule: append([]ScheduledItem{}, s.Schedule...), Previous: s.Previous}
 		if l.status.alive() {
 			v.ReservedMB = memoryLimit(s.MemoryMB)
 		}

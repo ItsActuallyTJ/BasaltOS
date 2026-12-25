@@ -25,9 +25,9 @@ type fakeBuild struct {
 	badHash bool
 }
 
-// fakeModrinth answers like Modrinth: a project's builds for the loaders
+// fakeMapVoiceModrinth answers like Modrinth: a project's builds for the loaders
 // asked for, in the order given, and their jars with a SHA-512 each.
-func fakeModrinth(t *testing.T, builds map[string][]fakeBuild, jars map[string][]byte) {
+func fakeMapVoiceModrinth(t *testing.T, builds map[string][]fakeBuild, jars map[string][]byte) {
 	t.Helper()
 	old, oldDefault := httpClient.Transport, http.DefaultTransport
 	t.Cleanup(func() { httpClient.Transport, http.DefaultTransport = old, oldDefault })
@@ -97,7 +97,7 @@ func mapVoiceBuilds() map[string][]fakeBuild {
 
 func TestMapOnPaper(t *testing.T) {
 	a, h, ck, dir := signedInApp(t)
-	fakeModrinth(t, mapVoiceBuilds(), mapVoiceJars(t))
+	fakeMapVoiceModrinth(t, mapVoiceBuilds(), mapVoiceJars(t))
 	// BlueMap's settings from an earlier time, terms not accepted.
 	core := "# By changing the setting (accept-download) below to TRUE you are indicating...\naccept-download: false\n\ndata: \"bluemap\"\n"
 	os.MkdirAll(filepath.Join(dir, "plugins/BlueMap"), 0o755)
@@ -182,7 +182,7 @@ func TestMapTermsBeforeFirstStart(t *testing.T) {
 
 func TestMapAndVoiceBuilds(t *testing.T) {
 	a, _, _, dir := signedInApp(t)
-	fakeModrinth(t, mapVoiceBuilds(), mapVoiceJars(t))
+	fakeMapVoiceModrinth(t, mapVoiceBuilds(), mapVoiceJars(t))
 	set := func(kind string) {
 		a.store.updateServer("s", func(c *ServerConfig) { c.Kind, c.Addons = kind, nil })
 	}
@@ -220,7 +220,7 @@ func TestMapAndVoiceBuilds(t *testing.T) {
 	// A jar that doesn't match Modrinth's hash is never put in place.
 	b := mapVoiceBuilds()
 	b[voiceProject][0].badHash = true
-	fakeModrinth(t, b, mapVoiceJars(t))
+	fakeMapVoiceModrinth(t, b, mapVoiceJars(t))
 	set("paper")
 	if err := a.mgr.setVoice(t.Context(), "s", true); err == nil {
 		t.Error("installed a jar with the wrong hash")
@@ -235,7 +235,7 @@ func TestMapAndVoiceBuilds(t *testing.T) {
 
 func TestVoicePortClash(t *testing.T) {
 	a, h, ck, dir := signedInApp(t)
-	fakeModrinth(t, mapVoiceBuilds(), mapVoiceJars(t))
+	fakeMapVoiceModrinth(t, mapVoiceBuilds(), mapVoiceJars(t))
 	a.store.update(func(st *Settings) {
 		st.Servers = append(st.Servers, &ServerConfig{ID: "t", Name: "Friday", Kind: "fabric", Port: 25566, Installed: true,
 			Addons: map[string]string{"svc.jar": voiceProject}, Ports: []PortRule{{Proto: "udp", Port: 24455, To: 24455}}})

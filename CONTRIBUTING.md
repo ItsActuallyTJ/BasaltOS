@@ -102,6 +102,7 @@ draws the status screen.
 | `src/checklist.go` | The getting-started list on the home page, ticked from what the machine already knows |
 | `src/people.go` | People who can sign in, their roles and servers, one-time invite links, and `routeNeeds`: what each route needs (anything not listed is owner-only) |
 | `src/auth.go` | Passwords, sessions and the code on the machine's screen for setup and owner resets |
+| `src/addon_updates.go` | Updates for plugins and mods: knowing Modrinth's jars by their SHA-512, batched and cached checks, and swapping in checked downloads after a backup |
 | `src/players.go` | A server's whitelist, operators and bans: commands while it runs, its own files while it is stopped |
 | `src/cloud.go` | Cloud backups: setup, which servers go up, uploading after the nightly backup, the size limit |
 | `src/cloud_restore.go` | Listing every machine's copies in the bucket, downloading and unsealing one, deleting one |
@@ -113,11 +114,13 @@ draws the status screen.
 | `src/alerts.go` | Discord alerts: the webhook, which messages go out, and how often |
 | `src/version_change.go` | Moving a server to a newer version: a backup, then a restore with the new server files |
 | `src/restarts.go` | Starting a crashed server again, and daily restarts with warnings in chat |
+| `src/schedule.go` | Scheduled messages and commands: checking what the page sends, and sending them to the console on time while the server runs |
 | `src/portmap.go` | "Open to the internet": asks the router for port forwards, by NAT-PMP or UPnP |
 | `src/tailscale.go` | Joining the person's own Tailscale network, for relays they run elsewhere |
 | `src/tls.go` | The web page over HTTPS: the machine's own certificate, or Tailscale's |
 | `src/relay_*.go` | BasaltOS Relay: the protocol, the relay server (`basalt relay`) and the box's side |
 | `src/history.go` | A week of each server's numbers, five minutes to a point, kept in `/data/system/history` for the day and week graphs |
+| `src/sessions.go` | Who played when: each player's sessions read from the console's join and leave lines, five weeks kept in `/data/system/sessions`, capped per day |
 | `src/relay_guests.go` | Relay players' real addresses: turning away banned ones, naming them in the console, bans by address, the PROXY header |
 | `src/backups.go`, `src/restore.go` | Backups of servers while they run, keeping and trimming them, and restoring |
 | `src/drive.go`, `src/backups_drive.go` | Backup drives: finding, erasing and mounting them, copying backups over, and restoring from them, another machine's too |
