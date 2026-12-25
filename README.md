@@ -205,13 +205,9 @@ copy of the game.
 ## What's next
 
 **Plugins and mods that stay current** ([milestone](https://github.com/ItsActuallyTJ/BasaltOS/milestone/7))
-- [ ] Update plugins and mods from Modrinth in one press
-- [ ] One-press web map and voice chat
 - [ ] Older modpacks, such as 1.12 and 1.16
 
 **Run it like a host** ([milestone](https://github.com/ItsActuallyTJ/BasaltOS/milestone/8))
-- [ ] Scheduled messages and commands
-- [ ] Who played when
 - [ ] Manage the machine from outside your home without Tailscale
 - [ ] SFTP, for file clients like FileZilla and WinSCP
 
