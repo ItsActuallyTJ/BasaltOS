@@ -360,8 +360,11 @@ func (m *Manager) recoverRebuilds() {
 func (b *Backups) rebuild(s *ServerConfig, l *Live, next *ServerConfig, art *Artifact, u unpacker, w rebuildWords, apply func(*ServerConfig)) error {
 	m := b.mgr
 	l.mu.Lock()
-	wasRunning := l.status.alive()
+	wasRunning, starting := l.status.alive(), l.starting
 	l.mu.Unlock()
+	if starting {
+		return errors.New("the server is starting. Try again in a moment")
+	}
 	if wasRunning {
 		b.setJob(&BackupJob{Server: s.ID, Name: s.Name, Doing: "Stopping the server"})
 		if err := m.stop(s.ID, true); err != nil {

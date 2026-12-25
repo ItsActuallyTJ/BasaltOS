@@ -117,6 +117,7 @@ func runDaemon(cfg Config) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer cancel()
 	a.mgr.recoverRebuilds() // before anything starts on a half-made folder
+	a.mgr.cleanDeleted()
 	go a.mgr.startWanted()
 	go a.mgr.pollPlayers(ctx)
 	go a.stats.run(ctx, a.mgr)
@@ -301,7 +302,7 @@ func (a *App) routes() http.Handler {
 		// A last backup, kept like the others, in case it was a mistake.
 		if l := a.mgr.get(s.ID); l != nil && s.Installed {
 			l.mu.Lock()
-			alive := l.status.alive() || l.status == Installing
+			alive := l.busy()
 			l.mu.Unlock()
 			if !alive {
 				if _, err := a.backups.backup(s.ID, "before-delete"); err != nil {

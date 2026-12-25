@@ -822,7 +822,7 @@ func (m *Manager) hold(id string) bool {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.status != Stopped && l.status != Crashed {
+	if l.status != Stopped && l.status != Crashed || l.starting {
 		return false
 	}
 	l.status, l.message, l.since = Installing, "", time.Now()
