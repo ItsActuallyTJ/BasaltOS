@@ -79,12 +79,18 @@ one.
 
 Bedrock players count towards the same player and traffic limits. The relay
 also answers Bedrock's server list itself, from what the machine last
-reported, and answers each address at most 20 times in 10 seconds, so it
+reported, and answers each network at most 20 times in 10 seconds, so it
 can't be used to flood someone else. A port range that's full means new
 servers get no Bedrock port until an address expires.
 
 Players see a plain message when a limit is reached, in the server list or on
 the disconnect screen.
+
+A few limits are fixed rather than flags, and sit far above what players
+need: 100 open connections from one network, 20 server list checks at once
+from one network and 50 of one server, and 20,000 connections in all. A home
+on IPv6 counts as one network. A server list check is cut off after 15
+seconds. A network over these limits just gets no answer.
 
 ## Addresses
 

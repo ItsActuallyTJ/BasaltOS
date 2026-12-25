@@ -16,7 +16,7 @@ import (
 
 const (
 	udpNewPerMinute = 30  // new players a minute per server, so spoofed starts can't keep a box busy
-	pingsPerWindow  = 20  // list pings answered per address every 10 seconds
+	pingsPerWindow  = 20  // list pings answered per network every 10 seconds
 	pingsPerPort    = 500 // and in all, per port, so the relay can't be used to flood someone
 )
 
@@ -140,14 +140,18 @@ func (l *udpListener) close() {
 
 func (s *relayServer) serveUDP(l *udpListener) {
 	buf := make([]byte, maxDatagram+1)
+	var wait time.Duration
 	for {
 		n, addr, err := l.pc.ReadFrom(buf)
 		if err != nil {
 			if errors.Is(err, net.ErrClosed) {
 				return
 			}
+			wait = nextWait(wait)
+			time.Sleep(wait)
 			continue
 		}
+		wait = 0
 		if n > maxDatagram {
 			continue
 		}
@@ -173,10 +177,7 @@ func (s *relayServer) serveUDP(l *udpListener) {
 // answerPing gives the server list the entry the box last reported. Pings
 // are rationed, since anyone can send one with someone else's address on it.
 func (l *udpListener) answerPing(ping []byte, addr net.Addr, now time.Time) {
-	host := addr.String()
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		host = h
-	}
+	host := networkOf(addr.String())
 	l.mu.Lock()
 	if now.Sub(l.window) > 10*time.Second {
 		l.window, l.pings, l.pingsAll = now, map[string]int{}, 0
@@ -241,9 +242,9 @@ func (s *relayServer) startBedrock(l *udpListener, first []byte, addr net.Addr) 
 
 	go func() {
 		defer end()
+		defer s.stopWaiting(id, ch)
 		defer func() {
 			s.mu.Lock()
-			delete(s.pending, id)
 			b.players--
 			s.mu.Unlock()
 		}()
@@ -255,7 +256,7 @@ func (s *relayServer) startBedrock(l *udpListener, first []byte, addr net.Addr) 
 		case box = <-ch:
 		case <-refuse: // Bedrock shows the player that the server didn't answer
 			return
-		case <-time.After(10 * time.Second):
+		case <-time.After(s.joinWait):
 			return
 		}
 		r, ok := box.(*bufferedConn)
