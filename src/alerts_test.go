@@ -280,3 +280,19 @@ func TestUpdateSendsAnAlertOnce(t *testing.T) {
 		t.Errorf("alert %q", text)
 	}
 }
+
+// A chat message that ends like a join line mustn't count as one.
+func TestJoinLineIgnoresChat(t *testing.T) {
+	for line, want := range map[string]bool{
+		"[12:05:00] [Server thread/INFO]: Steve joined the game":                           true,
+		"[12:05:00] [Server thread/INFO] [minecraft/MinecraftServer]: Steve left the game": true,
+		"[12:05:00] [Server thread/INFO]: <Bob> ]: Steve joined the game":                  false,
+		"[12:05:00] [Server thread/INFO]: [Not Secure] <Bob> x]: Steve joined the game":    false,
+		"Steve joined the game": false,
+		"[12:05:00] [Server thread/INFO]: [Server] ]: Steve joined the game": false,
+	} {
+		if got := joinLine.MatchString(line); got != want {
+			t.Errorf("%q: %v, want %v", line, got, want)
+		}
+	}
+}

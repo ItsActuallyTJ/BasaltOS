@@ -149,6 +149,11 @@ fieldset.days legend { font-weight: 700; margin-bottom: .3rem; }
 .search.add button { flex: none; }
 .search.add + .error:not(:empty) { margin-top: .4rem; }
 .wlon { margin-bottom: 1rem; max-width: 46rem; }
+.played { max-width: 46rem; }
+.played h3 { font-size: 1rem; margin: 1.8rem 0 .5rem; }
+.played section.day { margin-top: 0; }
+.played section.day h3 { margin-top: 1.2rem; font-weight: 400; color: var(--rock-mid); }
+.played > button { margin-top: .8rem; }
 .goback:not(:empty) { margin-top: 1.2rem; }
 .recoverykey { margin: 1rem 0; padding: .8rem 1rem; background: var(--fog-light, #f4f6f5); border: 2px solid currentColor; overflow-wrap: anywhere; }
 .recoverykey code { font: 700 1.05rem "Red Hat Mono", monospace; user-select: all; letter-spacing: .02em; }

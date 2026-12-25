@@ -78,6 +78,9 @@ type Live struct {
 	// local port, and the real addresses of those on now, by name.
 	relayPorts map[int]relayPort
 	relayNames map[string]string
+
+	// sessions hears who joins and leaves; set before the game starts.
+	sessions *Sessions
 }
 
 type Manager struct {
@@ -87,6 +90,8 @@ type Manager struct {
 	packs *Packs
 	// history: each server's numbers over the last week
 	history *History
+	// sessions: who played when on each server, for the last five weeks
+	sessions *Sessions
 
 	firewallDown atomic.Bool
 	portmap      *Portmap
@@ -112,6 +117,7 @@ func newManager(cfg Config, st *Store) *Manager {
 	m.alerts = newAlerts(cfg, st)
 	m.portmap = newPortmap(m.wantedForwards)
 	m.history = newHistory(cfg)
+	m.sessions = newSessions(cfg)
 	m.relays = newRelays(cfg, m.wantedRelays, m.saveRelay)
 	m.relays.admit, m.relays.arrived = m.relayAdmit, m.relayArrived
 	for _, s := range st.view().Servers {
@@ -519,7 +525,7 @@ func (m *Manager) start(id string) error {
 	l.cmd, l.stdin, l.done = cmd, stdin, done
 	l.status, l.message, l.since, l.players = Starting, "", time.Now(), nil
 	l.pid, l.changed, l.tick, l.tickNext, l.tickAsked = 0, false, nil, nil, time.Time{}
-	l.relayPorts, l.relayNames = nil, nil
+	l.relayPorts, l.relayNames, l.sessions = nil, nil, m.sessions
 	l.mu.Unlock()
 	l.addLine(fmt.Sprintf("[BasaltOS] Starting %s %s with Java %d", s.Kind, s.Version, major))
 	l.onPlayer = func(name, verb string) {
@@ -555,6 +561,7 @@ func (l *Live) watch(cmd *exec.Cmd, out *os.File, done chan struct{}) {
 			if m := relayLogin.FindStringSubmatch(line); m != nil {
 				l.seeLogin(m[1], m[2])
 			}
+			l.sessions.see(l.id, line, l.relayAddress)
 			if m := joinLine.FindStringSubmatch(line); m != nil {
 				if m[2] == "left" {
 					l.seeLeave(m[1])
@@ -580,6 +587,12 @@ func (l *Live) watch(cmd *exec.Cmd, out *os.File, done chan struct{}) {
 	l.mu.Lock()
 	was := l.status
 	l.mu.Unlock()
+	// The game may not say who it dropped on the way out.
+	end := endCrash
+	if was == Stopping || was == Running && err == nil {
+		end = endStop
+	}
+	l.sessions.endAll(l.id, end)
 	switch {
 	case was == Stopping, was == Running && err == nil: // an operator can also stop it from in the game
 		l.set(Stopped, "")
@@ -696,6 +709,7 @@ func (m *Manager) remove(id string) error {
 	delete(m.live, id)
 	l.closeSubs()
 	m.history.forget(id)
+	m.sessions.forget(id)
 	err := m.store.update(func(s *Settings) {
 		for _, u := range s.People {
 			u.Servers = slices.DeleteFunc(u.Servers, func(v string) bool { return v == id })
