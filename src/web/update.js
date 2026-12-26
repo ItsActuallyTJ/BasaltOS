@@ -3,7 +3,7 @@
 // The Updates part of the System page: see whether a newer BasaltOS is out,
 // download it, and restart into it. Nothing installs without the button.
 
-function updatesSection() {
+function updatesSection(onState = () => {}) {
   const status = h("p"), done = h("p"), err = h("p.error", { role: "alert" }), actions = h("div.row");
   const bar = h("progress", { max: 100, value: 0, hidden: true });
   const test = h("input", { type: "checkbox" });
@@ -26,6 +26,7 @@ function updatesSection() {
 
   pollPath("/update", 2, (u, e) => {
     if (e) { setText(err, e.message); return; }
+    onState(u);
     const sig = JSON.stringify(u);
     if (sig === drawn) return;
     drawn = sig;
@@ -67,13 +68,13 @@ function updatesSection() {
           actions.replaceChildren(h("button.primary", { onclick: () => run(() => api("POST", "/update/download")) },
             "Download (" + gb(u.sizeMB) + ")"), whatsNew);
         } else {
-          setText(status, "You have BasaltOS " + u.current + "." + (u.checked ? " It's the newest as of " +
-            new Date(u.checked * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) + "." : ""));
+          setText(status, "You have " + u.current + (u.checked ? ", the newest as of " +
+            new Date(u.checked * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) + "." : "."));
           actions.replaceChildren(check);
         }
     }
   });
   return h("div", {}, done, status, bar, err, actions,
-    h("p.hint", {}, "BasaltOS looks for a new version once a day, and only installs one when you press the button. Updates are checked against the project's signature before anything changes."),
-    h("label.check", {}, test, h("span", {}, "Offer test versions", h("span.hint", {}, "Versions marked as test releases, for trying changes before everyone gets them."))));
+    h("label.check", {}, test, h("span", {}, "Offer test versions", h("span.hint", {}, "Releases marked as tests, for trying changes early."))),
+    h("p.hint", {}, "Checked once a day. Nothing installs until you press the button, and every update is checked against the project's signature."));
 }

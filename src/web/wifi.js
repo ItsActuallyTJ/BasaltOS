@@ -3,7 +3,7 @@
 // The Wi-Fi part of the System page. Passwords go into a dialog, so the list
 // can keep refreshing underneath without losing what was typed.
 
-function wifiSection() {
+function wifiSection(onState = () => {}) {
   const status = h("p"), err = h("p.error", { role: "alert" }), list = h("div"), saved = h("div");
   const quiet = h("p.hint");
   // A scan takes the radio off the network for a moment, so a connected
@@ -36,6 +36,7 @@ function wifiSection() {
   pollPath("/wifi", 3, (st, e) => {
     if (e) { setText(err, e.message); return; }
     last = st;
+    onState(st);
     const sig = JSON.stringify(st);
     if (sig === drawn) return; // so a button isn't swapped out under the pointer
     drawn = sig;

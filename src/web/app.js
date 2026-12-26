@@ -76,18 +76,22 @@ function joinAddress(port) {
 
 // Who can join: the home network only, through the router, or through
 // BasaltOS Relay. One choice, the same on the new-server page and in settings.
+// Each way of joining: its id, name, what it means, and the short version
+// shown where the choice is changed rather than made for the first time.
 const reaches = [
-  ["home", "Only my home network", "Players on your Wi-Fi or cable can join. Nothing is opened to the internet."],
-  ["router", "Through my router", "While the server runs, BasaltOS asks your router to forward its port. Friends join at your home's address. Only the game port is forwarded, plus voice chat's if you add it."],
-  ["relay", "Through BasaltOS Relay (free)", "Friends join at an address like mossy-otter.play.basaltos.app, or one you choose. Works behind any router. Up to 10 players at once and 50 GB a month. The relay sees players' addresses; Minecraft encrypts the game itself."],
+  ["home", "Only my home network", "Players on your Wi-Fi or cable can join. Nothing is opened to the internet.", "Nothing is opened to the internet."],
+  ["router", "Through my router", "While the server runs, BasaltOS asks your router to forward its port. Friends join at your home's address. Only the game port is forwarded, plus voice chat's if you add it.",
+    "Friends join at your home's address while it runs. Only its own ports are forwarded."],
+  ["relay", "Through BasaltOS Relay (free)", "Friends join at an address like mossy-otter.play.basaltos.app, or one you choose. Works behind any router. Up to 10 players at once and 50 GB a month. The relay sees players' addresses; Minecraft encrypts the game itself.",
+    "An address like mossy-otter.play.basaltos.app, behind any router. Up to 10 players and 50 GB a month."],
 ];
 const reachOf = s => s.relay ? "relay" : s.public ? "router" : "home";
 
-function reachChoice(name, current, onChange, legend = true) {
+function reachChoice(name, current, onChange, legend = true, short = false) {
   return h("fieldset", {}, legend && h("legend", {}, "Who can join"),
-    reaches.map(([id, title, text]) => h("label.choice", {}, h("input", { type: "radio", name, value: id, checked: id === current,
-      onchange: () => onChange(id) }), h("span", {}, h("b", {}, title), h("span.hint", {}, text)))),
-    h("p.hint", {}, "Anyone who finds an internet address can try to connect, so consider turning on the whitelist."));
+    reaches.map(([id, title, text, brief]) => h("label.choice", {}, h("input", { type: "radio", name, value: id, checked: id === current,
+      onchange: () => onChange(id) }), h("span", {}, h("b", {}, title), h("span.hint", {}, short ? brief : text)))),
+    h("p.hint", {}, short ? "Anyone with an internet address can try to connect, so consider the whitelist." : "Anyone who finds an internet address can try to connect, so consider turning on the whitelist."));
 }
 
 // internetText says where friends outside the home join, or why they can't.

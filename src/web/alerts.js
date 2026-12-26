@@ -4,7 +4,7 @@
 // in, which messages to send, and a test. The page never sees the webhook
 // again once it's saved, only its first digits.
 
-function alertsSection() {
+function alertsSection(onState = () => {}) {
   const status = h("p"), err = h("p.error", { role: "alert" }), form = h("div"), actions = h("div.row");
   const kinds = [
     ["crashes", "A server crashes"],
@@ -17,7 +17,7 @@ function alertsSection() {
   const hook = h("input", { type: "password", autocomplete: "off", spellcheck: false, placeholder: "https://discord.com/api/webhooks/..." });
   const hookRow = h("label", {}, h("span", {}, "Webhook link"), hook,
     h("p.hint", {}, "In Discord, open the channel's settings, then Integrations, Webhooks. Make a webhook and copy its URL. Anyone with the link can post in that channel, so BasaltOS keeps it private."));
-  let on = false, editing = false, drawn = "";
+  let on = false, editing = false, choosing = false, drawn = "";
 
   // Redraw at once after a change, not at the next poll.
   const refresh = async () => { try { last = await api("GET", "/alerts"); drawn = JSON.stringify(last) + editing; draw(last); } catch (x) { setText(err, x.message); } };
@@ -46,9 +46,11 @@ function alertsSection() {
       test.disabled = false;
       refresh();
     },
-  }, "Send a test message");
-  const change = h("button", { onclick: () => { editing = true; drawn = ""; draw(last); } }, "Change webhook");
-  const off = h("button", {
+  }, "Send a test");
+  const change = h("button.quiet", { onclick: () => { editing = true; drawn = ""; draw(last); } }, "Change webhook");
+  // Once it's on, the list of alerts stays folded away until asked for.
+  const choose = h("button", { onclick: () => { choosing = !choosing; draw(last); } }, "Choose alerts");
+  const off = h("button.quiet", {
     onclick: () => confirmBox("Turn off Discord alerts?", "BasaltOS stops sending messages and forgets the webhook. The webhook itself stays in Discord until you delete it there.",
       "Turn off", false, async () => { await api("DELETE", "/alerts"); setText(err, ""); refresh(); }),
   }, "Turn off");
@@ -56,15 +58,19 @@ function alertsSection() {
   let last = null;
   function draw(v) {
     on = v.on;
+    onState(v);
     if (document.activeElement?.type !== "checkbox") {
       for (const [k] of kinds) boxes[k].checked = on ? !!v[k] : k !== "players";
     }
-    setText(status, !on ? "Get a message in a Discord channel when something needs you. Off until you turn it on."
-      : "Sending to " + v.hook + (v.lastSent ? " The last message went " + ago(v.lastSent) + "." : " No messages sent yet."));
+    const picked = kinds.filter(([k]) => v[k]).map(([, label]) => { const t = label.split(",")[0]; return t[0].toLowerCase() + t.slice(1); });
+    setText(status, !on ? "Get a message in a Discord channel when something needs you."
+      : (picked.length ? "When " + (picked.length > 1 ? picked.slice(0, -1).join(", ") + " or " + picked.at(-1) : picked[0]) + "." : "No alerts chosen.") +
+        (v.lastSent ? " The last message went " + ago(v.lastSent) + "." : ""));
     setText(err, v.problem || "");
     form.replaceChildren(!on || editing ? hookRow : "",
-      h("fieldset.alertkinds", {}, h("legend", {}, "Send a message when"), ...kinds.map(([k, label]) => h("label.check", {}, boxes[k], h("span", {}, label)))));
-    actions.replaceChildren(...(!on ? [turnOn] : editing ? [saveHook, h("button", { onclick: () => { editing = false; hook.value = ""; draw(last); } }, "Cancel")] : [test, change, off]));
+      !on || editing || choosing ? h("fieldset.alertkinds", {}, h("legend", {}, "Send a message when"), ...kinds.map(([k, label]) => h("label.check", {}, boxes[k], h("span", {}, label)))) : "");
+    setText(choose, choosing ? "Done" : "Choose alerts");
+    actions.replaceChildren(...(!on ? [turnOn] : editing ? [saveHook, h("button", { onclick: () => { editing = false; hook.value = ""; draw(last); } }, "Cancel")] : [choose, test, change, off]));
   }
 
   pollPath("/alerts", 5, (v, e) => {
