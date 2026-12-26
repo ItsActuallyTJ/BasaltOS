@@ -329,8 +329,8 @@ func forgePack(pk *pack, mc, build string) (*pack, error) {
 	if !releaseVersion.MatchString(mc) || !forgeBuild.MatchString(build) {
 		return nil, fmt.Errorf("The pack asks for Forge %q for Minecraft %q, which BasaltOS doesn't recognize.", clipText(build, 30), clipText(mc, 20))
 	}
-	if compareDotted(mc, "1.18") < 0 {
-		return nil, fmt.Errorf("This pack is for Minecraft %s. BasaltOS runs Minecraft 1.18 and newer, which need a newer Java than older packs were made for.", mc)
+	if compareDotted(mc, "1.12") < 0 {
+		return nil, fmt.Errorf("This pack is for Minecraft %s. BasaltOS runs Forge packs for Minecraft 1.12 and newer.", mc)
 	}
 	pk.info.Kind, pk.info.Version, pk.info.Loader = "forge", mc, build
 	return pk, nil

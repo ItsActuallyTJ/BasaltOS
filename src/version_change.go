@@ -51,8 +51,8 @@ func (b *Backups) changeVersion(id, ver string) error {
 	if ver == s.Version && art.Build == s.Build && art.Loader == s.Loader {
 		return fmt.Errorf("This server already runs the newest %s for Minecraft %s.", kindNames[s.Kind], ver)
 	}
-	if bin, _ := pickJava(art.Java, m.javas); bin == "" {
-		return fmt.Errorf("Minecraft %s needs Java %d, which this version of BasaltOS does not include. Update BasaltOS first.", ver, art.Java)
+	if !m.canRunJava(art.Java) {
+		return javaError(ver, art.Java)
 	}
 	if !b.work.TryLock() {
 		return errors.New("A backup or restore is running. Try again when it's done.")

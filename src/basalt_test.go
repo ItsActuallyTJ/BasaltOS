@@ -231,11 +231,23 @@ func TestEarlyExitsAreReportedAsCrashes(t *testing.T) {
 	}
 }
 
-func TestPickJava(t *testing.T) {
+func TestChooseJava(t *testing.T) {
 	have := map[int]string{21: "j21", 25: "j25"}
-	for need, want := range map[int]string{17: "j21", 21: "j21", 25: "j25", 26: ""} {
-		if got, _ := pickJava(need, have); got != want {
+	for need, want := range map[int]string{17: "j21", 21: "j21", 25: "j25", 26: "", 8: "", 16: ""} {
+		if got, _ := chooseJava(need, have); got != want {
 			t.Errorf("need %d: got %q want %q", need, got, want)
+		}
+	}
+	// Old servers break on a newer Java, so 8 means 8 and 16 means 16 or 17.
+	have = map[int]string{8: "j8", 11: "j11", 17: "j17", 21: "j21"}
+	for need, want := range map[int]string{8: "j8", 7: "j8", 11: "j11", 16: "j17", 17: "j17", 18: "j21"} {
+		if got, _ := chooseJava(need, have); got != want {
+			t.Errorf("need %d: got %q want %q", need, got, want)
+		}
+	}
+	for need, want := range map[int]int{8: 8, 11: 11, 16: 17, 17: 17, 21: 0, 25: 0} {
+		if got := downloadable(need); got != want {
+			t.Errorf("downloadable(%d) = %d, want %d", need, got, want)
 		}
 	}
 }

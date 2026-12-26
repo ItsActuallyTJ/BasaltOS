@@ -43,6 +43,11 @@ Use the quickest one that covers the change.
   publishes only MD5, Fabric's launcher none). The installers of NeoForge,
   Forge and Quilt run inside the game server's sandbox, as the game account
   (`loaders` in `runner.go`).
+- **Older Java comes from Eclipse Temurin, only when a server needs it.** The
+  image carries Java 21 and 25. Java 8, 11 or 17 is downloaded from Adoptium's
+  API into `/data/java/<n>` over HTTPS, checked against its published SHA-256
+  and its own `release` file, and unpacked with no links leading out. The game
+  sandbox sees only that one Java folder, read-only (`javas.go`).
 - **An uploaded modpack is data, never code.** BasaltOS runs nothing from it
   and drops its start scripts and installers. Names in the zip go through
   `os.Root`, and links in it are skipped. No CurseForge key ships in the repo: its terms
@@ -272,6 +277,6 @@ the Release workflow makes a hidden "Test build" draft.
 
 ## Next
 
-Still open: older modpacks with Java 8, 11 and 17 (#73) and managing the
-machine from outside the home through the relay (#76). Raspberry Pi 5 (#44)
+Still open: managing the machine from outside the home through the relay
+(#76). Two-factor sign-in comes first; the design is in the issue. Raspberry Pi 5 (#44)
 is for later: ask before starting it.

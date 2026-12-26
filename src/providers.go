@@ -66,8 +66,9 @@ var providers = map[string]Provider{
 	"quilt":    cached(quiltProvider),
 }
 
-// Java 17 (Minecraft 1.18) is the oldest generation we offer: it also runs on
-// the bundled Java 21. Earlier versions would need Java 8 to 16 as well.
+// New servers start at Minecraft 1.18 (Java 17), which also runs on the
+// bundled Java 21. Older versions come in through modpacks and backups, with
+// a Java downloaded for them (javas.go).
 const oldestJava = 17
 
 var (
@@ -229,7 +230,9 @@ type mojangVersion struct {
 	ReleaseTime time.Time `json:"releaseTime"`
 }
 
-func mojangReleases(ctx context.Context) ([]mojangVersion, error) {
+// mojangReleases lists releases from 1.18 on, the ones offered for a new
+// server. With all, it lists every release, so an older pack can be resolved.
+func mojangReleases(ctx context.Context, all ...bool) ([]mojangVersion, error) {
 	var m struct {
 		Versions []mojangVersion `json:"versions"`
 	}
@@ -238,7 +241,7 @@ func mojangReleases(ctx context.Context) ([]mojangVersion, error) {
 	}
 	var out []mojangVersion
 	for _, v := range m.Versions {
-		if v.Type == "release" && !v.ReleaseTime.Before(oldestRelease) {
+		if v.Type == "release" && (len(all) > 0 && all[0] || !v.ReleaseTime.Before(oldestRelease)) {
 			out = append(out, v)
 		}
 	}
@@ -258,7 +261,7 @@ func (*vanilla) Versions(ctx context.Context) ([]GameVersion, error) {
 }
 
 func (*vanilla) Resolve(ctx context.Context, v string) (*Artifact, error) {
-	rel, err := mojangReleases(ctx)
+	rel, err := mojangReleases(ctx, true)
 	if err != nil {
 		return nil, err
 	}
