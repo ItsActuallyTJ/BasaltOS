@@ -287,5 +287,7 @@ the Release workflow makes a hidden "Test build" draft.
 ## Next
 
 Still open: managing the machine from outside the home through the relay
-(#76). Two-factor sign-in comes first; the design is in the issue. Raspberry Pi 5 (#44)
+(#76). Two-step sign-in, its first step, is built. The design for the rest is
+in the issue and waits for TJ's answers there (an ACME client, Let's
+Encrypt's rate limit) before any code. Raspberry Pi 5 (#44)
 is for later: ask before starting it.
