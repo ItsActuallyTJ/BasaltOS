@@ -91,8 +91,12 @@ async function peoplePage() {
         onclick: () => confirmBox("Remove " + p.name + "?", "They're signed out at once and can't sign in again. Servers they made stay.", "Remove", false,
           async () => { await api("DELETE", "/people/" + p.id); toast(p.name + " was removed"); load(); }),
       }, "Remove");
-      return h("li", {}, h("div.grow", {}, h("b", {}, p.name), you && h("span.hint", {}, " (you)"), h("div.hint", {}, accessText(p, names))),
-        !you && edit, !you && reset, !you && remove);
+      const twoOff = h("button.small", {
+        onclick: () => confirmBox("Turn off two-step sign-in for " + p.name + "?", "For when they've lost their phone and their recovery codes. Their password alone will sign them in until they turn it on again.", "Turn off", false,
+          async () => { await api("DELETE", "/people/" + p.id + "/two-factor"); toast("Two-step sign-in is off for " + p.name); load(); }),
+      }, "Turn off two-step");
+      return h("li", {}, h("div.grow", {}, h("b", {}, p.name), you && h("span.hint", {}, " (you)"), h("div.hint", {}, accessText(p, names) + (p.twoFactor ? ", two-step sign-in on" : ""))),
+        !you && edit, !you && reset, !you && p.twoFactor && twoOff, !you && remove);
     })));
     waiting.replaceChildren(!v.invites.length ? h("p.empty", {}, "No links are waiting.") : h("ul.rows", {}, v.invites.map(i => h("li", {},
       h("div.grow", {}, h("b", {}, i.for ? "New password for " + i.for : accessText(i, names)),
@@ -149,7 +153,102 @@ function accountPage() {
       h("label", {}, h("span", {}, "Repeat the new password"), again),
       h("label", {}, h("span", {}, "Your current password"), current, h("p.hint", {}, "Needed for any change here.")),
       err, h("div.row", {}, h("button.primary", { type: "submit" }, "Save"))))),
-    h("div", {}, keysSection()))));
+    h("div", {}, twoStepSection(), keysSection()))));
+}
+
+// twoStepSection turns two-step sign-in on and off for yourself. Turning it
+// on shows a QR code for an authenticator app, then the recovery codes once.
+function twoStepSection() {
+  const row = setting("Two-step sign-in", { edit: h("div"), label: "Turn on" });
+  const recovery = h("div");
+  const sec = rowsPanel("Two-step sign-in", h("p.hint", {}, "After your password, a code from an app on your phone, such as Google Authenticator, 2FAS or Aegis."), row, recovery);
+  const edit = row.querySelector(".rowedit");
+  const passwordBox = () => h("input", { type: "password", required: true, autocomplete: "current-password" });
+  const codeBox = () => h("input.code", { required: true, autocomplete: "one-time-code", inputmode: "numeric", spellcheck: false, maxLength: 12 });
+  const form = (fields, button, run, danger) => {
+    const err = h("p.error", { role: "alert" });
+    const go = h(danger ? "button.danger" : "button.primary", { type: "submit" }, button);
+    return h("form.page", {
+      onsubmit: async e => {
+        e.preventDefault();
+        setText(err, "");
+        go.disabled = true;
+        try { await run(); } catch (x) { setText(err, x.message); }
+        go.disabled = false;
+      },
+    }, ...fields, err, h("div.row", {}, go));
+  };
+  const showCodes = codes => {
+    const list = h("pre.recovery", {}, codes.join("\n"));
+    recovery.replaceChildren(h("div.found", {}, h("div", {},
+      h("p", {}, h("b", {}, "Your recovery codes. "), "Each one signs you in once if you lose your phone. Keep them somewhere safe, away from this machine. They won't be shown again."),
+      list),
+    h("button", { type: "button", onclick: () => copyText(list, "Codes copied") }, "Copy codes")));
+  };
+
+  function draw() {
+    const on = !!person.twoFactor;
+    const left = person.recovery || 0;
+    row.set(on ? "On, " + left + (left === 1 ? " recovery code" : " recovery codes") + " left" : "Off", on ? (left < 3 ? "warn" : "on") : "");
+    sec.side(chip(on ? "On" : "Off", on ? "on" : ""));
+    row.relabel(on ? "Change" : "Turn on");
+    if (!on) {
+      const current = passwordBox();
+      edit.replaceChildren(form([h("label", {}, h("span", {}, "Your current password"), current)], "Continue", async () => {
+        const r = await api("POST", "/account/two-factor/begin", { current: current.value });
+        const code = codeBox();
+        const canvas = qrCanvas(r.qr);
+        edit.replaceChildren(
+          h("p", {}, "Scan this with your authenticator app, or add the key by hand."),
+          h("div.qrbox", {}, canvas, h("div", {},
+            h("p.hint", {}, "Key"), h("code.secret", {}, r.secret.replace(/(.{4})/g, "$1 ").trim()),
+            h("p", {}, h("a", { href: r.uri }, "Open in an app on this device")))),
+          form([h("label", {}, h("span", {}, "The code the app shows"), code, h("p.hint", {}, "Six digits. It changes every 30 seconds."))], "Turn on", async () => {
+            const done = await api("POST", "/account/two-factor/confirm", { code: code.value });
+            person.twoFactor = true; person.recovery = done.recovery.length;
+            row.open(false);
+            draw();
+            showCodes(done.recovery);
+            toast("Two-step sign-in is on. You're signed out everywhere else.");
+          }));
+        code.focus();
+      }));
+      return;
+    }
+    const current = passwordBox(), code = codeBox();
+    const fields = [h("label", {}, h("span", {}, "Your current password"), current),
+      h("label", {}, h("span", {}, "A code from your app"), code, h("p.hint", {}, "Or one of your recovery codes."))];
+    const err = h("p.error", { role: "alert" });
+    const act = async (fn) => { setText(err, ""); try { await fn(); } catch (x) { setText(err, x.message); } };
+    edit.replaceChildren(h("form.page", { onsubmit: e => e.preventDefault() }, ...fields, err, h("div.row", {},
+      h("button.primary", { type: "button", onclick: () => act(async () => {
+        const r = await api("POST", "/account/two-factor/recovery", { current: current.value, code: code.value });
+        person.recovery = r.recovery.length;
+        row.open(false); draw(); showCodes(r.recovery);
+      }) }, "New recovery codes"),
+      h("button.danger", { type: "button", onclick: () => act(async () => {
+        await api("POST", "/account/two-factor/off", { current: current.value, code: code.value });
+        person.twoFactor = false; person.recovery = 0;
+        recovery.replaceChildren();
+        row.open(false); draw();
+        toast("Two-step sign-in is off");
+      }) }, "Turn off"))));
+  }
+  draw();
+  return sec;
+}
+
+// qrCanvas draws a QR code from rows of 0 and 1, with the quiet border
+// readers need, dark on white whatever the page's colours.
+function qrCanvas(rows) {
+  const n = rows.length, quiet = 4, scale = 5;
+  const c = h("canvas", { width: (n + quiet * 2) * scale, height: (n + quiet * 2) * scale, role: "img", "aria-label": "QR code for your authenticator app" });
+  const g = c.getContext("2d");
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = "#000";
+  rows.forEach((r, y) => [...r].forEach((b, x) => { if (b === "1") g.fillRect((x + quiet) * scale, (y + quiet) * scale, scale, scale); }));
+  return c;
 }
 
 // joinPage is what an invite or new-password link opens.

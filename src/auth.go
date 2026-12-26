@@ -56,6 +56,7 @@ type Auth struct {
 	resetting bool // the owner's password is being reset from the machine's screen
 	sessions  map[[32]byte]session
 	failures  map[string]*failure
+	codes     *codeGuard // two-step sign-in (twofactor.go)
 }
 
 type session struct {
@@ -70,7 +71,7 @@ type failure struct {
 }
 
 func newAuth() *Auth {
-	return &Auth{setupCode: newSetupCode(), sessions: map[[32]byte]session{}, failures: map[string]*failure{}}
+	return &Auth{setupCode: newSetupCode(), sessions: map[[32]byte]session{}, failures: map[string]*failure{}, codes: newCodeGuard()}
 }
 
 // The setup code appears only on the attached screen. Whoever claims a new box

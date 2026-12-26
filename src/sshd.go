@@ -267,6 +267,10 @@ func (s *SFTPServer) config(ip string) (*ssh.ServerConfig, error) {
 				}
 				return len(pw) <= 1000 && u.Password.matches(string(pw))
 			})
+			// A password alone would skip their second step, so they use a key.
+			if ok && u.TwoFactor != nil {
+				return nil, errors.New("no")
+			}
 			if err != nil || !ok || !s.mayUse(u) {
 				return nil, errors.New("no")
 			}
@@ -374,7 +378,7 @@ func (x *appAccess) person() *User {
 		return nil
 	}
 	u := x.a.store.person(x.id)
-	if u == nil || rank(u.Role) < needAdmin || (x.key != "" && !slicesHasKey(u.Keys, x.key)) {
+	if u == nil || rank(u.Role) < needAdmin || (x.key != "" && !slicesHasKey(u.Keys, x.key)) || (x.password && u.TwoFactor != nil) {
 		return nil
 	}
 	return u

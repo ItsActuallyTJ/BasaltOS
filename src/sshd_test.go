@@ -198,6 +198,34 @@ func TestSFTPPasswords(t *testing.T) {
 	if _, err := r.dial(t, "Mod", ssh.Password("moderator1")); err == nil {
 		t.Error("a moderator signed in with a password")
 	}
+
+	// With two-step sign-in on, a password alone isn't enough, and a password
+	// session already open ends.
+	r.a.auth.failures = map[string]*failure{}
+	c, err = r.dial(t, "TJ", ssh.Password("longenough1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s = sftpOver(t, c)
+	setTwo := func(on *TwoFactor) {
+		r.a.store.update(func(st *Settings) {
+			for _, u := range st.People {
+				if u.Name == "TJ" {
+					u.TwoFactor = on
+				}
+			}
+		})
+	}
+	setTwo(&TwoFactor{Secret: newTOTPSecret()})
+	s.send(fxpStat, nil, true, strb("/"))
+	select {
+	case <-s.done:
+	case <-time.After(5 * time.Second):
+		t.Error("a password session went on after two-step sign-in was turned on")
+	}
+	if _, err := r.dial(t, "TJ", ssh.Password("longenough1")); err == nil {
+		t.Error("a password alone signed in someone with two-step sign-in")
+	}
 }
 
 func TestSFTPHostKeyStays(t *testing.T) {

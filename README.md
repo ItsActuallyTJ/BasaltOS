@@ -52,7 +52,8 @@ hosting bill.
   over the last five weeks, and how long everyone has played in all.
 - **Share the running of it.** Invite friends with a one-time link, as admins
   who run their own servers or moderators who start them and keep order.
-  Each person has their own password and sees only the servers you give them.
+  Each person has their own password and sees only the servers you give them,
+  and can turn on two-step sign-in with an authenticator app on their phone.
 - **Locked down from the start.** Each server sees only its own files, and every
   port stays closed until you open it.
 - **Friends outside your home.** Choose "Through my router" and BasaltOS asks
