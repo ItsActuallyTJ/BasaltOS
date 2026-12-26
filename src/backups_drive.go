@@ -157,7 +157,7 @@ func (b *Backups) copyToDriveLocked() {
 			return err
 		}
 		host, _ := os.Hostname()
-		mf, _ := json.MarshalIndent(machineFile{ID: b.machineID(), Name: host, BasaltOS: version, Zone: b.store.view().Zone, Updated: b.now().UTC()}, "", "  ")
+		mf, _ := json.MarshalIndent(machineFile{ID: b.machineID(), Name: host, BasaltOS: version, Zone: readSetting(b.store, func(s *Settings) string { return s.Zone }), Updated: b.now().UTC()}, "", "  ")
 		if err := writeSynced(filepath.Join(base, "machine.json"), mf); err != nil {
 			return err
 		}

@@ -125,7 +125,7 @@ func (s *SFTPServer) fingerprint() string {
 
 // apply starts or stops the listener to match the settings.
 func (s *SFTPServer) apply() error {
-	on := s.a.store.view().SFTP.On
+	on := readSetting(s.a.store, func(s *Settings) SFTPSettings { return s.SFTP }).On
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !on {
@@ -256,7 +256,7 @@ func (s *SFTPServer) config(ip string) (*ssh.ServerConfig, error) {
 			return nil, errors.New("no")
 		},
 		PasswordCallback: func(m ssh.ConnMetadata, pw []byte) (*ssh.Permissions, error) {
-			if !s.a.store.view().SFTP.Passwords {
+			if !readSetting(s.a.store, func(s *Settings) SFTPSettings { return s.SFTP }).Passwords {
 				return nil, errors.New("passwords are off")
 			}
 			u := s.person(m.User())
@@ -369,8 +369,8 @@ type appAccess struct {
 }
 
 func (x *appAccess) person() *User {
-	st := x.a.store.view()
-	if !st.SFTP.On || (x.password && !st.SFTP.Passwords) {
+	st := readSetting(x.a.store, func(s *Settings) SFTPSettings { return s.SFTP })
+	if !st.On || (x.password && !st.Passwords) {
 		return nil
 	}
 	u := x.a.store.person(x.id)
@@ -465,7 +465,7 @@ func keyViews(u *User) []keyView {
 
 func (a *App) sftpRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/sftp", a.protect(func(w http.ResponseWriter, r *http.Request) {
-		st := a.store.view().SFTP
+		st := readSetting(a.store, func(s *Settings) SFTPSettings { return s.SFTP })
 		reply(w, 200, map[string]any{"on": st.On, "passwords": st.Passwords, "port": sftpPort, "fingerprint": a.sftp.fingerprint()})
 	}))
 	mux.HandleFunc("PUT /api/sftp", a.protect(func(w http.ResponseWriter, r *http.Request) {

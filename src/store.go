@@ -146,11 +146,33 @@ func (st *Store) view() Settings {
 	return c
 }
 
+// copyOf deep-copies one item of the settings, so a caller may change what
+// it gets without changing the store.
+func copyOf[T any](v *T) *T {
+	if v == nil {
+		return nil
+	}
+	b, _ := json.Marshal(v)
+	c := new(T)
+	_ = json.Unmarshal(b, c)
+	return c
+}
+
+// readSetting copies out just what fn takes from the settings, which costs far
+// less than view when a page asks for one thing every few seconds.
+func readSetting[T any](st *Store, fn func(*Settings) T) T {
+	st.mu.Lock()
+	v := fn(&st.s)
+	st.mu.Unlock()
+	return *copyOf(&v)
+}
+
 func (st *Store) server(id string) *ServerConfig {
-	v := st.view()
-	for _, s := range v.Servers {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for _, s := range st.s.Servers {
 		if s.ID == id {
-			return s
+			return copyOf(s)
 		}
 	}
 	return nil

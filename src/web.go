@@ -110,7 +110,7 @@ func runDaemon(cfg Config) error {
 		}()
 		log.Printf("web UI over HTTPS on %s", tl.Addr())
 	}
-	if cfg.Dev && len(st.view().People) == 0 {
+	if cfg.Dev && st.count() == 0 {
 		log.Printf("setup code: %s", a.auth.code())
 	}
 
@@ -124,7 +124,7 @@ func runDaemon(cfg Config) error {
 	go a.mgr.history.run(ctx, a.stats, a.mgr)
 	go a.mgr.sessions.run(ctx)
 	go a.mgr.guardFirewall(ctx)
-	a.wifi.roam = func() bool { return a.store.view().WifiRoam }
+	a.wifi.roam = func() bool { return readSetting(a.store, func(s *Settings) bool { return s.WifiRoam }) }
 	go a.wifi.keepOne(ctx)
 	a.ts.changed = func() {
 		if err := a.mgr.refreshFirewall(); err != nil {
@@ -225,9 +225,9 @@ func (a *App) routes() http.Handler {
 	mux.Handle("GET /", http.FileServerFS(static))
 
 	mux.HandleFunc("GET /api/session", func(w http.ResponseWriter, r *http.Request) {
-		set := a.store.view()
-		out := map[string]any{"needsSetup": len(set.People) == 0 || a.auth.isResetting(), "resetting": a.auth.isResetting() && len(set.People) > 0,
-			"signedIn": false, "onePerson": len(set.People) == 1}
+		people := a.store.count()
+		out := map[string]any{"needsSetup": people == 0 || a.auth.isResetting(), "resetting": a.auth.isResetting() && people > 0,
+			"signedIn": false, "onePerson": people == 1}
 		if u := a.store.person(a.auth.person(r)); u != nil {
 			out["signedIn"], out["me"] = true, viewPerson(u)
 		}
@@ -349,7 +349,7 @@ func (a *App) setup(w http.ResponseWriter, r *http.Request) {
 	a.setupMu.Lock()
 	defer a.setupMu.Unlock()
 	resetting := a.auth.isResetting()
-	if len(a.store.view().People) > 0 && !resetting {
+	if a.store.count() > 0 && !resetting {
 		replyErr(w, 409, errors.New("This machine is already set up. Sign in instead."))
 		return
 	}
@@ -450,7 +450,7 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 // noteZone remembers the person's time zone, which their browser knows and
 // the machine doesn't, so nightly backups run at night for them.
 func (a *App) noteZone(z string) {
-	if z == "" || len(z) > 64 || z == a.store.view().Zone {
+	if z == "" || len(z) > 64 || z == readSetting(a.store, func(s *Settings) string { return s.Zone }) {
 		return
 	}
 	if _, err := time.LoadLocation(z); err != nil {
@@ -534,11 +534,11 @@ func (a *App) consoleRoutes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) {
 		s := ConsoleStatus{System: a.system(), Servers: a.mgr.views()}
-		if l := a.mgr.get(a.store.view().Screen); l != nil {
+		if l := a.mgr.get(readSetting(a.store, func(s *Settings) string { return s.Screen })); l != nil {
 			s.Screen, s.Lines = l.id, l.tail(200)
 		}
-		if len(a.store.view().People) == 0 || a.auth.isResetting() {
-			s.SetupCode, s.Resetting = a.auth.code(), len(a.store.view().People) > 0
+		if a.store.count() == 0 || a.auth.isResetting() {
+			s.SetupCode, s.Resetting = a.auth.code(), a.store.count() > 0
 		}
 		reply(w, 200, s)
 	})
