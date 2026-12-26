@@ -204,14 +204,32 @@ async function route() {
 }
 
 // poll calls fn now and every 2 seconds until the page is left.
-function poll(fn) {
-  let on = true, t;
+// every runs fn now and then ms after each run finishes, until the page is
+// left. While the tab is hidden or the phone locked it stops asking, and asks
+// at once when the page is shown again. fn gets a function that says whether
+// its answer is still wanted.
+function every(ms, fn) {
+  let on = true, t, running = false, due = false;
+  const run = async () => {
+    clearTimeout(t);
+    if (!on) return;
+    if (document.hidden) { due = true; return; }
+    if (running) return;
+    running = true, due = false;
+    try { await fn(() => on); } finally { running = false; }
+    if (on) t = setTimeout(run, ms);
+  };
+  const shown = () => { if (!document.hidden && due) run(); };
+  document.addEventListener("visibilitychange", shown);
   const before = leave;
-  leave = () => { on = false; clearTimeout(t); before(); };
-  (async function loop() {
-    try { const o = await api("GET", "/overview"); noteHost(o.system); if (on) fn(o); } catch (e) { if (on) fn(null, e); }
-    if (on) t = setTimeout(loop, 2000);
-  })();
+  leave = () => { on = false; clearTimeout(t); document.removeEventListener("visibilitychange", shown); before(); };
+  run();
+}
+
+function poll(fn) {
+  every(2000, async wanted => {
+    try { const o = await api("GET", "/overview"); noteHost(o.system); if (wanted()) fn(o); } catch (e) { if (wanted()) fn(null, e); }
+  });
 }
 
 function gate(title, intro, fields, button, submit) {

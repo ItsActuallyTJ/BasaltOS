@@ -221,8 +221,12 @@ func (a *App) protect(h http.HandlerFunc) http.HandlerFunc {
 
 func (a *App) routes() http.Handler {
 	mux := http.NewServeMux()
-	static, _ := fs.Sub(webFiles, "web")
-	mux.Handle("GET /", http.FileServerFS(static))
+	sub, _ := fs.Sub(webFiles, "web")
+	static, err := loadStatic(sub)
+	if err != nil {
+		panic(err) // the files are built into the program, so this can't happen
+	}
+	mux.Handle("GET /", static)
 
 	mux.HandleFunc("GET /api/session", func(w http.ResponseWriter, r *http.Request) {
 		people := a.store.count()

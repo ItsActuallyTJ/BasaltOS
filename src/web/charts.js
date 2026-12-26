@@ -145,14 +145,25 @@ const megabytes = v => gb(Math.round(v));
 const rate = v => v < 1000 ? (v < 10 ? v.toFixed(1) : Math.round(v)) + " KB/s" : (v / 1024).toFixed(1) + " MB/s";
 
 // pollPath asks for path now and every few seconds until the page is left.
+// sampleFeed keeps a page's copy of a chart's samples, so each poll asks only
+// for the ones it doesn't have yet. The machine says when to start over.
+function sampleFeed(base) {
+  let have = null, seq = 0, from = "";
+  return {
+    path: () => have ? base + "?after=" + seq + "&from=" + encodeURIComponent(from) : base,
+    merge(d) {
+      if (!d.feed || d.feed.full || !have) have = d.history;
+      else for (const k in d.history) have[k] = (have[k] || []).concat(d.history[k]).slice(-300);
+      if (d.feed) { seq = d.feed.seq; from = d.feed.from; }
+      d.history = have;
+    },
+  };
+}
+
 function pollPath(path, seconds, fn) {
-  let on = true, t;
-  const before = leave;
-  leave = () => { on = false; clearTimeout(t); before(); };
-  (async function loop() {
-    try { const d = await api("GET", typeof path === "function" ? path() : path); if (on) fn(d); } catch (e) { if (on) fn(null, e); }
-    if (on) t = setTimeout(loop, seconds * 1000);
-  })();
+  every(seconds * 1000, async wanted => {
+    try { const d = await api("GET", typeof path === "function" ? path() : path); if (wanted()) fn(d); } catch (e) { if (wanted()) fn(null, e); }
+  });
 }
 
 // table builds a list of facts, leaving out the ones nobody knows.
@@ -185,9 +196,11 @@ function systemPage() {
     owner && h("section", {}, h("h2", {}, "Discord alerts"), alertsSection()),
     owner && h("section", {}, h("h2", {}, "SFTP"), sftpSection()), owner && checklistReturn());
   let drawn = "";
-  pollPath("/machine", 2, (m, e) => {
+  const feed = sampleFeed("/machine");
+  pollPath(feed.path, 2, (m, e) => {
     setText(err, e ? e.message : "");
     if (!m) return;
+    feed.merge(m);
     const s = m.system, w = m.hardware, p = m.history;
     cpu.update([p.cpu], m.every);
     mem.update([p.memory], m.every, s.memTotalMB);
