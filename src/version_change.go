@@ -38,9 +38,7 @@ func (b *Backups) changeVersion(id, ver string) error {
 	if compareDotted(ver, s.Version) < 0 {
 		return fmt.Errorf("Minecraft can't open a world in an older version than it was last played in, so BasaltOS only moves servers forward. To go back, restore a backup from before Minecraft %s.", s.Version)
 	}
-	l.mu.Lock()
-	st := l.status
-	l.mu.Unlock()
+	st := l.state()
 	if st == Installing || st == Stopping {
 		return errors.New("Wait until the server has finished what it's doing, then try again.")
 	}
@@ -67,9 +65,7 @@ func (b *Backups) changeVersion(id, ver string) error {
 			log.Printf("version change %s: %v", id, err)
 			b.setProblem(fmt.Errorf("Changing the version didn't work: %s", err))
 			l.addLine("[BasaltOS] Changing the version didn't work: " + err.Error())
-			l.mu.Lock()
-			l.message = "Changing the version didn't work: " + strings.TrimSuffix(err.Error(), ".") + "."
-			l.mu.Unlock()
+			l.setMessage("Changing the version didn't work: " + strings.TrimSuffix(err.Error(), ".") + ".")
 		}
 	}()
 	return nil

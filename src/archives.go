@@ -175,7 +175,8 @@ func (f *ServerFiles) openArchive(p string) (*os.File, int64, string, error) {
 	return h, info.Size(), kind, nil
 }
 
-// freeSpace is what the worlds disk can spare.
+// freeSpace is what can be written in dir while leaving room for worlds. If
+// the disk can't be asked, it says there's plenty, so nothing is refused.
 func freeSpace(dir string) int64 {
 	var s syscall.Statfs_t
 	if syscall.Statfs(dir, &s) != nil {
@@ -521,9 +522,7 @@ func (b *Backups) importWorld(id, archive string, removeAfter bool) error {
 	if !s.Installed {
 		return errors.New("This server didn't finish installing.")
 	}
-	l.mu.Lock()
-	st := l.status
-	l.mu.Unlock()
+	st := l.state()
 	if st != Stopped && st != Crashed {
 		return errors.New("Stop the server first. A world can't be swapped while it's being played.")
 	}

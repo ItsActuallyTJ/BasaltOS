@@ -434,9 +434,7 @@ func (a *App) updateAddons(ctx context.Context, id string, files []string) (*Upd
 // updatableNow refuses while the game is reading its jars or BasaltOS is
 // changing its folder.
 func updatableNow(l *Live) error {
-	l.mu.Lock()
-	st := l.status
-	l.mu.Unlock()
+	st := l.state()
 	switch st {
 	case Starting, Stopping:
 		return errors.New("Wait until the server has finished starting or stopping, then update.")

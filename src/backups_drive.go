@@ -381,8 +381,7 @@ func (b *Backups) importFromDrive(machine, server, stamp string) (*storedBackup,
 		base := filepath.Join(root, driveFolder, machine)
 		for _, s := range storedIn(base) {
 			if s.server == server && s.stamp == stamp {
-				var st syscall.Statfs_t
-				if syscall.Statfs(b.cfg.DataDir, &st) == nil && int64(st.Bavail)*int64(st.Bsize)-keepDiskFree < s.info.Size+s.info.Bytes {
+				if freeSpace(b.cfg.DataDir) < s.info.Size+s.info.Bytes {
 					return errors.New("there isn't enough free space on this machine to restore it")
 				}
 				if err := copyBackup(base, b.dir, s); err != nil {

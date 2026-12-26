@@ -225,7 +225,7 @@ func TestEarlyExitsAreReportedAsCrashes(t *testing.T) {
 	for _, script := range []string{"exit 0", "exit 3"} {
 		_, l := runFake(t, script)
 		l.waitFor(t, Crashed)
-		if _, msg, _ := l.state(); msg == "" {
+		if _, msg, _ := l.snapshot(); msg == "" {
 			t.Error("no reason given")
 		}
 	}

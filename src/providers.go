@@ -76,7 +76,8 @@ var (
 	httpClient     = &http.Client{Timeout: 30 * time.Second}
 )
 
-func getJSON(ctx context.Context, u string, out any) error {
+// fetch asks for u and hands read at most limit bytes of a 200 answer.
+func fetch(ctx context.Context, u string, limit int64, read func(io.Reader) error) error {
 	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
 		return err
@@ -90,7 +91,21 @@ func getJSON(ctx context.Context, u string, out any) error {
 	if res.StatusCode != 200 {
 		return fmt.Errorf("%s answered %s", req.URL.Host, res.Status)
 	}
-	return json.NewDecoder(io.LimitReader(res.Body, 32<<20)).Decode(out)
+	return read(io.LimitReader(res.Body, limit))
+}
+
+func getJSON(ctx context.Context, u string, out any) error {
+	return fetch(ctx, u, 32<<20, func(r io.Reader) error { return json.NewDecoder(r).Decode(out) })
+}
+
+// markDefault makes the first stable version the one offered first.
+func markDefault(out []GameVersion) {
+	for i := range out {
+		if out[i].Channel == "stable" {
+			out[i].Default = true
+			return
+		}
+	}
 }
 
 // ---- Paper ---------------------------------------------------------------
@@ -144,12 +159,7 @@ func (p *paper) Versions(ctx context.Context) ([]GameVersion, error) {
 		}()
 	}
 	wg.Wait()
-	for i := range out {
-		if out[i].Channel == "stable" {
-			out[i].Default = true
-			break
-		}
-	}
+	markDefault(out)
 	return out, nil
 }
 
@@ -394,24 +404,20 @@ func newerBuild(a, b string) bool {
 }
 
 func (*neoforge) builds(ctx context.Context) ([]string, error) {
-	req, err := http.NewRequestWithContext(ctx, "GET", neoforgeMaven+"/maven-metadata.xml", nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", userAgent)
-	res, err := httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("could not reach %s: %w", req.URL.Host, err)
-	}
-	defer res.Body.Close()
-	if res.StatusCode != 200 {
-		return nil, fmt.Errorf("%s answered %s", req.URL.Host, res.Status)
-	}
 	var m struct {
 		Versions []string `xml:"versioning>versions>version"`
 	}
-	if err := xml.NewDecoder(io.LimitReader(res.Body, 8<<20)).Decode(&m); err != nil {
+	var bad bool
+	err := fetch(ctx, neoforgeMaven+"/maven-metadata.xml", 8<<20, func(r io.Reader) error {
+		err := xml.NewDecoder(r).Decode(&m)
+		bad = err != nil
+		return err
+	})
+	if bad {
 		return nil, errors.New("NeoForge's version list could not be read")
+	}
+	if err != nil {
+		return nil, err
 	}
 	var out []string
 	for _, v := range m.Versions {
@@ -465,12 +471,7 @@ func (n *neoforge) Versions(ctx context.Context) ([]GameVersion, error) {
 		}
 		out = append(out, v)
 	}
-	for i := range out {
-		if out[i].Channel == "stable" {
-			out[i].Default = true
-			break
-		}
-	}
+	markDefault(out)
 	return out, nil
 }
 
@@ -512,20 +513,8 @@ func (n *neoforge) resolveBuild(ctx context.Context, mc, build string) (*Artifac
 }
 
 func getText(ctx context.Context, u string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("User-Agent", userAgent)
-	res, err := httpClient.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != 200 {
-		return "", fmt.Errorf("%s answered %s", req.URL.Host, res.Status)
-	}
-	b, err := io.ReadAll(io.LimitReader(res.Body, 4096))
+	var b []byte
+	err := fetch(ctx, u, 4096, func(r io.Reader) (err error) { b, err = io.ReadAll(r); return })
 	return strings.TrimSpace(string(b)), err
 }
 
@@ -776,12 +765,7 @@ func (f *forge) Versions(ctx context.Context) ([]GameVersion, error) {
 		}
 		out = append(out, v)
 	}
-	for i := range out {
-		if out[i].Channel == "stable" {
-			out[i].Default = true
-			break
-		}
-	}
+	markDefault(out)
 	return out, nil
 }
 

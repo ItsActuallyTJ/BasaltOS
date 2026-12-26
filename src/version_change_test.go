@@ -151,7 +151,7 @@ func TestFailedVersionChangeChangesNothing(t *testing.T) {
 		t.Error("the old server files weren't put back")
 	}
 	l := a.mgr.get("s")
-	if st, msg, lines := l.state(); st != Stopped || !strings.Contains(msg, "download failed") || !strings.Contains(lines, "so the server is as it was") {
+	if st, msg, lines := l.snapshot(); st != Stopped || !strings.Contains(msg, "download failed") || !strings.Contains(lines, "so the server is as it was") {
 		t.Errorf("%s %q\n%s", st, msg, lines)
 	}
 }

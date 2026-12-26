@@ -12,9 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
-	"unicode/utf8"
 )
 
 // Restoring a backup builds the server's folder afresh, exactly like a new
@@ -48,12 +46,8 @@ func (a backupArchive) unpack(dir string) error {
 	}
 	defer root.Close()
 	limit := a.limit
-	var st syscall.Statfs_t
-	if syscall.Statfs(dir, &st) == nil {
-		free := int64(st.Bavail)*int64(st.Bsize) - keepDiskFree
-		if free < limit {
-			return errors.New("there isn't enough free space to restore this backup")
-		}
+	if freeSpace(dir) < limit {
+		return errors.New("there isn't enough free space to restore this backup")
 	}
 	made := map[string]bool{}
 	mkdirs := func(p string) error {
@@ -158,8 +152,8 @@ func (b *Backups) restore(server, stamp string, r RestoreRequest) error {
 			return errors.New("That server was deleted. Restore the backup as a new server instead.")
 		}
 	case "new":
-		r.Name = strings.TrimSpace(r.Name)
-		if r.Name == "" || utf8.RuneCountInString(r.Name) > 40 || strings.ContainsFunc(r.Name, func(c rune) bool { return c < 32 || c == 127 }) {
+		var ok bool
+		if r.Name, ok = serverName(r.Name); !ok {
 			return errors.New("Give the new server a name of 1 to 40 characters.")
 		}
 		if !r.Eula {
@@ -275,9 +269,7 @@ func (b *Backups) replace(sb *storedBackup) error {
 	if err := b.check(sb, s.Name); err != nil {
 		return err
 	}
-	l.mu.Lock()
-	st := l.status
-	l.mu.Unlock()
+	st := l.state()
 	if st == Installing {
 		return errors.New("the server is being set up. Try again when it's done")
 	}

@@ -13,7 +13,6 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 	"unicode/utf8"
 )
@@ -401,8 +400,7 @@ func (pk *pack) unpackWith(dir string, place func(rel string) string) error {
 	}
 	defer root.Close()
 
-	var s syscall.Statfs_t
-	if syscall.Statfs(dir, &s) == nil && int64(s.Bavail)*int64(s.Bsize)-keepDiskFree < pk.info.Size {
+	if freeSpace(dir) < pk.info.Size {
 		return errors.New("There isn't enough free space for this pack.")
 	}
 	made := map[string]bool{}

@@ -185,9 +185,16 @@ func newID(name string) string {
 	return slug + "-" + hex.EncodeToString(b)
 }
 
+// serverName tidies a name typed for a new server, or says it won't do.
+func serverName(s string) (string, bool) {
+	s = strings.TrimSpace(s)
+	ok := s != "" && utf8.RuneCountInString(s) <= 40 && !strings.ContainsFunc(s, func(c rune) bool { return c < 32 || c == 127 })
+	return s, ok
+}
+
 func (m *Manager) create(ctx context.Context, r CreateRequest) (string, error) {
-	r.Name = strings.TrimSpace(r.Name)
-	if r.Name == "" || utf8.RuneCountInString(r.Name) > 40 || strings.ContainsFunc(r.Name, func(c rune) bool { return c < 32 || c == 127 }) {
+	var ok bool
+	if r.Name, ok = serverName(r.Name); !ok {
 		return "", errors.New("Give the server a name of 1 to 40 characters.")
 	}
 	if !r.Eula {
@@ -631,9 +638,7 @@ func (l *Live) watch(cmd *exec.Cmd, out *os.File, done chan struct{}) {
 	}
 	out.Close()
 	err := cmd.Wait()
-	l.mu.Lock()
-	was := l.status
-	l.mu.Unlock()
+	was := l.state()
 	// The game may not say who it dropped on the way out.
 	end := endCrash
 	if was == Stopping || was == Running && err == nil {
@@ -1045,6 +1050,21 @@ func (m *Manager) folderSize(id string) int64 {
 	return size
 }
 
+// state reads the server's status under its lock, so callers can't forget
+// the lock or hold it while doing something slow.
+func (l *Live) state() Status {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.status
+}
+
+// setMessage says why something failed, for the server's page.
+func (l *Live) setMessage(m string) {
+	l.mu.Lock()
+	l.message = m
+	l.mu.Unlock()
+}
+
 func (l *Live) tail(n int) []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -1119,7 +1139,9 @@ func (l *Live) addLine(s string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.lines = append(l.lines, s)
-	if len(l.lines) > keepLines {
+	// Cut back only once there's a quarter extra, so a busy console doesn't
+	// copy every line it keeps for each new one.
+	if len(l.lines) > keepLines+keepLines/4 {
 		l.lines = append([]string(nil), l.lines[len(l.lines)-keepLines:]...)
 	}
 	for ch := range l.subs {
@@ -1142,7 +1164,7 @@ func (l *Live) subscribe() ([]string, chan string) {
 		return nil, ch
 	}
 	l.subs[ch] = struct{}{}
-	return append([]string(nil), l.lines...), ch
+	return append([]string(nil), l.lines[max(0, len(l.lines)-keepLines):]...), ch
 }
 
 func (l *Live) unsubscribe(ch chan string) {

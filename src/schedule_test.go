@@ -278,7 +278,7 @@ func TestScheduleReachesTheGame(t *testing.T) {
 	if got := told(); got != "say Helloop Steve\n" {
 		t.Errorf("the game was told %q", got)
 	}
-	if _, _, lines := l.state(); !strings.Contains(lines, "[BasaltOS] Scheduled message, every 5 minutes\n> say Helloop Steve") {
+	if _, _, lines := l.snapshot(); !strings.Contains(lines, "[BasaltOS] Scheduled message, every 5 minutes\n> say Helloop Steve") {
 		t.Errorf("console:\n%s", lines)
 	}
 	m.stop("s", false)

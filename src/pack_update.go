@@ -161,9 +161,7 @@ func (b *Backups) updatePack(id, packID string) error {
 	if compareDotted(in.Version, s.Version) < 0 {
 		return fmt.Errorf("This pack is for Minecraft %s, older than the %s this world was last played in. Minecraft can't open a world in an older version.", in.Version, s.Version)
 	}
-	l.mu.Lock()
-	st := l.status
-	l.mu.Unlock()
+	st := l.state()
 	if st == Installing || st == Stopping {
 		return errors.New("Wait until the server has finished what it's doing, then try again.")
 	}
@@ -189,9 +187,7 @@ func (b *Backups) updatePack(id, packID string) error {
 			log.Printf("pack update %s: %v", id, err)
 			b.setProblem(fmt.Errorf("Updating the modpack didn't work: %s", err))
 			l.addLine("[BasaltOS] Updating the modpack didn't work: " + err.Error())
-			l.mu.Lock()
-			l.message = "Updating the modpack didn't work: " + strings.TrimSuffix(err.Error(), ".") + "."
-			l.mu.Unlock()
+			l.setMessage("Updating the modpack didn't work: " + strings.TrimSuffix(err.Error(), ".") + ".")
 		}
 	}()
 	return nil

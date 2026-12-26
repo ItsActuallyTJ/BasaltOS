@@ -17,7 +17,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -184,8 +183,7 @@ func (b *Backups) importFromCloud(machine, server, stamp string) (*storedBackup,
 	if json.Unmarshal(raw, &info) != nil || info.Size <= 0 || len(info.SHA256) != 64 {
 		return nil, errors.New("that backup's description is damaged")
 	}
-	var st syscall.Statfs_t
-	if syscall.Statfs(b.cfg.DataDir, &st) == nil && int64(st.Bavail)*int64(st.Bsize)-keepDiskFree < info.Size+info.Bytes {
+	if freeSpace(b.cfg.DataDir) < info.Size+info.Bytes {
 		return nil, errors.New("there isn't enough free space on this machine to restore it")
 	}
 	dir := filepath.Join(b.dir, server)

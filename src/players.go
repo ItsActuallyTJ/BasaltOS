@@ -280,9 +280,7 @@ func (m *Manager) changePlayers(ctx context.Context, id string, c PlayerChange) 
 	if l == nil {
 		return PlayersView{}, errors.New("That server no longer exists.")
 	}
-	l.mu.Lock()
-	st := l.status
-	l.mu.Unlock()
+	st := l.state()
 	running := st == Running
 	if !running && st != Stopped && st != Crashed {
 		return PlayersView{}, errors.New("Wait until the server has started or stopped, then try again.")

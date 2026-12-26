@@ -241,8 +241,7 @@ func (b *Backups) backupLocked(id, reason string) (*backupInfo, error) {
 	b.setJob(job)
 	defer b.setJob(nil)
 
-	var st syscall.Statfs_t
-	if syscall.Statfs(b.cfg.DataDir, &st) == nil && int64(st.Bavail)*int64(st.Bsize)-keepDiskFree < job.Total/2 {
+	if freeSpace(b.cfg.DataDir) < job.Total/2 {
 		return nil, errors.New("There isn't enough free space for a backup.")
 	}
 	dir := filepath.Join(b.dir, id)
@@ -294,9 +293,7 @@ func (b *Backups) pauseSaving(l *Live) (resume func(), err error) {
 	resume = func() {}
 	// A server on its way up or down is waited for: its files are changing.
 	for end := time.Now().Add(b.saveWait); ; time.Sleep(time.Second) {
-		l.mu.Lock()
-		st := l.status
-		l.mu.Unlock()
+		st := l.state()
 		if st != Starting && st != Stopping {
 			break
 		}
@@ -554,12 +551,12 @@ func (b *Backups) keepRules(all []storedBackup) (kept, gone []storedBackup) {
 	for _, s := range all {
 		byServer[s.server] = append(byServer[s.server], s)
 	}
-	now := b.now()
+	now, zone := b.now(), b.zone()  // the zone costs a settings copy, so once
 	for _, list := range byServer { // newest first, so a day's first is its newest
 		seenDay, weeks := map[string]bool{}, map[string]bool{}
 		daily, weekly := 0, 0
 		for i, s := range list {
-			t := s.info.Created.In(b.zone())
+			t := s.info.Created.In(zone)
 			day := t.Format("2006-01-02")
 			y, w := t.ISOWeek()
 			week := fmt.Sprint(y, "-", w)
@@ -784,9 +781,7 @@ func (b *Backups) all(reason string, changedOnly bool) {
 // changedSince looks for any file newer than t, or a running server.
 func (b *Backups) changedSince(id string, t time.Time) bool {
 	if l := b.mgr.get(id); l != nil {
-		l.mu.Lock()
-		alive := l.status.alive()
-		l.mu.Unlock()
+		alive := l.state().alive()
 		if alive {
 			return true
 		}
