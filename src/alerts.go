@@ -144,7 +144,7 @@ func (a *Alerts) setup(r AlertRequest) error {
 			return err
 		}
 		b, _ := json.Marshal(sec)
-		if err := writeSecret(a.secretPath(), b); err != nil {
+		if err := writeFileAtomic(a.secretPath(), b, 0o600); err != nil {
 			return explain(err)
 		}
 	} else if _, err := a.secret(); err != nil {
@@ -159,20 +159,6 @@ func (a *Alerts) setup(r AlertRequest) error {
 }
 
 // writeSecret writes a file only root can read, whole or not at all.
-func writeSecret(path string, b []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	tmp := path + ".new"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmp, 0o600); err != nil { // WriteFile keeps an old file's mode
-		return err
-	}
-	return os.Rename(tmp, path)
-}
-
 func (a *Alerts) off() error {
 	if err := os.Remove(a.secretPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return explain(err)

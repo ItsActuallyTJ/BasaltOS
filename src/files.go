@@ -94,10 +94,18 @@ func (f *ServerFiles) list(p string) ([]FileEntry, error) {
 	if err != nil {
 		return nil, explain(err)
 	}
-	defer d.Close()
-	infos, err := d.Readdir(-1)
+	// Names first, then each looked up through os.Root: File.Readdir finds
+	// them by a relative path, which isn't safe here (see readDir).
+	names, err := d.Readdirnames(-1)
+	d.Close()
 	if err != nil {
 		return nil, explain(err)
+	}
+	var infos []fs.FileInfo
+	for _, n := range names {
+		if fi, err := f.root.Lstat(path.Join(p, n)); err == nil {
+			infos = append(infos, fi)
+		}
 	}
 	out := []FileEntry{}
 	for _, i := range infos {
@@ -230,8 +238,7 @@ type spaceGuard struct {
 
 func (g *spaceGuard) Read(b []byte) (int, error) {
 	if g.done >= g.next {
-		var s syscall.Statfs_t
-		if syscall.Statfs(g.dir, &s) == nil && int64(s.Bavail)*int64(s.Bsize) < keepDiskFree {
+		if freeSpace(g.dir) < 0 {
 			return 0, errors.New("The disk is nearly full, so this was stopped to leave room for your worlds.")
 		}
 		g.next = g.done + 64<<20

@@ -43,7 +43,7 @@ func eventually(t *testing.T, what string, ok func() bool) {
 	t.Fatal("never happened: " + what)
 }
 
-func (l *Live) state() (Status, string, string) {
+func (l *Live) snapshot() (Status, string, string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.status, l.message, strings.Join(l.lines, "\n")
@@ -51,8 +51,8 @@ func (l *Live) state() (Status, string, string) {
 
 func TestCrashedServerStartsAgain(t *testing.T) {
 	m, l := crashy(t, "1", 3, false)
-	eventually(t, "started a second time", func() bool { st, _, _ := l.state(); return starts(t, m) == 2 && st == Running })
-	_, _, lines := l.state()
+	eventually(t, "started a second time", func() bool { st, _, _ := l.snapshot(); return starts(t, m) == 2 && st == Running })
+	_, _, lines := l.snapshot()
 	if !strings.Contains(lines, "Starting it again in 0 seconds (try 1 of 3)") {
 		t.Errorf("console doesn't say it restarts:\n%s", lines)
 	}
@@ -66,19 +66,19 @@ func TestCrashedServerStartsAgain(t *testing.T) {
 
 func TestServerThatKeepsCrashingIsLeftAlone(t *testing.T) {
 	m, l := crashy(t, "all", 2, false)
-	eventually(t, "gave up", func() bool { _, msg, _ := l.state(); return strings.Contains(msg, "stopped starting it again") })
+	eventually(t, "gave up", func() bool { _, msg, _ := l.snapshot(); return strings.Contains(msg, "stopped starting it again") })
 	time.Sleep(150 * time.Millisecond)
 	if n := starts(t, m); n != 3 {
 		t.Errorf("want the first start and 2 tries, got %d starts", n)
 	}
-	if st, msg, _ := l.state(); st != Crashed || !strings.Contains(msg, "crashed 3 times within 10 minutes") {
+	if st, msg, _ := l.snapshot(); st != Crashed || !strings.Contains(msg, "crashed 3 times within 10 minutes") {
 		t.Errorf("%s: %q", st, msg)
 	}
 	// Starting it by hand still works, and counts afresh only after the window.
 	if err := m.start("s"); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "crashed again", func() bool { st, _, _ := l.state(); return starts(t, m) == 4 && st == Crashed })
+	eventually(t, "crashed again", func() bool { st, _, _ := l.snapshot(); return starts(t, m) == 4 && st == Crashed })
 	time.Sleep(150 * time.Millisecond)
 	if n := starts(t, m); n != 4 {
 		t.Errorf("crashes within the window should still count: %d starts", n)
@@ -92,7 +92,7 @@ func TestCrashRestartCanBeTurnedOff(t *testing.T) {
 	if n := starts(t, m); n != 1 {
 		t.Errorf("started again with the setting off: %d starts", n)
 	}
-	if st, _, _ := l.state(); st != Crashed {
+	if st, _, _ := l.snapshot(); st != Crashed {
 		t.Errorf("status %s", st)
 	}
 }
@@ -146,8 +146,8 @@ func TestDailyRestart(t *testing.T) {
 	}
 	r.now = func() time.Time { return day(5, 0, 2) }
 	r.check()
-	eventually(t, "restarted", func() bool { st, _, _ := l.state(); return starts(t, m) == 2 && st == Running })
-	if _, _, lines := l.state(); !strings.Contains(lines, "[BasaltOS] Daily restart") {
+	eventually(t, "restarted", func() bool { st, _, _ := l.snapshot(); return starts(t, m) == 2 && st == Running })
+	if _, _, lines := l.snapshot(); !strings.Contains(lines, "[BasaltOS] Daily restart") {
 		t.Errorf("console:\n%s", lines)
 	}
 	if !m.store.server("s").WantRunning {

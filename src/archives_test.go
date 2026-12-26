@@ -223,8 +223,8 @@ func TestImportWorld(t *testing.T) {
 	if err := a.mgr.start("s"); err == nil {
 		t.Errorf("the server could start while its world was being swapped")
 	}
-	eventually(t, "the world is in", func() bool { st, _, _ := l.state(); return st == Stopped })
-	if st, msg, lines := l.state(); msg != "" || !strings.Contains(lines, "is in place") {
+	eventually(t, "the world is in", func() bool { st, _, _ := l.snapshot(); return st == Stopped })
+	if st, msg, lines := l.snapshot(); msg != "" || !strings.Contains(lines, "is in place") {
 		t.Fatalf("status %s, message %q, console:\n%s", st, msg, lines)
 	}
 	if g := tree(t, filepath.Join(dir, "world")); strings.Join(g, " ") != "level.dat playerdata/ playerdata/p.dat region/ region/r.0.0.mca" {

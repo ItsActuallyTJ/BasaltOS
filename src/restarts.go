@@ -67,9 +67,7 @@ func (m *Manager) afterExit(id string, done chan struct{}) {
 	}
 	m.alerts.send("crash", "crash "+id, fmt.Sprintf("%s: %s BasaltOS is starting it again.", discordEscape(s.Name), why))
 	l.addLine(fmt.Sprintf("[BasaltOS] Starting it again in %d seconds (try %d of %d)", int(rule.wait.Seconds()), len(recent), rule.tries))
-	l.mu.Lock()
-	l.message = strings.TrimSuffix(why, ".") + fmt.Sprintf(". BasaltOS starts it again in %d seconds.", int(rule.wait.Seconds()))
-	l.mu.Unlock()
+	l.setMessage(strings.TrimSuffix(why, ".") + fmt.Sprintf(". BasaltOS starts it again in %d seconds.", int(rule.wait.Seconds())))
 	time.Sleep(rule.wait)
 
 	// Someone may have started, stopped or deleted it meanwhile.
