@@ -165,12 +165,15 @@ func (a *Auth) attemptFrom(ip string, check func() bool) (bool, error) {
 	return true, nil
 }
 
-func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
+func clientIP(r *http.Request) string { return networkOf(r.RemoteAddr) }
+
+// networkOf is what limits count by: the address without its port. One IPv6
+// household has a whole /64 of addresses, so that counts as one.
+func networkOf(addr string) string {
+	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
-		return r.RemoteAddr
+		return addr
 	}
-	// One IPv6 household has a whole /64 of addresses: count it as one client.
 	if ip := net.ParseIP(host); ip != nil && ip.To4() == nil {
 		return ip.Mask(net.CIDRMask(64, 128)).String()
 	}

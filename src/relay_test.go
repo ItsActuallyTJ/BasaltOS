@@ -628,3 +628,185 @@ func TestRelaySessionsLeaveNothingBehind(t *testing.T) {
 		t.Errorf("%d goroutines before 50 sessions, %d after", before, n)
 	}
 }
+
+func TestNetworkOf(t *testing.T) {
+	for _, c := range []struct{ addr, want string }{
+		{"203.0.113.7:51234", "203.0.113.7"},
+		{"[2001:db8:1:2:aaaa::1]:25565", "2001:db8:1:2::"},
+		{"[2001:db8:1:2:bbbb::9]:4000", "2001:db8:1:2::"}, // same home, another address
+		{"[2001:db8:1:3::1]:4000", "2001:db8:1:3::"},
+		{"not an address", "not an address"},
+	} {
+		if got := networkOf(c.addr); got != c.want {
+			t.Errorf("networkOf(%q) = %q, want %q", c.addr, got, c.want)
+		}
+	}
+}
+
+// failingListener fails a few times, hands over one connection, then closes.
+type failingListener struct {
+	fails int
+	gave  bool
+}
+
+func (l *failingListener) Accept() (net.Conn, error) {
+	if l.fails > 0 {
+		l.fails--
+		return nil, errors.New("too many open files")
+	}
+	if !l.gave {
+		l.gave = true
+		a, b := net.Pipe()
+		a.Close()
+		return b, nil
+	}
+	return nil, net.ErrClosed
+}
+func (l *failingListener) Close() error   { return nil }
+func (l *failingListener) Addr() net.Addr { return &net.TCPAddr{} }
+
+func TestAcceptWaitsAfterErrors(t *testing.T) {
+	var waits []time.Duration
+	for d := time.Duration(0); len(waits) < 10; {
+		d = nextWait(d)
+		waits = append(waits, d)
+	}
+	if waits[0] != 5*time.Millisecond || waits[1] != 10*time.Millisecond || waits[9] != time.Second {
+		t.Errorf("waits %v", waits)
+	}
+
+	start, handled := time.Now(), 0
+	acceptAll(&failingListener{fails: 4}, func(c net.Conn) { handled++; c.Close() })
+	if took := time.Since(start); took < 75*time.Millisecond { // 5+10+20+40
+		t.Errorf("four failures in a row took only %v", took)
+	}
+	if handled != 1 {
+		t.Errorf("handled %d connections, want 1", handled)
+	}
+}
+
+// relayCounts reads what the relay counts now.
+func (rig *relayRig) relayCounts() (conns, nets, checks int) {
+	rig.s.mu.Lock()
+	defer rig.s.mu.Unlock()
+	for _, n := range rig.s.checksByNet {
+		checks += n
+	}
+	return rig.s.conns, len(rig.s.connsByNet), checks
+}
+
+func (rig *relayRig) waitCounts(conns, checks int) {
+	rig.t.Helper()
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if c, _, k := rig.relayCounts(); c == conns && k == checks {
+			return
+		}
+	}
+	c, n, k := rig.relayCounts()
+	rig.t.Fatalf("relay counts %d connections from %d networks and %d checks, want %d and %d", c, n, k, conns, checks)
+}
+
+// closedAtOnce tells whether the relay hung up without waiting for a word.
+func closedAtOnce(c net.Conn) bool {
+	c.SetReadDeadline(time.Now().Add(time.Second))
+	_, err := c.Read(make([]byte, 1))
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrClosedPipe)
+}
+
+func TestRelayLimitsConnectionsPerNetwork(t *testing.T) {
+	rig := newRelayRig(t)
+	rig.players.from = &net.TCPAddr{IP: net.ParseIP("2001:db8:1:2::1"), Port: 1}
+	var held []net.Conn
+	for i := 0; i < maxConnsPerNet; i++ {
+		held = append(held, rig.players.dial()) // say nothing, as a slow attacker would
+	}
+	rig.waitCounts(maxConnsPerNet, 0)
+
+	// Another address in the same home is the same network.
+	rig.players.from = &net.TCPAddr{IP: net.ParseIP("2001:db8:1:2::ffff"), Port: 2}
+	if c := rig.players.dial(); !closedAtOnce(c) {
+		t.Error("one network got more connections than its share")
+	}
+	// Someone else still gets in.
+	rig.players.from = &net.TCPAddr{IP: net.ParseIP("203.0.113.9"), Port: 3}
+	other := rig.players.dial()
+	rig.waitCounts(maxConnsPerNet+1, 0)
+	other.Close()
+
+	for _, c := range held {
+		c.Close()
+	}
+	rig.waitCounts(0, 0)
+	if _, n, _ := rig.relayCounts(); n != 0 {
+		t.Errorf("%d networks still counted with nothing open", n)
+	}
+}
+
+func TestRelayLimitsServerListChecks(t *testing.T) {
+	rig := newRelayRig(t)
+	rig.s.checkTime = 300 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := rig.client(map[string]relayWant{"friday": {port: 25565}})
+	r.step(ctx)
+	host := rig.waitAddress(r, "friday")
+	go func() { // the fake game server reports each handshake here
+		for range rig.gotHS {
+		}
+	}()
+
+	rig.players.from = &net.TCPAddr{IP: net.ParseIP("198.51.100.4"), Port: 1}
+	check := func() net.Conn {
+		c := rig.players.dial()
+		go c.Write(handshakePacket(host, 1))
+		return c
+	}
+	var held []net.Conn
+	for i := 0; i < maxChecksPerNet; i++ {
+		c := check()
+		held = append(held, c)
+		go io.Copy(io.Discard, c)
+	}
+	rig.waitCounts(maxChecksPerNet, maxChecksPerNet)
+	if c := check(); !closedAtOnce(c) {
+		t.Error("one network got more server list checks than its share")
+	}
+
+	// A check that lingers is cut off, and its count goes with it.
+	start := time.Now()
+	rig.waitCounts(0, 0)
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("idle checks lasted %v", took)
+	}
+	for _, c := range held {
+		c.Close()
+	}
+	// Joining isn't a check, so it isn't cut off.
+	c, _, line := rig.join(host)
+	defer c.Close()
+	if line != "hello from game\n" {
+		t.Fatalf("join got %q", line)
+	}
+	time.Sleep(2 * rig.s.checkTime)
+	c.SetDeadline(time.Now().Add(time.Second))
+	go c.Write([]byte("still here\n"))
+	if got, err := bufio.NewReader(c).ReadString('\n'); err != nil || got != "still here\n" {
+		t.Errorf("a player who joined was cut off: %q %v", got, err)
+	}
+}
+
+func TestStopWaitingClosesALateConnection(t *testing.T) {
+	s := &relayServer{pending: map[string]pendingConn{}}
+	ch := make(chan net.Conn, 1)
+	s.pending["x"] = pendingConn{ch: ch}
+	a, b := net.Pipe()
+	ch <- b // the box answered just as the player gave up
+	s.stopWaiting("x", ch)
+	if _, ok := s.pending["x"]; ok {
+		t.Error("still waiting")
+	}
+	if !closedAtOnce(a) {
+		t.Error("the box's connection was left open")
+	}
+	s.stopWaiting("x", ch) // nothing there: returns at once
+}

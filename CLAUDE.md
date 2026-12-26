@@ -121,7 +121,8 @@ Use the quickest one that covers the change.
   answers Bedrock's server list itself and rations those answers per
   address, since a UDP reply can be aimed at someone else. Boxes reach it over TLS 1.3 and verify its certificate; tokens are
   stored hashed on the relay. Keep its limits (players, monthly traffic, new
-  servers and address changes per network) and the ban list working, since
+  servers and address changes per network, open connections and server list
+  checks per network, an IPv6 /64 counting as one) and the ban list working, since
   it's open to anyone (`relay_*.go`, `deploy/relay`). The relay is updated in
   minutes, boxes only when their owner installs a new ISO, so protocol changes
   must stay additive: a box from any earlier release keeps working.

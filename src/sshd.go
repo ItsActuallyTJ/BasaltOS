@@ -160,7 +160,7 @@ func (s *SFTPServer) accept(ln net.Listener) {
 		if err != nil {
 			return
 		}
-		ip := addrKey(c.RemoteAddr())
+		ip := networkOf(c.RemoteAddr().String())
 		if !s.admit(c, ip) {
 			c.Close()
 			continue
@@ -170,18 +170,6 @@ func (s *SFTPServer) accept(ln net.Listener) {
 			s.serve(c, ip)
 		}()
 	}
-}
-
-// addrKey counts one IPv6 household, a whole /64, as one address.
-func addrKey(a net.Addr) string {
-	host, _, err := net.SplitHostPort(a.String())
-	if err != nil {
-		return a.String()
-	}
-	if ip := net.ParseIP(host); ip != nil && ip.To4() == nil {
-		return ip.Mask(net.CIDRMask(64, 128)).String()
-	}
-	return host
 }
 
 // admit keeps a few connections at a time, and few new ones per minute from

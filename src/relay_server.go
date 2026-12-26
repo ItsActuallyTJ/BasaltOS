@@ -25,6 +25,15 @@ import (
 // program as the appliance, started differently, so both ends of the tunnel
 // are built and tested together.
 
+// What one relay takes on at once. They are far above what players need, and
+// keep one network, or one server, from using up the relay for everyone.
+const (
+	maxPlayerConns   = 20_000 // each is two connections, and the service may have 65,536 open
+	maxConnsPerNet   = 100    // player connections from one network
+	maxChecksPerNet  = 20     // server list checks from one network
+	maxChecksPerName = 50     // server list checks of one server
+)
+
 type RelayConfig struct {
 	Players   string        // where players connect, normally :25565
 	Boxes     string        // where boxes connect, over TLS
@@ -88,11 +97,22 @@ type relayServer struct {
 	renames  map[string][]time.Time // address changes per network, to stop name grabbing
 	banned   map[string]bool
 	dirty    bool
+	// Players' connections open now, in all and by network, and how many of
+	// them only check the server list, by network and by account.
+	conns       int
+	connsByNet  map[string]int
+	checksByNet map[string]int
+	checks      map[*relayAccount]int
+
+	checkTime time.Duration // how long a server list check may take
+	joinWait  time.Duration // how long a box has to answer for a player
 }
 
 func newRelayServer(cfg RelayConfig) (*relayServer, error) {
 	s := &relayServer{cfg: cfg, now: time.Now, accounts: map[string]*relayAccount{}, online: map[string]*boxSession{},
-		pending: map[string]pendingConn{}, newByIP: map[string][]time.Time{}, renames: map[string][]time.Time{}, banned: map[string]bool{}}
+		pending: map[string]pendingConn{}, newByIP: map[string][]time.Time{}, renames: map[string][]time.Time{}, banned: map[string]bool{},
+		connsByNet: map[string]int{}, checksByNet: map[string]int{}, checks: map[*relayAccount]int{},
+		checkTime: 15 * time.Second, joinWait: 10 * time.Second}
 	if b, err := os.ReadFile(cfg.State); err == nil {
 		var list []*relayAccount
 		if err := json.Unmarshal(b, &list); err != nil {
@@ -355,25 +375,31 @@ func (s *relayServer) housekeeping() {
 // ---- Machines ----------------------------------------------------------
 
 func (s *relayServer) serveBoxes(ln net.Listener) {
+	acceptAll(ln, func(c net.Conn) { go s.handleBox(c) })
+}
+
+// acceptAll hands over connections until the listener closes. An error such
+// as too many open files lasts a while, so it waits longer after each one
+// instead of trying again at once.
+func acceptAll(ln net.Listener, handle func(net.Conn)) {
+	var wait time.Duration
 	for {
 		c, err := ln.Accept()
+		if errors.Is(err, net.ErrClosed) {
+			return
+		}
 		if err != nil {
-			if errors.Is(err, net.ErrClosed) {
-				return
-			}
+			wait = nextWait(wait)
+			log.Printf("accepting connections: %v; trying again in %v", err, wait)
+			time.Sleep(wait)
 			continue
 		}
-		go s.handleBox(c)
+		wait = 0
+		handle(c)
 	}
 }
 
-func remoteHost(c net.Conn) string {
-	h, _, err := net.SplitHostPort(c.RemoteAddr().String())
-	if err != nil {
-		return c.RemoteAddr().String()
-	}
-	return h
-}
+func nextWait(d time.Duration) time.Duration { return min(max(2*d, 5*time.Millisecond), time.Second) }
 
 func (s *relayServer) handleBox(c net.Conn) {
 	rc := newRelayConn(c)
@@ -384,20 +410,22 @@ func (s *relayServer) handleBox(c net.Conn) {
 	}
 	switch m.Op {
 	case "data":
+		_ = c.SetDeadline(time.Time{})
 		s.mu.Lock()
 		p, ok := s.pending[m.ID]
 		if ok && p.acct.TokenHash == tokenHash(m.Token) {
 			delete(s.pending, m.ID)
+			// Handed over under the lock, so a player who gives up either
+			// finds it in stopWaiting or was gone before. It never blocks:
+			// there is room for one, and only one can come.
+			p.ch <- &bufferedConn{Conn: c, r: rc.r}
 		} else {
 			ok = false
 		}
 		s.mu.Unlock()
 		if !ok {
 			c.Close()
-			return
 		}
-		_ = c.SetDeadline(time.Time{})
-		p.ch <- &bufferedConn{Conn: c, r: rc.r}
 	case "hello":
 		s.handleHello(c, rc, m)
 	default:
@@ -413,7 +441,7 @@ func (s *relayServer) handleHello(c net.Conn, rc *relayConn, m relayMsg) {
 		return
 	}
 	now := s.now()
-	ip := remoteHost(c)
+	ip := networkOf(c.RemoteAddr().String())
 	note := "" // why the address asked for wasn't given
 	s.mu.Lock()
 	var a *relayAccount
@@ -572,15 +600,56 @@ func (b *bufferedConn) Read(p []byte) (int, error) { return b.r.Read(p) }
 // ---- Players -----------------------------------------------------------
 
 func (s *relayServer) servePlayers(ln net.Listener) error {
-	for {
-		c, err := ln.Accept()
-		if err != nil {
-			if errors.Is(err, net.ErrClosed) {
-				return nil
-			}
-			continue
+	acceptAll(ln, func(c net.Conn) {
+		network := networkOf(c.RemoteAddr().String())
+		if !s.takeConn(network) {
+			c.Close()
+			return
 		}
-		go s.handlePlayer(c)
+		go func() {
+			defer s.leaveConn(network)
+			s.handlePlayer(c)
+		}()
+	})
+	return nil
+}
+
+// takeConn counts a player's connection, unless there are too many.
+func (s *relayServer) takeConn(network string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.conns >= maxPlayerConns || s.connsByNet[network] >= maxConnsPerNet {
+		return false
+	}
+	s.conns++
+	s.connsByNet[network]++
+	return true
+}
+
+func (s *relayServer) leaveConn(network string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.conns--
+	drop(s.connsByNet, network)
+}
+
+// drop counts one less, and forgets a key at zero.
+func drop[K comparable](m map[K]int, k K) {
+	if m[k]--; m[k] <= 0 {
+		delete(m, k)
+	}
+}
+
+// stopWaiting ends a player's wait for the box. A connection the box sent
+// that nobody took is closed.
+func (s *relayServer) stopWaiting(id string, ch chan net.Conn) {
+	s.mu.Lock()
+	delete(s.pending, id)
+	s.mu.Unlock()
+	select {
+	case late := <-ch:
+		late.Close()
+	default:
 	}
 }
 
@@ -597,7 +666,7 @@ func (s *relayServer) handlePlayer(c net.Conn) {
 		answerUnreachable(c, r, h, "Join with your server's address, which ends in ."+s.cfg.Suffix)
 		return
 	}
-	joining := h.Next != 1
+	joining, network := h.Next != 1, networkOf(c.RemoteAddr().String())
 	s.mu.Lock()
 	a, b := s.accounts[name], s.online[name]
 	why := ""
@@ -611,6 +680,10 @@ func (s *relayServer) handlePlayer(c net.Conn) {
 	case joining && b.players >= s.cfg.MaxPlay:
 		why = fmt.Sprintf("This server is full: the free relay allows %d players at once.", s.cfg.MaxPlay)
 	}
+	if why == "" && !joining && (s.checksByNet[network] >= maxChecksPerNet || s.checks[a] >= maxChecksPerName) {
+		s.mu.Unlock()
+		return // the list shows no answer until the player refreshes it
+	}
 	if why != "" {
 		s.mu.Unlock()
 		answerUnreachable(c, r, h, why)
@@ -621,13 +694,19 @@ func (s *relayServer) handlePlayer(c net.Conn) {
 	s.pending[id] = pendingConn{acct: a, ch: ch, refuse: refuse}
 	if joining {
 		b.players++
+	} else {
+		s.checksByNet[network]++
+		s.checks[a]++
 	}
 	s.mu.Unlock()
 	defer func() {
+		s.stopWaiting(id, ch)
 		s.mu.Lock()
-		delete(s.pending, id)
 		if joining {
 			b.players--
+		} else {
+			drop(s.checksByNet, network)
+			drop(s.checks, a)
 		}
 		s.mu.Unlock()
 	}()
@@ -642,12 +721,19 @@ func (s *relayServer) handlePlayer(c net.Conn) {
 	case why := <-refuse:
 		answerUnreachable(c, r, h, why)
 		return
-	case <-time.After(10 * time.Second):
+	case <-time.After(s.joinWait):
 		answerUnreachable(c, r, h, "The server didn't answer in time. Try again in a moment.")
 		return
 	}
 	defer box.Close()
-	_ = c.SetReadDeadline(time.Time{})
+	if joining {
+		_ = c.SetReadDeadline(time.Time{})
+	} else {
+		// One question, one answer and a ping: it has no reason to stay.
+		end := time.Now().Add(s.checkTime)
+		_ = c.SetDeadline(end)
+		_ = box.SetDeadline(end)
+	}
 	if _, err := box.Write(h.raw); err != nil {
 		return
 	}
