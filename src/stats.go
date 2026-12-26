@@ -34,9 +34,12 @@ type ServerSeries struct {
 	Memory []float64 `json:"memory"`
 }
 
+// push adds a sample. A line may hold a quarter more than samplesKept before
+// it is cut back, so it isn't copied on every sample; readers take the last
+// samplesKept.
 func push(s *[]float64, v float64) {
 	*s = append(*s, math.Round(v*10)/10)
-	if len(*s) > samplesKept {
+	if len(*s) > samplesKept+samplesKept/4 {
 		*s = append([]float64(nil), (*s)[len(*s)-samplesKept:]...)
 	}
 }
@@ -45,6 +48,8 @@ type Sampler struct {
 	mu      sync.Mutex
 	last    counters
 	box     Series
+	n       int    // samples taken since the program started
+	runName string // names this run of the program, for Feed.From
 	cores   []float64
 	load    [3]float64
 	servers map[string]*serverSample
@@ -54,6 +59,32 @@ type serverSample struct {
 	pid   int
 	ticks uint64
 	s     ServerSeries
+	n     int
+}
+
+// Feed lets a page that already has the samples up to Seq ask for only the
+// ones after it. From changes when the series starts over, after a restart of
+// the program or of the game; then, or when the page is too far behind, Full
+// says the lines hold everything kept.
+type Feed struct {
+	Seq  int    `json:"seq"`
+	From string `json:"from"`
+	Full bool   `json:"full"`
+}
+
+// recent copies the end of a line: all that's kept, or with full false only
+// the samples after after, of n taken.
+func recent(line []float64, n, after int, full bool) []float64 {
+	k := min(len(line), samplesKept)
+	if !full {
+		k = min(k, n-after)
+	}
+	return append([]float64{}, line[len(line)-k:]...)
+}
+
+func (f *Feed) decide(id string, n, after int, from string) {
+	f.Seq, f.From = n, id
+	f.Full = from != id || after < 0 || after > n || n-after > samplesKept
 }
 
 type counters struct {
@@ -151,6 +182,7 @@ func (s *Sampler) sample(pids map[string]int) {
 		return float64(a-b) / secs / 1024
 	}
 	var allTicks uint64
+	s.n++
 	if len(now.cores) > 0 && len(now.cores) == len(s.last.cores) {
 		push(&s.box.CPU, percentBusy(now.cores[0], s.last.cores[0]))
 		allTicks = now.cores[0][1] - s.last.cores[0][1]
@@ -158,6 +190,8 @@ func (s *Sampler) sample(pids map[string]int) {
 		for i := 1; i < len(now.cores); i++ {
 			s.cores = append(s.cores, math.Round(percentBusy(now.cores[i], s.last.cores[i])))
 		}
+	} else { // keep the lines in step, so a page can be sent only new samples
+		push(&s.box.CPU, lastOf(s.box.CPU))
 	}
 	push(&s.box.Memory, float64(mem["MemTotal"]-mem["MemAvailable"]))
 	push(&s.box.NetIn, rate(now.netIn, s.last.netIn))
@@ -193,6 +227,7 @@ func (s *Sampler) sample(pids map[string]int) {
 		if allTicks > 0 && ticks >= p.ticks {
 			push(&p.s.CPU, math.Min(100, float64(ticks-p.ticks)*100/float64(allTicks)))
 			push(&p.s.Memory, rss)
+			p.n++
 		}
 		p.ticks = ticks
 	}
@@ -217,21 +252,54 @@ func processUse(pid int) (ticks uint64, rssMB float64, ok bool) {
 
 func copySeries(s []float64) []float64 { return append([]float64{}, s...) }
 
+func lastOf(s []float64) float64 {
+	if len(s) == 0 {
+		return 0
+	}
+	return s[len(s)-1]
+}
+
+func (s *Sampler) runID() string {
+	if s.runName == "" {
+		s.runName = randomID()
+	}
+	return s.runName
+}
+
 func (s *Sampler) machine() (Series, []float64, [3]float64) {
+	h, cores, load, _ := s.machineSince(0, "")
+	return h, cores, load
+}
+
+// machineSince is machine for a page that has the samples up to after of
+// the series named from.
+func (s *Sampler) machineSince(after int, from string) (Series, []float64, [3]float64, Feed) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b := s.box
-	return Series{copySeries(b.CPU), copySeries(b.Memory), copySeries(b.NetIn), copySeries(b.NetOut), copySeries(b.DiskIn), copySeries(b.DiskOut)},
-		copySeries(s.cores), s.load
+	var f Feed
+	f.decide(s.runID(), s.n, after, from)
+	b, line := s.box, func(l []float64) []float64 { return recent(l, s.n, after, f.Full) }
+	return Series{line(b.CPU), line(b.Memory), line(b.NetIn), line(b.NetOut), line(b.DiskIn), line(b.DiskOut)},
+		copySeries(s.cores), s.load, f
 }
 
 func (s *Sampler) server(id string) ServerSeries {
+	h, _ := s.serverSince(id, 0, "")
+	return h
+}
+
+func (s *Sampler) serverSince(id string, after int, from string) (ServerSeries, Feed) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if p := s.servers[id]; p != nil {
-		return ServerSeries{copySeries(p.s.CPU), copySeries(p.s.Memory)}
+	var f Feed
+	p := s.servers[id]
+	if p == nil {
+		f.decide("", 0, after, from)
+		f.Full = true
+		return ServerSeries{[]float64{}, []float64{}}, f
 	}
-	return ServerSeries{[]float64{}, []float64{}}
+	f.decide(s.runID()+"-"+strconv.Itoa(p.pid), p.n, after, from)
+	return ServerSeries{recent(p.s.CPU, p.n, after, f.Full), recent(p.s.Memory, p.n, after, f.Full)}, f
 }
 
 // pids finds the Java process of every server that is up.

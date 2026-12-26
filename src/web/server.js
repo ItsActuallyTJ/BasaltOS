@@ -503,8 +503,10 @@ function performanceTab(body, server) {
   body.append(h("section.tick", {}, h("h2", {}, "Tick speed"), tps, tpsNote), h("div.charts", {}, cpu, mem), facts,
     h("section", {}, h("div.listhead", {}, h("h2", {}, "Over time"), pick), overNote, h("div.charts", {}, over.players, over.tps, over.cpu, over.memory)));
   let up = false;
-  pollPath(serverPath(server.id) + "/performance", 2, (p, e) => {
+  const feed = sampleFeed(serverPath(server.id) + "/performance");
+  pollPath(feed.path, 2, (p, e) => {
     if (!p) { setText(tpsNote, e.message); return; }
+    feed.merge(p);
     const t = p.tick;
     tps.className = "big " + (t ? (t.tps >= 19.5 ? "good" : t.tps >= 15 ? "fair" : "bad") : "");
     setText(tps, t ? t.tps.toFixed(1) + " of 20 ticks a second" : up ? (p.tickSupported ? "Measuring" : "Not available") : "Not running");
@@ -567,9 +569,7 @@ function settingsTab(body, server) {
       h("button.small", { onclick: () => { rules.push({ note: "", proto: x.proto, port: x.port, to: x.port }); draw(); savePorts(); } }, "Open port " + x.port))));
   };
   draw();
-  look();
-  const timer = setInterval(look, 10000), before = leave;
-  leave = () => { clearInterval(timer); before(); };
+  every(10000, look);
 
   const del = h("button.danger", {
     onclick: () => confirmBox("Delete this server?", "This deletes its world, settings and " + (addonWord[server.kind] || "file") + "s. BasaltOS keeps a last backup first, which you can restore from the Backups page.",

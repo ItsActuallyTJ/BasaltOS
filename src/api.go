@@ -51,9 +51,10 @@ func (a *App) withFiles(h func(http.ResponseWriter, *http.Request, *ServerConfig
 func (a *App) moreRoutes(mux *http.ServeMux) {
 	// ---- Machine
 	mux.HandleFunc("GET /api/machine", a.protect(func(w http.ResponseWriter, r *http.Request) {
-		hist, cores, load := a.stats.machine()
+		after, _ := strconv.Atoi(r.URL.Query().Get("after"))
+		hist, cores, load, feed := a.stats.machineSince(after, r.URL.Query().Get("from"))
 		reply(w, 200, map[string]any{"system": a.system(), "hardware": hardware(a.mgr), "history": hist, "cores": cores, "load": load,
-			"every": int(sampleEvery / time.Second)})
+			"every": int(sampleEvery / time.Second), "feed": feed})
 	}))
 
 	// ---- One server's numbers and settings
@@ -63,8 +64,10 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 			replyErr(w, 404, errors.New("That server no longer exists."))
 			return
 		}
-		reply(w, 200, map[string]any{"history": a.stats.server(s.ID), "tick": l.askTick(s.Version), "tickSupported": supportsTick(s.Version),
-			"limitMB": memoryLimit(s.MemoryMB), "folderMB": a.mgr.folderSize(s.ID) >> 20, "every": int(sampleEvery / time.Second)})
+		after, _ := strconv.Atoi(r.URL.Query().Get("after"))
+		hist, feed := a.stats.serverSince(s.ID, after, r.URL.Query().Get("from"))
+		reply(w, 200, map[string]any{"history": hist, "tick": l.askTick(s.Version), "tickSupported": supportsTick(s.Version),
+			"limitMB": memoryLimit(s.MemoryMB), "folderMB": a.mgr.folderSize(s.ID) >> 20, "every": int(sampleEvery / time.Second), "feed": feed})
 	}))
 	mux.HandleFunc("GET /api/servers/{id}/sessions", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
 		before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
