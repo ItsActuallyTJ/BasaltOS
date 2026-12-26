@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"path"
@@ -618,4 +619,222 @@ func bestAddonVersion(vs []modrinthVersion) *modrinthVersion {
 		}
 	}
 	return nil
+}
+
+// addonRoutes are the web page's requests for plugins and mods.
+func (a *App) addonRoutes(mux *http.ServeMux) {
+	a.addonUpdateRoutes(mux)
+	mux.HandleFunc("GET /api/servers/{id}/addons", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		l, err := a.mgr.addons(s)
+		if err != nil {
+			replyErr(w, 409, err)
+			return
+		}
+		reply(w, 200, l)
+	}))
+	mux.HandleFunc("GET /api/servers/{id}/addons/search", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		l, err := a.mgr.searchAddons(r.Context(), s, strings.TrimSpace(r.URL.Query().Get("q")))
+		if err != nil {
+			replyErr(w, 502, err)
+			return
+		}
+		reply(w, 200, l)
+	}))
+	mux.HandleFunc("POST /api/servers/{id}/addons/install", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct{ Project string }
+		if !readBody(w, r, &req) {
+			return
+		}
+		a.addonMu.Lock()
+		defer a.addonMu.Unlock()
+		files, err := a.mgr.installAddon(r.Context(), a.store.server(s.ID), req.Project)
+		if err != nil {
+			replyErr(w, 409, err)
+			return
+		}
+		reply(w, 200, map[string]any{"installed": files})
+	}))
+	// A modpack's server files, read before the server is created.
+	mux.HandleFunc("POST /api/packs", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		info, err := a.mgr.packs.add(http.MaxBytesReader(w, r.Body, maxPackSize+1), r.URL.Query().Get("name"))
+		if err != nil {
+			replyErr(w, 400, err)
+			return
+		}
+		reply(w, 200, info)
+	}))
+	mux.HandleFunc("POST /api/servers/{id}/addons/upload", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		t, err := a.mgr.tempFile()
+		if err != nil {
+			replyErr(w, 500, err)
+			return
+		}
+		defer t.Close()
+		if _, err := io.Copy(t, &spaceGuard{r: http.MaxBytesReader(w, r.Body, 512<<20), dir: a.cfg.DataDir}); err != nil {
+			replyErr(w, 400, errors.New("The upload did not finish: "+err.Error()))
+			return
+		}
+		a.addonMu.Lock()
+		defer a.addonMu.Unlock()
+		done(w, a.mgr.addAddon(a.store.server(s.ID), r.URL.Query().Get("name"), t, ""))
+	}))
+	mux.HandleFunc("PUT /api/servers/{id}/cloud", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct {
+			On bool `json:"on"`
+		}
+		if !readBody(w, r, &req) {
+			return
+		}
+		if err := a.backups.setCloudServer(s.ID, req.On); err != nil {
+			replyErr(w, 409, err)
+			return
+		}
+		reply(w, 200, map[string]bool{"ok": true})
+	}))
+	mux.HandleFunc("PUT /api/backups/cloud", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req CloudRequest
+		if !readBody(w, r, &req) {
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+		defer cancel()
+		key, err := a.backups.cloudSetup(ctx, req)
+		if errors.Is(err, errNeedKey) {
+			reply(w, 409, map[string]any{"error": err.Error(), "needKey": true})
+			return
+		}
+		if err != nil {
+			replyErr(w, 400, err)
+			return
+		}
+		reply(w, 200, map[string]string{"recoveryKey": key})
+	}))
+	mux.HandleFunc("DELETE /api/backups/cloud", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		if err := a.backups.cloudOff(); err != nil {
+			replyErr(w, 500, err)
+			return
+		}
+		reply(w, 200, map[string]bool{"ok": true})
+	}))
+	mux.HandleFunc("POST /api/backups/cloud/upload", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		if err := a.backups.cloudNow(); err != nil {
+			replyErr(w, 409, err)
+			return
+		}
+		reply(w, 202, map[string]bool{"ok": true})
+	}))
+	mux.HandleFunc("GET /api/backups/cloud/key", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		k, err := a.backups.recoveryKey()
+		if err != nil {
+			replyErr(w, 404, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		reply(w, 200, map[string]string{"recoveryKey": k})
+	}))
+	mux.HandleFunc("GET /api/backups/cloud/backups", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		l, err := a.backups.cloudBackups()
+		if err != nil {
+			replyErr(w, http.StatusConflict, errors.New(cap1(strings.TrimSuffix(err.Error(), "."))+"."))
+			return
+		}
+		reply(w, 200, l)
+	}))
+	mux.HandleFunc("POST /api/backups/cloud/{machine}/{server}/{stamp}/restore", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req RestoreRequest
+		if readBody(w, r, &req) {
+			done(w, a.backups.restoreFromCloud(r.PathValue("machine"), r.PathValue("server"), r.PathValue("stamp"), req))
+		}
+	}))
+	mux.HandleFunc("POST /api/backups/cloud/{machine}/restore-all", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Eula bool }
+		if readBody(w, r, &req) {
+			done(w, a.backups.restoreCloudMachine(r.PathValue("machine"), req.Eula))
+		}
+	}))
+	mux.HandleFunc("DELETE /api/backups/cloud/{machine}/{server}/{stamp}", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		done(w, a.backups.deleteFromCloud(r.PathValue("machine"), r.PathValue("server"), r.PathValue("stamp")))
+	}))
+	mux.HandleFunc("POST /api/servers/{id}/version", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct {
+			Version string `json:"version"`
+		}
+		if !readBody(w, r, &req) {
+			return
+		}
+		if err := a.backups.changeVersion(s.ID, req.Version); err != nil {
+			replyErr(w, 409, err)
+			return
+		}
+		reply(w, 202, map[string]bool{"ok": true})
+	}))
+	mux.HandleFunc("GET /api/alerts", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, a.mgr.alerts.view())
+	}))
+	mux.HandleFunc("PUT /api/alerts", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req AlertRequest
+		if readBody(w, r, &req) {
+			done(w, a.mgr.alerts.setup(req))
+		}
+	}))
+	mux.HandleFunc("DELETE /api/alerts", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		done(w, a.mgr.alerts.off())
+	}))
+	mux.HandleFunc("POST /api/alerts/test", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		done(w, a.mgr.alerts.test(r.Context()))
+	}))
+	mux.HandleFunc("PUT /api/servers/{id}/bedrock", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct {
+			On bool `json:"on"`
+		}
+		if !readBody(w, r, &req) {
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+		defer cancel()
+		done(w, a.mgr.setBedrock(ctx, s.ID, req.On))
+	}))
+	// A modpack's new server files, uploaded to /api/packs first.
+	mux.HandleFunc("POST /api/servers/{id}/pack", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct {
+			Pack string `json:"pack"`
+		}
+		if !readBody(w, r, &req) {
+			return
+		}
+		if err := a.backups.updatePack(s.ID, req.Pack); err != nil {
+			replyErr(w, 409, err)
+			return
+		}
+		reply(w, 202, map[string]bool{"ok": true})
+	}))
+	mux.HandleFunc("PUT /api/servers/{id}/restarts", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct {
+			CrashRestart bool   `json:"crashRestart"`
+			RestartAt    string `json:"restartAt"`
+		}
+		if !readBody(w, r, &req) {
+			return
+		}
+		if err := a.mgr.setRestarts(s.ID, req.CrashRestart, req.RestartAt); err != nil {
+			replyErr(w, 400, err)
+			return
+		}
+		reply(w, 200, map[string]bool{"ok": true})
+	}))
+	// The whole list at once, so the page never has to merge.
+	mux.HandleFunc("PUT /api/servers/{id}/schedule", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct {
+			Items []ScheduledItem `json:"items"`
+		}
+		if !readBody(w, r, &req) {
+			return
+		}
+		items, err := a.mgr.setSchedule(s.ID, req.Items)
+		if err != nil {
+			replyErr(w, 400, err)
+			return
+		}
+		reply(w, 200, map[string]any{"items": items})
+	}))
 }

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"mime"
+	"net/http"
 	"os"
 	"os/user"
 	"path"
@@ -425,4 +427,85 @@ func (f *ServerFiles) size() int64 {
 	}
 	walk(f.root)
 	return total
+}
+
+// fileRoutes are the web page's requests for files.
+func (a *App) fileRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/servers/{id}/files", a.withFiles(func(w http.ResponseWriter, r *http.Request, s *ServerConfig, f *ServerFiles, p string) {
+		l, err := f.list(p)
+		if err != nil {
+			replyErr(w, 404, err)
+			return
+		}
+		reply(w, 200, l)
+	}))
+	mux.HandleFunc("GET /api/servers/{id}/files/text", a.withFiles(func(w http.ResponseWriter, r *http.Request, s *ServerConfig, f *ServerFiles, p string) {
+		text, mod, err := f.readText(p)
+		if err != nil {
+			replyErr(w, 409, err)
+			return
+		}
+		reply(w, 200, map[string]any{"text": text, "modified": mod, "managed": managed(p)})
+	}))
+	mux.HandleFunc("PUT /api/servers/{id}/files/text", a.withFiles(func(w http.ResponseWriter, r *http.Request, s *ServerConfig, f *ServerFiles, p string) {
+		var req struct {
+			Text     string
+			Modified int64
+		}
+		if !readBodyUpTo(w, r, &req, 8*maxEditSize) { // JSON can need several bytes per character
+			return
+		}
+		mod, err := f.writeText(p, req.Text, req.Modified)
+		if err != nil {
+			replyErr(w, 409, err)
+			return
+		}
+		a.mgr.needsRestart(s.ID)
+		reply(w, 200, map[string]int64{"modified": mod})
+	}))
+	mux.HandleFunc("GET /api/servers/{id}/files/download", a.withFiles(func(w http.ResponseWriter, r *http.Request, s *ServerConfig, f *ServerFiles, p string) {
+		h, i, err := f.openRegular(p)
+		if err != nil {
+			replyErr(w, 404, err)
+			return
+		}
+		defer h.Close()
+		// Always a download, never a page: a plugin could have written HTML.
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(p)}))
+		w.Header().Set("Content-Length", strconv.FormatInt(i.Size(), 10))
+		_, _ = io.CopyN(w, h, i.Size())
+	}))
+	mux.HandleFunc("PUT /api/servers/{id}/files/upload", a.withFiles(func(w http.ResponseWriter, r *http.Request, s *ServerConfig, f *ServerFiles, p string) {
+		if managed(p) {
+			done(w, errManaged)
+			return
+		}
+		if _, err := f.root.Lstat(p); err == nil && r.URL.Query().Get("replace") != "1" {
+			replyErr(w, 412, errors.New(path.Base(p)+" is already there."))
+			return
+		}
+		err := f.save(p, http.MaxBytesReader(w, r.Body, maxUploadSize), maxUploadSize)
+		if err == nil {
+			a.mgr.needsRestart(s.ID)
+		}
+		done(w, err)
+	}))
+	mux.HandleFunc("POST /api/servers/{id}/files/folder", a.withFiles(func(w http.ResponseWriter, r *http.Request, s *ServerConfig, f *ServerFiles, p string) {
+		done(w, f.mkdir(p))
+	}))
+	mux.HandleFunc("POST /api/servers/{id}/files/rename", a.withFiles(func(w http.ResponseWriter, r *http.Request, s *ServerConfig, f *ServerFiles, p string) {
+		var req struct{ To string }
+		if !readBody(w, r, &req) {
+			return
+		}
+		to, err := cleanPath(req.To)
+		if err == nil {
+			err = f.rename(p, to)
+		}
+		done(w, err)
+	}))
+	mux.HandleFunc("DELETE /api/servers/{id}/files", a.withFiles(func(w http.ResponseWriter, r *http.Request, s *ServerConfig, f *ServerFiles, p string) {
+		done(w, f.remove(p))
+	}))
 }

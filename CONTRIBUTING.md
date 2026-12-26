@@ -94,6 +94,7 @@ draws the status screen.
 | Path | Contents |
 |---|---|
 | `src/` | The program, using only Go's standard library |
+| `src/api.go` | `withServer` and `withFiles`, which every route about one server goes through. Each part's routes sit at the end of its own file, such as `backupRoutes` in `backups.go` |
 | `src/providers.go` | Where each kind of server comes from (Mojang, Paper, Purpur, Fabric, Quilt, NeoForge, Forge), and checking downloads against published checksums |
 | `src/runner.go` | Starting servers and loader installers in the game's sandbox |
 | `src/game_settings.go` | The game settings form: reads and writes only its lines of `server.properties`, and turns any picture into the 64×64 server icon |

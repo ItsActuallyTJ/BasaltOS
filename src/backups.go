@@ -16,6 +16,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -852,4 +853,130 @@ func (b *Backups) delete(server, stamp string) error {
 	defer b.work.Unlock()
 	b.remove(*sb)
 	return nil
+}
+
+// backupRoutes are the web page's requests for backups.
+func (a *App) backupRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/backups", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		v := a.backups.view()
+		if u := currentUser(r); u.Role != roleOwner {
+			// Only their servers' backups; the drive, cloud and schedule are the owner's.
+			v.Groups = slices.DeleteFunc(v.Groups, func(g BackupGroup) bool { return g.Deleted || !mayUse(u, a.store.server(g.Server)) })
+			v.Drive, v.Cloud, v.Problem = nil, nil, ""
+			if v.Job != nil && !mayUse(u, a.store.server(v.Job.Server)) {
+				v.Job = nil
+			}
+		}
+		reply(w, 200, v)
+	}))
+	mux.HandleFunc("PUT /api/backups/settings", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Enabled bool
+			Hour    int
+			Zone    string
+		}
+		if readBody(w, r, &req) {
+			a.noteZone(req.Zone)
+			done(w, a.backups.configure(req.Enabled, req.Hour))
+		}
+	}))
+	mux.HandleFunc("POST /api/backups/run", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Server string }
+		if !readBody(w, r, &req) {
+			return
+		}
+		if req.Server != "" && !a.mayServer(r, req.Server) || req.Server == "" && currentUser(r).Role != roleOwner {
+			replyErr(w, 403, errors.New("Your role doesn't allow this. Ask an owner of this machine."))
+			return
+		}
+		done(w, a.backups.startNow(req.Server))
+	}))
+	mux.HandleFunc("GET /api/backups/drives", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		if a.cfg.Dev {
+			replyErr(w, http.StatusConflict, errors.New("Drives work on a BasaltOS machine, not in dev mode."))
+			return
+		}
+		l, err := drives(a.store.view().BackupDrive)
+		if err != nil {
+			replyErr(w, 500, err)
+			return
+		}
+		reply(w, 200, l)
+	}))
+	mux.HandleFunc("PUT /api/backups/drive", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ UUID string }
+		if readBody(w, r, &req) {
+			done(w, a.backups.chooseDrive(req.UUID))
+		}
+	}))
+	mux.HandleFunc("POST /api/backups/drive/erase", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Path, Confirm string }
+		if !readBody(w, r, &req) {
+			return
+		}
+		if a.cfg.Dev {
+			replyErr(w, http.StatusConflict, errors.New("Drives work on a BasaltOS machine, not in dev mode."))
+			return
+		}
+		d, err := eraseDrive(req.Path, req.Confirm)
+		if err == nil {
+			err = a.backups.chooseDrive(d.UUID)
+		}
+		done(w, err)
+	}))
+	mux.HandleFunc("POST /api/backups/drive/copy", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		if info := a.backups.driveInfo(); info == nil || !info.Present {
+			replyErr(w, http.StatusConflict, errors.New("The backup drive isn't plugged in."))
+			return
+		}
+		go a.backups.syncDrive()
+		done(w, nil)
+	}))
+	mux.HandleFunc("GET /api/backups/drive/backups", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		l, err := a.backups.driveBackups()
+		if err != nil {
+			replyErr(w, http.StatusConflict, errors.New(cap1(err.Error())+"."))
+			return
+		}
+		reply(w, 200, l)
+	}))
+	mux.HandleFunc("POST /api/backups/drive/{machine}/{server}/{stamp}/restore", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req RestoreRequest
+		if readBody(w, r, &req) {
+			done(w, a.backups.restoreFromDrive(r.PathValue("machine"), r.PathValue("server"), r.PathValue("stamp"), req))
+		}
+	}))
+	mux.HandleFunc("POST /api/backups/drive/{machine}/restore-all", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Eula bool }
+		if readBody(w, r, &req) {
+			done(w, a.backups.restoreMachine(r.PathValue("machine"), req.Eula))
+		}
+	}))
+	mux.HandleFunc("POST /api/backups/{server}/{stamp}/restore", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req RestoreRequest
+		if readBody(w, r, &req) {
+			req.by = currentUser(r).ID
+			done(w, a.backups.restore(r.PathValue("server"), r.PathValue("stamp"), req))
+		}
+	}))
+	mux.HandleFunc("DELETE /api/backups/{server}/{stamp}", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		done(w, a.backups.delete(r.PathValue("server"), r.PathValue("stamp")))
+	}))
+	mux.HandleFunc("GET /api/backups/{server}/{stamp}/download", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		sb, err := a.backups.find(r.PathValue("server"), r.PathValue("stamp"))
+		if err != nil {
+			replyErr(w, 404, err)
+			return
+		}
+		f, err := os.Open(sb.archive(a.backups.dir))
+		if err != nil {
+			replyErr(w, 404, err)
+			return
+		}
+		defer f.Close()
+		name := notSlug.ReplaceAllString(strings.ToLower(sb.info.Server.Name), "-") + "-" + sb.info.Created.In(a.backups.zone()).Format("2006-01-02-1504") + ".tar.gz"
+		w.Header().Set("Content-Type", "application/gzip")
+		w.Header().Set("Content-Disposition", `attachment; filename="`+strings.Trim(name, "-")+`"`)
+		http.ServeContent(w, r, "", sb.info.Created, f)
+	}))
 }
