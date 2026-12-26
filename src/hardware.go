@@ -159,7 +159,7 @@ func hardware(m *Manager) Hardware {
 			h.Kernel += string(rune(c))
 		}
 	}
-	for v := range m.javas {
+	for v := range m.javaList() {
 		h.JavaMajors = append(h.JavaMajors, v)
 	}
 	sort.Ints(h.JavaMajors)

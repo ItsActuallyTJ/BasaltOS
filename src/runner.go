@@ -6,44 +6,38 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"syscall"
 )
 
 // ---- Java ----------------------------------------------------------------
 
-var javaRelease = regexp.MustCompile(`(?m)^JAVA_VERSION="(\d+)`)
+var (
+	javaRelease  = regexp.MustCompile(`(?m)^JAVA_VERSION="(\d+)`)
+	javaRelease8 = regexp.MustCompile(`(?m)^JAVA_VERSION="1\.(\d+)`)
+)
 
-// installedJavas maps each major version found on this system to its binary.
-func installedJavas() map[int]string {
+// installedJavas maps each major version found on this system, and among
+// those BasaltOS downloaded, to its binary.
+func installedJavas(cfg Config) map[int]string {
 	out := map[int]string{}
 	homes, _ := filepath.Glob("/usr/lib/jvm/*")
+	got, _ := filepath.Glob(filepath.Join(javaDir(cfg), "[0-9]*"))
+	homes = append(homes, got...)
 	if h := os.Getenv("BASALT_JAVA_HOME"); h != "" {
 		homes = append(homes, h)
 	}
 	for _, h := range homes {
-		b, err := os.ReadFile(filepath.Join(h, "release"))
-		if err != nil {
-			continue
-		}
-		m := javaRelease.FindSubmatch(b)
+		major := javaMajor(h)
 		bin := filepath.Join(h, "bin", "java")
-		if _, err := os.Stat(bin); m == nil || err != nil {
+		if _, err := os.Stat(bin); major == 0 || err != nil {
 			continue
 		}
-		major, _ := strconv.Atoi(string(m[1]))
-		out[major] = bin
+		if _, ok := out[major]; !ok || !strings.HasPrefix(h, "/usr/") {
+			out[major] = bin
+		}
 	}
 	return out
-}
-
-// pickJava returns the oldest installed Java that is new enough.
-func pickJava(need int, have map[int]string) (bin string, major int) {
-	for v, b := range have {
-		if v >= need && (major == 0 || v < major) {
-			bin, major = b, v
-		}
-	}
-	return bin, major
 }
 
 // ---- Process -------------------------------------------------------------
@@ -90,8 +84,18 @@ var loaders = map[string]loaderKind{
 		ready:   func(s *ServerConfig) string { return neoforgeArgsFile(s.Loader) }},
 	"forge": {name: "Forge", installer: "forge-installer.jar",
 		install: func(*ServerConfig) []string { return []string{"--installServer"} },
-		start:   func(s *ServerConfig) []string { return []string{"@" + forgeArgsFile(s), "nogui"} },
-		ready:   forgeArgsFile},
+		start: func(s *ServerConfig) []string {
+			if oldForge(s) {
+				return []string{"-jar", forgeOldJar(s), "nogui"}
+			}
+			return []string{"@" + forgeArgsFile(s), "nogui"}
+		},
+		ready: func(s *ServerConfig) string {
+			if oldForge(s) {
+				return forgeOldJar(s)
+			}
+			return forgeArgsFile(s)
+		}},
 	"quilt": {name: "Quilt", installer: "quilt-installer.jar",
 		install: func(s *ServerConfig) []string {
 			return []string{"install", "server", s.Version, s.Loader, "--download-server", "--install-dir=."}
@@ -105,6 +109,12 @@ const neoforgeInstaller = "neoforge-installer.jar"
 func neoforgeArgsFile(build string) string {
 	return "libraries/net/neoforged/neoforge/" + build + "/unix_args.txt"
 }
+
+// Forge before Minecraft 1.17 leaves one jar to start instead of a file of
+// arguments.
+func oldForge(s *ServerConfig) bool { return compareDotted(s.Version, "1.17") < 0 }
+
+func forgeOldJar(s *ServerConfig) string { return "forge-" + s.Version + "-" + s.Loader + ".jar" }
 
 func forgeArgsFile(s *ServerConfig) string {
 	return "libraries/net/minecraftforge/forge/" + s.Version + "-" + s.Loader + "/unix_args.txt"
@@ -147,6 +157,11 @@ func sandboxed(cfg Config, s *ServerConfig, unit, description string, args []str
 		"RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK",
 	} {
 		run = append(run, "-p", p)
+	}
+	// A Java that BasaltOS downloaded sits under /data, which the game can't
+	// see. It gets that one Java folder, read-only, and nothing beside it.
+	if home := filepath.Dir(filepath.Dir(args[0])); strings.HasPrefix(home, javaDir(cfg)+string(filepath.Separator)) {
+		run = append(run, "-p", "BindReadOnlyPaths="+home)
 	}
 	// Lets someone behind a proxy hand Java its settings through basaltd.
 	if os.Getenv("JAVA_TOOL_OPTIONS") != "" {

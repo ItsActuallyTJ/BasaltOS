@@ -171,8 +171,8 @@ func (b *Backups) updatePack(id, packID string) error {
 	if err != nil {
 		return err
 	}
-	if bin, _ := pickJava(art.Java, m.javas); bin == "" {
-		return fmt.Errorf("Minecraft %s needs Java %d, which this version of BasaltOS does not include. Update BasaltOS first.", in.Version, art.Java)
+	if !m.canRunJava(art.Java) {
+		return javaError(in.Version, art.Java)
 	}
 	if !b.work.TryLock() {
 		return errors.New("A backup or restore is running. Try again when it's done.")

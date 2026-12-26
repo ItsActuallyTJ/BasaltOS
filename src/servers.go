@@ -86,11 +86,13 @@ type Live struct {
 }
 
 type Manager struct {
-	jars  jarCache // what each plugin or mod says about itself
-	cfg   Config
-	store *Store
-	javas map[int]string
-	packs *Packs
+	jars    jarCache // what each plugin or mod says about itself
+	cfg     Config
+	store   *Store
+	javas   map[int]string // read through javaList: a download adds to it
+	javaMu  sync.Mutex
+	javaGet sync.Mutex // one Java download at a time
+	packs   *Packs
 	// history: each server's numbers over the last week
 	history *History
 	// sessions: who played when on each server, for the last five weeks
@@ -121,7 +123,7 @@ type Manager struct {
 }
 
 func newManager(cfg Config, st *Store) *Manager {
-	m := &Manager{cfg: cfg, store: st, javas: installedJavas(), packs: newPacks(cfg), live: map[string]*Live{}, fetch: download, crash: defaultCrashRule, fwRunning: map[string]bool{}, removeAll: os.RemoveAll}
+	m := &Manager{cfg: cfg, store: st, javas: installedJavas(cfg), packs: newPacks(cfg), live: map[string]*Live{}, fetch: download, crash: defaultCrashRule, fwRunning: map[string]bool{}, removeAll: os.RemoveAll}
 	m.alerts = newAlerts(cfg, st)
 	m.portmap = newPortmap(m.wantedForwards)
 	m.history = newHistory(cfg)
@@ -261,8 +263,8 @@ func (m *Manager) create(ctx context.Context, r CreateRequest) (string, error) {
 // add saves a new server and installs it in the background, with files from
 // u if there are any. done runs when the install is over.
 func (m *Manager) add(s *ServerConfig, art *Artifact, u unpacker, done func()) (string, error) {
-	if bin, _ := pickJava(art.Java, m.javas); bin == "" {
-		return "", fmt.Errorf("Minecraft %s needs Java %d, which this version of BasaltOS does not include.", s.Version, art.Java)
+	if !m.canRunJava(art.Java) {
+		return "", javaError(s.Version, art.Java)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -392,9 +394,9 @@ func (m *Manager) prepareFolder(l *Live, s *ServerConfig, art *Artifact, pk unpa
 // download.
 func (m *Manager) runInstaller(l *Live, s *ServerConfig) error {
 	lk := loaders[s.Kind]
-	java, _ := pickJava(s.Java, m.javas)
-	if java == "" {
-		return fmt.Errorf("%s for Minecraft %s needs Java %d, which this version of BasaltOS does not include.", lk.name, s.Version, s.Java)
+	java, _, err := m.javaFor(context.Background(), s.Java, l.addLine)
+	if err != nil {
+		return err
 	}
 	l.addLine("[BasaltOS] Running " + lk.name + "'s installer for " + s.Loader)
 	if !m.cfg.Dev {
@@ -485,9 +487,9 @@ func (m *Manager) start(id string) error {
 		l.starting = false
 		l.mu.Unlock()
 	}()
-	java, major := pickJava(s.Java, m.javas)
-	if java == "" {
-		return fmt.Errorf("This server needs Java %d, which is not installed.", s.Java)
+	java, major, err := m.javaFor(context.Background(), s.Java, l.addLine)
+	if err != nil {
+		return err
 	}
 	// The slow part, files and systemctl, happens outside the Manager's lock,
 	// so the other servers' pages don't wait. The claim keeps a second start,

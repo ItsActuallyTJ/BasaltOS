@@ -288,8 +288,8 @@ func (b *Backups) replace(sb *storedBackup) error {
 	if err != nil {
 		return err
 	}
-	if bin, _ := pickJava(art.Java, m.javas); bin == "" {
-		return fmt.Errorf("Minecraft %s needs Java %d, which this version of BasaltOS does not include", sb.info.Server.Version, art.Java)
+	if !m.canRunJava(art.Java) {
+		return javaError(sb.info.Server.Version, art.Java)
 	}
 	src := sb.info.Server
 	next := *s

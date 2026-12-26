@@ -182,9 +182,9 @@ install, update and secure the Linux underneath. BasaltOS is for people who want
 a machine that only does this, and would rather not see the Linux part.
 
 **Does it work with Forge, NeoForge or Bedrock?** Forge, NeoForge, Fabric and
-Quilt, yes, modpacks included, for Java Edition 1.18 and newer. Packs made for
-older Minecraft, such as 1.12 or 1.16, need an older Java that BasaltOS doesn't
-include. Bedrock players on phones, tablets and Windows can join Paper,
+Quilt, yes, modpacks included. New servers start at Java Edition 1.18; Forge
+packs made for older Minecraft, back to 1.12, work too, and BasaltOS fetches
+the older Java they need the first time one starts. Bedrock players on phones, tablets and Windows can join Paper,
 Purpur, Fabric and NeoForge
 servers: tick "Let Bedrock players join" in a server's settings, and BasaltOS
 adds Geyser and Floodgate from GeyserMC. They join on the same port as
