@@ -167,7 +167,7 @@ func (a *Alerts) off() error {
 }
 
 func (a *Alerts) view() AlertsView {
-	v := AlertsView{AlertSettings: a.store.view().Alerts}
+	v := AlertsView{AlertSettings: readSetting(a.store, func(s *Settings) AlertSettings { return s.Alerts })}
 	if sec, err := a.secret(); err == nil && v.On {
 		v.Hook = "discord.com/api/webhooks/" + sec.ID[:min(6, len(sec.ID))] + "..."
 	} else {
@@ -189,7 +189,7 @@ func (a *Alerts) send(kind, key, text string) bool {
 	if a == nil {
 		return false
 	}
-	set := a.store.view().Alerts
+	set := readSetting(a.store, func(s *Settings) AlertSettings { return s.Alerts })
 	if !set.On || !set.wants(kind) {
 		return false
 	}
@@ -221,7 +221,7 @@ func (a *Alerts) send(kind, key, text string) bool {
 
 // test sends a message now, so the person sees it arrive.
 func (a *Alerts) test(ctx context.Context) error {
-	if !a.store.view().Alerts.On {
+	if !readSetting(a.store, func(s *Settings) AlertSettings { return s.Alerts }).On {
 		return errors.New("Set up Discord alerts first.")
 	}
 	return a.post(ctx, "This is a test from BasaltOS. Alerts from this machine will arrive in this channel.")

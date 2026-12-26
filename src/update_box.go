@@ -91,7 +91,7 @@ func (u *Updates) view() UpdateView {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	v := u.v
-	v.TestUpdates = u.store.view().TestUpdates
+	v.TestUpdates = readSetting(u.store, func(s *Settings) bool { return s.TestUpdates })
 	v.CanInstall = !u.cfg.Dev
 	return v
 }
@@ -248,7 +248,7 @@ func (u *Updates) lookUp(ctx context.Context) error {
 	if err := json.Unmarshal(b, &list); err != nil {
 		return errors.New("GitHub's list of releases couldn't be read")
 	}
-	test := u.store.view().TestUpdates
+	test := readSetting(u.store, func(s *Settings) bool { return s.TestUpdates })
 	var best *ghRelease
 	for i, r := range list {
 		if r.Draft || (r.Prerelease && !test) || !newerVersion(r.Tag, version) {

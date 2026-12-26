@@ -279,7 +279,7 @@ func eraseDrive(path, confirm string) (*BackupDrive, error) {
 // machineID names this machine's folder on a drive. It lives with the
 // settings, so it survives updates and reinstalling over the same worlds.
 func (b *Backups) machineID() string {
-	if id := b.store.view().MachineID; id != "" {
+	if id := readSetting(b.store, func(s *Settings) string { return s.MachineID }); id != "" {
 		return id
 	}
 	r := make([]byte, 3)
@@ -290,5 +290,5 @@ func (b *Backups) machineID() string {
 			s.MachineID = id
 		}
 	})
-	return b.store.view().MachineID
+	return readSetting(b.store, func(s *Settings) string { return s.MachineID })
 }

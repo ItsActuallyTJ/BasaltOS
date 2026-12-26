@@ -113,10 +113,19 @@ func (st *Store) migratePeople() error {
 	})
 }
 
+// count says how many people can sign in, without copying anything.
+func (st *Store) count() int {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return len(st.s.People)
+}
+
 func (st *Store) person(id string) *User {
-	for _, u := range st.view().People {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for _, u := range st.s.People {
 		if u.ID == id {
-			return u
+			return copyOf(u)
 		}
 	}
 	return nil

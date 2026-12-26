@@ -294,7 +294,7 @@ func (a *App) moreRoutes(mux *http.ServeMux) {
 	// The page only looks around when asked to (or when roaming, or not
 	// connected): each scan takes the radio off the network for a moment.
 	mux.HandleFunc("GET /api/wifi", a.protect(func(w http.ResponseWriter, r *http.Request) {
-		reply(w, 200, a.wifi.status(r.URL.Query().Get("scan") == "1" || a.store.view().WifiRoam))
+		reply(w, 200, a.wifi.status(r.URL.Query().Get("scan") == "1" || readSetting(a.store, func(s *Settings) bool { return s.WifiRoam })))
 	}))
 	mux.HandleFunc("PUT /api/wifi/roam", a.protect(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

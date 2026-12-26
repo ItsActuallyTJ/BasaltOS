@@ -704,7 +704,7 @@ func (b *Backups) hour() int {
 }
 
 func (b *Backups) zone() *time.Location {
-	if z := b.store.view().Zone; z != "" {
+	if z := readSetting(b.store, func(s *Settings) string { return s.Zone }); z != "" {
 		if loc, err := time.LoadLocation(z); err == nil {
 			return loc
 		}
