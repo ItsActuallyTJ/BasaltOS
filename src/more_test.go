@@ -42,7 +42,8 @@ func TestNewPagesNeedSignIn(t *testing.T) {
 		"POST /api/servers/s/files/unpack", "GET /api/servers/s/files/archive", "GET /api/servers/s/files/zip", "POST /api/servers/s/world",
 		"GET /api/servers/s/game", "PUT /api/servers/s/game", "PUT /api/servers/s/icon", "DELETE /api/servers/s/icon",
 		"POST /api/servers/s/files/move", "POST /api/servers/s/files/copy", "POST /api/servers/s/files/delete", "POST /api/servers/s/files/zip", "PUT /api/wifi/roam", "GET /api/checklist", "PUT /api/checklist", "GET /api/sftp", "PUT /api/sftp", "GET /api/account/keys", "POST /api/account/keys", "DELETE /api/account/keys",
-		"PUT /api/servers/s/map", "POST /api/servers/s/map/accept", "PUT /api/servers/s/map/router", "PUT /api/servers/s/map/port", "PUT /api/servers/s/voice", "PUT /api/servers/s/voice/port"} {
+		"PUT /api/servers/s/map", "POST /api/servers/s/map/accept", "PUT /api/servers/s/map/router", "PUT /api/servers/s/map/port", "PUT /api/servers/s/voice", "PUT /api/servers/s/voice/port",
+		"POST /api/account/two-factor/begin", "POST /api/account/two-factor/confirm", "POST /api/account/two-factor/recovery", "POST /api/account/two-factor/off", "DELETE /api/people/x/two-factor"} {
 		m, p, _ := strings.Cut(c, " ")
 		if w := call(h, m, p, "{}"); w.Code != 401 {
 			t.Errorf("%s: got %d, want 401", c, w.Code)

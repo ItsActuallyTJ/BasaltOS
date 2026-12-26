@@ -337,6 +337,7 @@ func (a *App) routes() http.Handler {
 	a.sftpRoutes(mux)
 	a.batchRoutes(mux)
 	a.mapVoiceRoutes(mux)
+	a.twoFactorRoutes(mux)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -396,7 +397,8 @@ func (a *App) setup(w http.ResponseWriter, r *http.Request) {
 	err = a.store.update(func(s *Settings) {
 		for _, u := range s.People {
 			if u.Role == roleOwner {
-				u.Password, who = h, u.ID
+				// Someone at the machine may have lost the phone too.
+				u.Password, u.TwoFactor, who = h, nil, u.ID
 				if strings.TrimSpace(req.Name) != "" {
 					u.Name = name
 				}
@@ -418,7 +420,7 @@ func (a *App) setup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) login(w http.ResponseWriter, r *http.Request) {
-	var req struct{ Name, Password, Zone string }
+	var req struct{ Name, Password, Code, Zone string }
 	if !readBody(w, r, &req) {
 		return
 	}
@@ -435,15 +437,29 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 			who = u
 		}
 	}
+	// With two-step sign-in on, the code is checked in the same try, so a
+	// right password doesn't clear the count of wrong codes from here.
+	var pwOK bool
+	var cerr error
 	ok, err := a.auth.attempt(r, func() bool {
 		if who == nil {
 			dummyHash().matches(req.Password) // take as long as a real check
 			return false
 		}
-		return len(req.Password) <= 1000 && who.Password.matches(req.Password)
+		pwOK = len(req.Password) <= 1000 && who.Password.matches(req.Password)
+		if !pwOK || who.TwoFactor == nil {
+			return pwOK
+		}
+		cerr = a.checkCode(who, req.Code)
+		return cerr == nil
 	})
 	if err != nil {
 		replyErr(w, 429, err)
+		return
+	}
+	// 403, not 401: the page takes 401 to mean "signed out".
+	if pwOK && cerr != nil {
+		reply(w, 403, map[string]any{"error": cerr.Error(), "needCode": true})
 		return
 	}
 	if !ok {

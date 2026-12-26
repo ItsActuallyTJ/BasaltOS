@@ -471,3 +471,12 @@ button.link:hover:not(:disabled) { background: none; color: #074247; }
 .panelbody:not(.rowlist) > :empty:not(input, textarea, select, progress, img) { display: none; }
 form.page > p.error:empty { display: none; }
 .panel .rows .grow { flex-basis: 8rem; }
+
+/* Two-step sign-in: the QR code stays dark on white for readers, at a size a
+   phone camera picks up, beside the key for typing in by hand. */
+.qrbox { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin: .6rem 0; }
+.qrbox canvas { width: 11rem; height: 11rem; image-rendering: pixelated; border: 1px solid var(--line); }
+.qrbox > div { min-width: 0; flex: 1 1 12rem; }
+code.secret { display: block; font: 700 1rem var(--mono); letter-spacing: .06em; overflow-wrap: anywhere; user-select: all; }
+input.code { font: 700 1.1rem var(--mono); letter-spacing: .12em; max-width: 14rem; }
+pre.recovery { font: 700 1rem var(--mono); line-height: 1.6; columns: 2; column-gap: 2rem; margin: .4rem 0 0; user-select: all; }

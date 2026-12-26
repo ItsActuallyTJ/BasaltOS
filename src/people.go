@@ -48,6 +48,8 @@ type User struct {
 	Password *PasswordHash `json:"password"`
 	Added    time.Time     `json:"added"`
 	Keys     []SSHKey      `json:"keys,omitempty"` // public keys for SFTP
+	// TwoFactor is set while two-step sign-in is on (twofactor.go).
+	TwoFactor *TwoFactor `json:"twoFactor,omitempty"`
 }
 
 // Invite is a link that works once. Only a hash of its token is kept, so the
@@ -159,6 +161,11 @@ var routeNeeds = map[string]need{
 	"GET /api/machine":  needAnyone,
 	"GET /api/overview": needAnyone,
 	"PUT /api/account":  needAnyone,
+
+	"POST /api/account/two-factor/begin":    needAnyone,
+	"POST /api/account/two-factor/confirm":  needAnyone,
+	"POST /api/account/two-factor/recovery": needAnyone,
+	"POST /api/account/two-factor/off":      needAnyone,
 
 	"POST /api/servers/{id}/start":      needModerator,
 	"POST /api/servers/{id}/stop":       needModerator,
@@ -307,10 +314,18 @@ type PersonView struct {
 	All     bool     `json:"all"`
 	Servers []string `json:"servers"`
 	Added   int64    `json:"added,omitempty"`
+	// TwoFactor says two-step sign-in is on; Recovery is how many unused
+	// recovery codes are left.
+	TwoFactor bool `json:"twoFactor"`
+	Recovery  int  `json:"recovery,omitempty"`
 }
 
 func viewPerson(u *User) PersonView {
-	return PersonView{ID: u.ID, Name: u.Name, Role: u.Role, All: u.All || u.Role == roleOwner, Servers: append([]string{}, u.Servers...), Added: u.Added.Unix()}
+	v := PersonView{ID: u.ID, Name: u.Name, Role: u.Role, All: u.All || u.Role == roleOwner, Servers: append([]string{}, u.Servers...), Added: u.Added.Unix()}
+	if u.TwoFactor != nil {
+		v.TwoFactor, v.Recovery = true, len(u.TwoFactor.Recovery)
+	}
+	return v
 }
 
 type InviteView struct {

@@ -104,6 +104,8 @@ draws the status screen.
 | `src/sftp.go` | The SFTP protocol itself (version 3), with every file operation going through `ServerFiles` |
 | `src/vendor/` | Go's own SSH package, the one outside library, kept here so the image builds offline. Update it with `go get golang.org/x/crypto@vX` and `go mod vendor` |
 | `src/checklist.go` | The getting-started list on the home page, ticked from what the machine already knows |
+| `src/twofactor.go` | Two-step sign-in: authenticator codes (TOTP), recovery codes, the per-person limit on wrong codes, and the Account page's routes |
+| `src/qr.go` | A small QR code encoder, so the Account page can show the authenticator link without a dependency |
 | `src/people.go` | People who can sign in, their roles and servers, one-time invite links, and `routeNeeds`: what each route needs (anything not listed is owner-only) |
 | `src/auth.go` | Passwords, sessions and the code on the machine's screen for setup and owner resets |
 | `src/addon_updates.go` | Updates for plugins and mods: knowing Modrinth's jars by their SHA-512, batched and cached checks, and swapping in checked downloads after a backup |

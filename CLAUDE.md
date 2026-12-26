@@ -210,6 +210,15 @@ Use the quickest one that covers the change.
   it is kept. Roles are read afresh on every request. There is always at least
   one owner, and P on the machine's own screen shows a code that sets a new
   owner password without touching anyone else.
+- **Two-step sign-in is each person's own, and off by default.** A code from
+  an authenticator app (`twofactor.go`), checked in the same try as the
+  password so a right password can't clear the count of wrong codes. Wrong
+  codes are also counted per person, across addresses, and a code works once.
+  Recovery codes are kept hashed and work once. The secret has to stay
+  readable to check codes, so it's only in the settings file (0600). With it
+  on, SFTP takes a key, never the password alone. An owner can turn it off
+  for someone who lost their phone, and P on the screen turns it off for the
+  owner it resets.
 - New API routes go behind `a.protect`, `a.withServer` or `a.withFiles`, and
   into the sign-in tests. They are owner-only until listed in `routeNeeds`;
   a route that names a server in its path also needs that server. Every
@@ -278,5 +287,7 @@ the Release workflow makes a hidden "Test build" draft.
 ## Next
 
 Still open: managing the machine from outside the home through the relay
-(#76). Two-factor sign-in comes first; the design is in the issue. Raspberry Pi 5 (#44)
+(#76). Two-step sign-in, its first step, is built. The design for the rest is
+in the issue and waits for TJ's answers there (an ACME client, Let's
+Encrypt's rate limit) before any code. Raspberry Pi 5 (#44)
 is for later: ask before starting it.

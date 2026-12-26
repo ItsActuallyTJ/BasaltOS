@@ -267,7 +267,7 @@ function setupPage(resetting) {
   const pw = h("input", { type: "password", required: true, minLength: 10, autocomplete: "new-password" });
   const again = h("input", { type: "password", required: true, autocomplete: "new-password" });
   gate(resetting ? "Set a new owner password" : "Set up this machine",
-    resetting ? "The reset code is on the screen attached to the machine. Everyone else keeps their own password." : "The setup code is on the screen attached to it. That proves the machine is yours.", [
+    resetting ? "The reset code is on the screen attached to the machine. This also turns off two-step sign-in for the owner. Everyone else keeps their own password." : "The setup code is on the screen attached to it. That proves the machine is yours.", [
     h("label", {}, h("span", {}, resetting ? "Reset code" : "Setup code"), code),
     h("label", {}, h("span", {}, "Your name"), name, h("p.hint", {}, resetting ? "Leave it empty to keep the name you had." : "What you'll sign in with. You can add other people later.")),
     h("label", {}, h("span", {}, "New password"), pw, h("p.hint", {}, "At least 10 characters.")),
@@ -284,11 +284,27 @@ function loginPage(onePerson) {
   document.title = "Sign in to BasaltOS";
   const name = nameInput(localStorage.getItem("basalt-name"), "username");
   const pw = h("input", { type: "password", required: true, autocomplete: "current-password" });
+  // The code box shows only once the password is right and a code is needed.
+  const code = h("input.code", { autocomplete: "one-time-code", inputmode: "numeric", spellcheck: false, maxLength: 12 });
+  const codeRow = h("label", { hidden: true }, h("span", {}, "Code"), code,
+    h("p.hint", {}, "The six digits your authenticator app shows for BasaltOS, or one of your recovery codes."));
   if (onePerson) { name.required = false; name.hidden = true; }
   gate("Sign in", null, [h("label", { hidden: onePerson }, h("span", {}, "Name"), name), h("label", {}, h("span", {}, "Password"), pw,
-    h("p.hint", {}, "Forgot it? Ask an owner of this machine for a new-password link. An owner can press P on the machine's own keyboard."))],
+    h("p.hint", {}, "Forgot it? Ask an owner of this machine for a new-password link. An owner can press P on the machine's own keyboard.")), codeRow],
     "Sign in", async () => {
-      await api("POST", "/login", { name: onePerson ? "" : name.value, password: pw.value, zone: zone() });
+      try {
+        await api("POST", "/login", { name: onePerson ? "" : name.value, password: pw.value, code: codeRow.hidden ? "" : code.value, zone: zone() });
+      } catch (x) {
+        if (x.data && x.data.needCode) {
+          const first = codeRow.hidden;
+          codeRow.hidden = false;
+          code.required = true;
+          code.value = "";
+          code.focus();
+          if (first) throw new Error("Two-step sign-in is on. Enter the code from your authenticator app.");
+        }
+        throw x;
+      }
       try { if (!onePerson) localStorage.setItem("basalt-name", name.value); } catch {}
     });
   if (!onePerson && name.value) pw.focus();
@@ -501,14 +517,14 @@ async function createPage() {
 
 // The page is plain HTTP on your own network, where browsers switch off the
 // modern clipboard call, so fall back to the older one.
-async function copyText(el) {
+async function copyText(el, said = "Address copied") {
   try { await navigator.clipboard.writeText(el.textContent); }
   catch {
     getSelection().selectAllChildren(el);
     if (!document.execCommand("copy")) { toast("Select the address and copy it by hand."); return; }
     getSelection().removeAllRanges();
   }
-  toast("Address copied");
+  toast(said);
 }
 
 addEventListener("hashchange", route);
