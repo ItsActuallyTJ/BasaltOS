@@ -94,6 +94,9 @@ func TestJavaIsDownloadedOnce(t *testing.T) {
 		tarEntry{name: "jdk8u412-b08-jre/bin/java", body: "#!/bin/sh\n", mode: 0o755},
 		tarEntry{name: "jdk8u412-b08-jre/lib/rt.jar", body: "classes"},
 		tarEntry{name: "jdk8u412-b08-jre/lib/same", link: "rt.jar"},
+		tarEntry{name: "jdk8u412-b08-jre/lib/chain", link: "./same"},
+		tarEntry{name: "jdk8u412-b08-jre/x", link: ".."},
+		tarEntry{name: "jdk8u412-b08-jre/x/esc", body: "stays inside"},
 		tarEntry{name: "jdk8u412-b08-jre/lib/away", link: "../../../etc/passwd"},
 		tarEntry{name: "../outside", body: "no"},
 		tarEntry{name: "/abs", body: "no"},
@@ -110,8 +113,18 @@ func TestJavaIsDownloadedOnce(t *testing.T) {
 	if i, err := os.Stat(bin); err != nil || i.Mode().Perm() != 0o755 {
 		t.Errorf("java binary: %v %v", i, err)
 	}
-	if l, err := os.Readlink(filepath.Join(cfg.DataDir, "java", "8", "lib", "same")); err != nil || l != "rt.jar" {
-		t.Errorf("a link inside the folder was lost: %q %v", l, err)
+	// Links become copies of the file they point at, so none is left to follow.
+	for _, n := range []string{"same", "chain"} {
+		p := filepath.Join(cfg.DataDir, "java", "8", "lib", n)
+		if b, err := os.ReadFile(p); err != nil || string(b) != "classes" {
+			t.Errorf("%s: %q %v", n, b, err)
+		}
+		if i, err := os.Lstat(p); err != nil || !i.Mode().IsRegular() {
+			t.Errorf("%s is %v", n, i)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(cfg.DataDir, "java", "8", "x", "esc")); err != nil || string(b) != "stays inside" {
+		t.Errorf("x/esc: %q %v", b, err)
 	}
 	for _, bad := range []string{filepath.Join(cfg.DataDir, "java", "8", "lib", "away"), filepath.Join(cfg.DataDir, "outside"), filepath.Join(cfg.DataDir, "java", "outside")} {
 		if _, err := os.Lstat(bad); err == nil {

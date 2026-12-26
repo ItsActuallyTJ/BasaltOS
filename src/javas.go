@@ -220,8 +220,11 @@ func javaMajor(home string) int {
 }
 
 // unpackJava unpacks a checked Temurin archive into dir. The checksum makes
-// it trusted, but names are still kept inside dir, links may only point
-// within it, and it may not unpack to more than limit.
+// it trusted, but it is unpacked as warily as any other archive: through
+// os.Root, so no name can leave dir, and to no more than limit. Links are
+// not made at all. One that points at a file inside becomes a copy of it
+// (Java 8 needs libjsig.so that way); the rest, such as folders of manual
+// pages, are left out.
 func unpackJava(archive, dir string, limit int64) error {
 	f, err := os.Open(archive)
 	if err != nil {
@@ -232,63 +235,111 @@ func unpackJava(archive, dir string, limit int64) error {
 	if err != nil {
 		return err
 	}
-	tr := tar.NewReader(zr)
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		return err
 	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
 	var total int64
+	write := func(name string, mode os.FileMode, r io.Reader, size int64) error {
+		total += size
+		if total > limit {
+			return errors.New("the download unpacks to more than it should")
+		}
+		if err := rootMkdirAll(root, path.Dir(name)); err != nil {
+			return err
+		}
+		out, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(out, io.LimitReader(r, size))
+		if cerr := out.Close(); err == nil {
+			err = cerr
+		}
+		return err
+	}
+	links := map[string]string{} // name: the file inside it points at
+	tr := tar.NewReader(zr)
 	for {
 		hd, err := tr.Next()
 		if err == io.EOF {
-			return nil
+			break
 		}
 		if err != nil {
 			return err
 		}
-		name := path.Clean(strings.TrimPrefix(hd.Name, "./"))
-		if name == "." || path.IsAbs(name) || name == ".." || strings.HasPrefix(name, "../") {
+		name, ok := insideName(hd.Name)
+		if !ok {
 			continue
 		}
-		target := filepath.Join(dir, filepath.FromSlash(name))
 		switch hd.Typeflag {
 		case tar.TypeDir:
-			if err := os.MkdirAll(target, 0o755); err != nil {
+			if err := rootMkdirAll(root, name); err != nil {
 				return err
 			}
 		case tar.TypeReg:
-			total += hd.Size
-			if total > limit {
-				return errors.New("the download unpacks to more than it should")
-			}
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return err
-			}
 			mode := os.FileMode(0o644)
 			if hd.Mode&0o111 != 0 {
 				mode = 0o755
 			}
-			out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
-			if err != nil {
-				return err
-			}
-			_, err = io.Copy(out, io.LimitReader(tr, hd.Size))
-			if cerr := out.Close(); err == nil {
-				err = cerr
-			}
-			if err != nil {
+			if err := write(name, mode, tr, hd.Size); err != nil {
 				return err
 			}
 		case tar.TypeSymlink:
-			to := path.Clean(path.Join(path.Dir(name), hd.Linkname))
-			if path.IsAbs(hd.Linkname) || to == ".." || strings.HasPrefix(to, "../") {
+			if !path.IsAbs(hd.Linkname) {
+				if to, ok := insideName(path.Join(path.Dir(name), hd.Linkname)); ok {
+					links[name] = to
+				}
+			}
+		}
+	}
+	// A link to a link is copied once the first one is, so go round until
+	// nothing more can be done.
+	for progress := true; progress && len(links) > 0; {
+		progress = false
+		for name, to := range links {
+			src, err := root.Open(to)
+			if err != nil {
 				continue
 			}
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return err
+			info, err := src.Stat()
+			if err == nil && info.Mode().IsRegular() {
+				err = write(name, info.Mode().Perm()&0o755, src, info.Size())
+				delete(links, name)
+				progress = true
 			}
-			if err := os.Symlink(hd.Linkname, target); err != nil {
+			src.Close()
+			if err != nil && !errors.Is(err, os.ErrExist) {
 				return err
 			}
 		}
 	}
+	return nil
+}
+
+// insideName cleans a name from an archive, refusing one that is absolute or
+// climbs out.
+func insideName(n string) (string, bool) {
+	n = path.Clean(strings.TrimPrefix(n, "./"))
+	if n == "." || n == ".." || path.IsAbs(n) || strings.HasPrefix(n, "../") {
+		return "", false
+	}
+	return n, true
+}
+
+func rootMkdirAll(root *os.Root, name string) error {
+	if name == "." || name == "" {
+		return nil
+	}
+	if err := rootMkdirAll(root, path.Dir(name)); err != nil {
+		return err
+	}
+	if err := root.Mkdir(name, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	return nil
 }

@@ -440,6 +440,15 @@ func (m *Manager) runInstaller(l *Live, s *ServerConfig) error {
 		return err
 	}
 	defer f.Close()
+	// Forge 1.12 builds before 14.23.5.2851 name their jar "-universal".
+	if s.Kind == "forge" && oldForge(s) {
+		if _, err := f.root.Lstat(forgeOldJar(s)); err != nil {
+			uni := strings.TrimSuffix(forgeOldJar(s), ".jar") + "-universal.jar"
+			if i, err := f.root.Lstat(uni); err == nil && i.Mode().IsRegular() {
+				f.move(uni, forgeOldJar(s))
+			}
+		}
+	}
 	if i, err := f.root.Lstat(lk.ready(s)); err != nil || !i.Mode().IsRegular() {
 		return errors.New(lk.name + "'s installer finished, but left nothing to start the server with.")
 	}
