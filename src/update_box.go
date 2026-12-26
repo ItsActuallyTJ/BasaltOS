@@ -561,3 +561,29 @@ func (u *Updates) setTest(on bool) error {
 	u.mu.Unlock()
 	return nil
 }
+
+// updateRoutes are the web page's requests for updates.
+func (a *App) updateRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/update", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, a.upd.view())
+	}))
+	mux.HandleFunc("POST /api/update/check", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		if err := a.upd.check(r.Context(), true); err != nil {
+			replyErr(w, http.StatusConflict, err)
+			return
+		}
+		reply(w, 200, a.upd.view())
+	}))
+	mux.HandleFunc("POST /api/update/download", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		done(w, a.upd.download())
+	}))
+	mux.HandleFunc("POST /api/update/install", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		done(w, a.upd.install())
+	}))
+	mux.HandleFunc("PUT /api/update/test", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ On bool }
+		if readBody(w, r, &req) {
+			done(w, a.upd.setTest(req.On))
+		}
+	}))
+}

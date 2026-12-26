@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1263,4 +1264,76 @@ func (m *Manager) views() []ServerView {
 		out = append(out, v)
 	}
 	return out
+}
+
+// serverRoutes are the web page's requests for one server's numbers and settings.
+func (a *App) serverRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/servers/{id}/performance", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		l := a.mgr.get(s.ID)
+		if l == nil {
+			replyErr(w, 404, errors.New("That server no longer exists."))
+			return
+		}
+		after, _ := strconv.Atoi(r.URL.Query().Get("after"))
+		hist, feed := a.stats.serverSince(s.ID, after, r.URL.Query().Get("from"))
+		reply(w, 200, map[string]any{"history": hist, "tick": l.askTick(s.Version), "tickSupported": supportsTick(s.Version),
+			"limitMB": memoryLimit(s.MemoryMB), "folderMB": a.mgr.folderSize(s.ID) >> 20, "every": int(sampleEvery / time.Second), "feed": feed})
+	}))
+	mux.HandleFunc("GET /api/servers/{id}/sessions", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
+		reply(w, 200, a.mgr.sessions.view(s.ID, max(before, 0)))
+	}))
+	mux.HandleFunc("GET /api/servers/{id}/history", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		v := a.mgr.history.view(s.ID, r.URL.Query().Get("range") == "week")
+		reply(w, 200, map[string]any{"history": v, "limitMB": memoryLimit(s.MemoryMB), "tickSupported": supportsTick(s.Version)})
+	}))
+	mux.HandleFunc("PUT /api/servers/{id}/settings", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct{ Port, MemoryMB int }
+		if readBody(w, r, &req) {
+			done(w, a.mgr.configure(s.ID, req.Port, req.MemoryMB))
+		}
+	}))
+	mux.HandleFunc("GET /api/servers/{id}/listening", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		out := []Listener{}
+		if pid := a.mgr.pids()[s.ID]; pid != 0 {
+			for _, l := range listeners(pid) {
+				if l.Port != s.Port && !handled(s.Ports, l) {
+					out = append(out, l)
+				}
+			}
+		}
+		reply(w, 200, out)
+	}))
+	mux.HandleFunc("PUT /api/servers/{id}/reach", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct{ Reach string }
+		if readBody(w, r, &req) {
+			done(w, a.mgr.setReach(s.ID, req.Reach))
+		}
+	}))
+	mux.HandleFunc("PUT /api/servers/{id}/relay-name", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct{ Name string }
+		if readBody(w, r, &req) {
+			done(w, a.mgr.setRelayName(s.ID, req.Name))
+		}
+	}))
+	mux.HandleFunc("PUT /api/servers/{id}/relay-proxy", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct {
+			On bool `json:"on"`
+		}
+		if readBody(w, r, &req) {
+			done(w, a.mgr.store.updateServer(s.ID, func(c *ServerConfig) { c.RelayProxy = req.On }))
+		}
+	}))
+	mux.HandleFunc("PUT /api/servers/{id}/internet", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct{ Open bool }
+		if readBody(w, r, &req) {
+			done(w, a.mgr.setPublic(s.ID, req.Open))
+		}
+	}))
+	mux.HandleFunc("PUT /api/servers/{id}/ports", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		rules := []PortRule{}
+		if readBody(w, r, &rules) {
+			done(w, a.mgr.setPorts(s.ID, rules))
+		}
+	}))
 }

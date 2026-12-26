@@ -318,3 +318,15 @@ func parseSocket(table, local, state string) (Listener, bool) {
 	}
 	return Listener{proto, int(port)}, true
 }
+
+// handled reports whether a port is already open, or reached by a redirect.
+func handled(rules []PortRule, l Listener) bool {
+	for _, r := range rules {
+		for _, p := range r.protos() {
+			if p == l.Proto && r.To == l.Port {
+				return true
+			}
+		}
+	}
+	return false
+}

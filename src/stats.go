@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"math"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -439,4 +440,26 @@ func (l *Live) takeTick(line string) bool {
 		l.tick, l.tickNext = &t, nil
 	}
 	return true
+}
+
+// machineRoutes are the web page's requests about the machine itself.
+func (a *App) machineRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/machine", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		after, _ := strconv.Atoi(r.URL.Query().Get("after"))
+		hist, cores, load, feed := a.stats.machineSince(after, r.URL.Query().Get("from"))
+		reply(w, 200, map[string]any{"system": a.system(), "hardware": hardware(a.mgr), "history": hist, "cores": cores, "load": load,
+			"every": int(sampleEvery / time.Second), "feed": feed})
+	}))
+}
+
+func (a *App) system() SystemView {
+	v := systemView(a.cfg)
+	v.FirewallDown = a.mgr.firewallDown.Load()
+	if a.certs != nil {
+		v.TLSPort = a.cfg.tlsPort()
+	}
+	if h, _, _ := a.stats.machine(); len(h.CPU) > 0 {
+		v.CPUPercent = int(h.CPU[len(h.CPU)-1] + .5)
+	}
+	return v
 }

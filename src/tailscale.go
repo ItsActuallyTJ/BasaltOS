@@ -449,3 +449,23 @@ func fetchURL(ctx context.Context, u string) (io.ReadCloser, error) {
 	}
 	return res.Body, nil
 }
+
+// tailscaleRoutes are the web page's requests for Tailscale.
+func (a *App) tailscaleRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/tailscale", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		v := a.ts.status()
+		if a.certs != nil && v.State == "connected" {
+			v.Secure, v.CertProblem = a.certs.secureName()
+		}
+		reply(w, 200, v)
+	}))
+	mux.HandleFunc("POST /api/tailscale/join", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Key, Name string }
+		if readBody(w, r, &req) {
+			done(w, a.ts.join(req.Key, req.Name))
+		}
+	}))
+	mux.HandleFunc("POST /api/tailscale/leave", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		done(w, a.ts.leave())
+	}))
+}

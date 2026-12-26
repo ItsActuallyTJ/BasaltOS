@@ -460,3 +460,35 @@ func (m *Manager) addSince(v *PlayersView, id string) {
 	}
 	v.OnlineCount = max(v.OnlineCount, len(v.Online))
 }
+
+// playerRoutes are the web page's requests for players: whitelist, operators and bans.
+func (a *App) playerRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/servers/{id}/players", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		v, err := a.mgr.players(s.ID)
+		if err != nil {
+			replyErr(w, 409, err)
+			return
+		}
+		reply(w, 200, v)
+	}))
+	mux.HandleFunc("POST /api/servers/{id}/players", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var c PlayerChange
+		if !readBody(w, r, &c) {
+			return
+		}
+		v, err := a.mgr.changePlayers(r.Context(), s.ID, c)
+		if err != nil {
+			replyErr(w, 409, err)
+			return
+		}
+		reply(w, 200, v)
+	}))
+	mux.HandleFunc("POST /api/servers/{id}/addons/{action}", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct{ File string }
+		if readBody(w, r, &req) {
+			a.addonMu.Lock()
+			defer a.addonMu.Unlock()
+			done(w, a.mgr.changeAddon(s, req.File, r.PathValue("action")))
+		}
+	}))
+}
