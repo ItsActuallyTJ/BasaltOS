@@ -85,6 +85,7 @@ type Live struct {
 }
 
 type Manager struct {
+	jars  jarCache // what each plugin or mod says about itself
 	cfg   Config
 	store *Store
 	javas map[int]string
@@ -769,6 +770,7 @@ func (m *Manager) remove(id string) error {
 	l.closeSubs()
 	m.history.forget(id)
 	m.sessions.forget(id)
+	m.jars.keep(id, nil)
 	err := m.store.update(func(s *Settings) {
 		for _, u := range s.People {
 			u.Servers = slices.DeleteFunc(u.Servers, func(v string) bool { return v == id })

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -82,8 +83,20 @@ func describeJar(r io.ReaderAt, size int64, names []string) (name, version, foun
 	return "", "", ""
 }
 
+// fieldPatterns keeps each compiled pattern, as listing a big modpack reads
+// hundreds of descriptions.
+var fieldPatterns sync.Map
+
+func fieldPattern(expr string) *regexp.Regexp {
+	if re, ok := fieldPatterns.Load(expr); ok {
+		return re.(*regexp.Regexp)
+	}
+	re, _ := fieldPatterns.LoadOrStore(expr, regexp.MustCompile(expr))
+	return re.(*regexp.Regexp)
+}
+
 func yamlField(b []byte, key string) string {
-	m := regexp.MustCompile(`(?m)^` + key + `:[ \t]*(.*?)[ \t]*\r?$`).FindSubmatch(b)
+	m := fieldPattern(`(?m)^` + key + `:[ \t]*(.*?)[ \t]*\r?$`).FindSubmatch(b)
 	if m == nil {
 		return ""
 	}
@@ -94,7 +107,7 @@ func yamlField(b []byte, key string) string {
 // description is the mod's own. A placeholder the build should have filled
 // in, such as ${file.jarVersion}, counts as nothing.
 func tomlField(b []byte, key string) string {
-	m := regexp.MustCompile(`(?m)^[ \t]*` + key + `[ \t]*=[ \t]*["']([^"'\r\n]*)["']`).FindSubmatch(b)
+	m := fieldPattern(`(?m)^[ \t]*` + key + `[ \t]*=[ \t]*["']([^"'\r\n]*)["']`).FindSubmatch(b)
 	if m == nil || strings.Contains(string(m[1]), "${") {
 		return ""
 	}
@@ -108,7 +121,7 @@ func jsonField(b []byte, key string) string {
 		return s
 	}
 	// Some mods ship JSON with raw line breaks in it, which the game accepts.
-	if m := regexp.MustCompile(`"` + key + `"\s*:\s*"([^"]*)"`).FindSubmatch(b); m != nil {
+	if m := fieldPattern(`"` + key + `"\s*:\s*"([^"]*)"`).FindSubmatch(b); m != nil {
 		return string(m[1])
 	}
 	return ""
@@ -122,35 +135,89 @@ func clipText(s string, n int) string {
 	return s
 }
 
-func (m *Manager) addons(s *ServerConfig) ([]Addon, error) {
+// jarCache remembers what each jar says about itself, by server, file name,
+// size and date, so listing a modpack opens only the jars that changed.
+type jarCache struct {
+	mu   sync.Mutex
+	jars map[string]map[string]jarDetail // server, then file name on disk
+}
+
+type jarDetail struct {
+	size, mod     int64
+	name, version string
+}
+
+func (c *jarCache) get(server, file string, size, mod int64) (jarDetail, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	d, ok := c.jars[server][file]
+	return d, ok && d.size == size && d.mod == mod
+}
+
+// keep stores what was read this time and forgets jars that are gone.
+func (c *jarCache) keep(server string, now map[string]jarDetail) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.jars == nil {
+		c.jars = map[string]map[string]jarDetail{}
+	}
+	if len(now) == 0 {
+		delete(c.jars, server)
+	} else {
+		c.jars[server] = now
+	}
+}
+
+// addonFiles lists the jars without opening them, which is all that knowing
+// what is installed needs.
+func (m *Manager) addonFiles(s *ServerConfig) (*ServerFiles, []FileEntry, error) {
 	k, ok := addonKinds[s.Kind]
 	if !ok {
-		return nil, errNoAddons
+		return nil, nil, errNoAddons
 	}
 	f, err := openFiles(m.cfg, s.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	entries, err := f.list(k.Folder)
+	if err != nil {
+		return f, nil, nil // the folder appears on first start
+	}
+	var jars []FileEntry
+	for _, e := range entries {
+		if !e.Dir && strings.HasSuffix(strings.TrimSuffix(e.Name, offSuffix), ".jar") {
+			jars = append(jars, e)
+		}
+	}
+	return f, jars, nil
+}
+
+func (m *Manager) addons(s *ServerConfig) ([]Addon, error) {
+	f, jars, err := m.addonFiles(s)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	out := []Addon{}
-	entries, err := f.list(k.Folder)
-	if err != nil {
-		return out, nil // the folder appears on first start
-	}
-	for _, e := range entries {
+	k := addonKinds[s.Kind]
+	out, seen := []Addon{}, map[string]jarDetail{}
+	for _, e := range jars {
 		file := strings.TrimSuffix(e.Name, offSuffix)
-		if e.Dir || !strings.HasSuffix(file, ".jar") {
-			continue
-		}
 		a := Addon{File: file, Name: strings.TrimSuffix(file, ".jar"), Size: e.Size, Enabled: file == e.Name, Project: s.Addons[file]}
-		if h, i, err := f.openRegular(path.Join(k.Folder, e.Name)); err == nil {
-			if n, v, _ := describeJar(h, i.Size(), k.Files); n != "" {
-				a.Name, a.Version = n, v
+		d, ok := m.jars.get(s.ID, e.Name, e.Size, e.Modified)
+		if !ok {
+			d = jarDetail{size: e.Size, mod: e.Modified}
+			if h, i, err := f.openRegular(path.Join(k.Folder, e.Name)); err == nil {
+				d.name, d.version, _ = describeJar(h, i.Size(), k.Files)
+				h.Close()
 			}
-			h.Close()
+		}
+		seen[e.Name] = d
+		if d.name != "" {
+			a.Name, a.Version = d.name, d.version
 		}
 		out = append(out, a)
 	}
+	m.jars.keep(s.ID, seen)
 	return out, nil
 }
 
@@ -312,10 +379,14 @@ func jsonList(v ...string) string { b, _ := json.Marshal(v); return string(b) }
 // have been deleted by hand.
 func (m *Manager) installedProjects(s *ServerConfig) map[string]bool {
 	have := map[string]bool{}
-	l, _ := m.addons(s)
-	for _, a := range l {
-		if a.Project != "" {
-			have[a.Project] = true
+	f, jars, err := m.addonFiles(s)
+	if err != nil {
+		return have
+	}
+	f.Close()
+	for _, e := range jars {
+		if p := s.Addons[strings.TrimSuffix(e.Name, offSuffix)]; p != "" {
+			have[p] = true
 		}
 	}
 	return have
