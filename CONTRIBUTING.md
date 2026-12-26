@@ -131,6 +131,7 @@ draws the status screen.
 | `src/update*.go` | Updates over the network: signed manifests, the box's download, and the updater that writes them |
 | `deploy/relay/` | Setting up the relay on a rented server |
 | `src/web/` | The web page: plain HTML, CSS and JavaScript, no build step |
+| `src/web/ui.js` | The pieces pages are built from: `panel` for a section with a clear edge, `setting` for a row that shows a value and opens its controls in place, and `chip` for a short state |
 | `mkosi.conf`, `mkosi.*/` | What goes into the system, and its disk layout |
 | `installer/` | The small system on the USB stick |
 | `scripts/` | Building, testing and the virtual machine |

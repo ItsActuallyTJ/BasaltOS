@@ -368,21 +368,18 @@ function playersTab(body, server) {
   });
   setText(offline, "This server doesn't check accounts with Minecraft (online-mode is off in server.properties), so anyone can join under any name, even one on these lists.");
 
-  body.append(how, offline, err,
-    h("div.listhead", {}, h("h2", {}, "Playing now")), online,
-    h("div.listhead", {}, h("h2", {}, "Whitelist")),
-    h("label.check.wlon", {}, wlOn, h("span", {}, "Only players on the whitelist can join",
-      h("span.hint", {}, "Turning this on doesn't remove anyone already playing."))),
-    wl, addForm("whitelist-add", "Add to whitelist", n => n + " was added to the whitelist"),
-    h("div.listhead", {}, h("h2", {}, "Operators")),
-    h("p.hint.lead", {}, "Operators can use every command in the game, including stopping the server and banning players."),
-    ops, addForm("op", "Make operator", n => n + " is an operator now"),
-    h("div.listhead", {}, h("h2", {}, "Banned")),
-    bans, addForm("ban", "Ban", n => n + " is banned", true),
-    h("div.listhead", {}, h("h2", {}, "Banned addresses")),
-    h("p.hint.lead", {}, "Nobody can join from these, under any name. Players who come through BasaltOS Relay are turned away by their real address."),
-    ipBans, addForm("ban-ip", "Ban address", n => n + " is banned", true, "Address, such as 203.0.113.7", 45),
-    playHistory(server));
+  body.append(h("div.stack", {}, h("div", {}, how, offline, err),
+    h("div.panelcols", {},
+      h("div", {}, panel("Playing now", online),
+        panel("Whitelist", h("label.check.wlon", {}, wlOn, h("span", {}, "Only players on the whitelist can join",
+          h("span.hint", {}, "Turning this on doesn't remove anyone already playing."))),
+          wl, addForm("whitelist-add", "Add to whitelist", n => n + " was added to the whitelist")),
+        panel("Operators", h("p.hint", {}, "Operators can use every command in the game, including stopping the server and banning players."),
+          ops, addForm("op", "Make operator", n => n + " is an operator now"))),
+      h("div", {}, panel("Banned", bans, addForm("ban", "Ban", n => n + " is banned", true)),
+        panel("Banned addresses", h("p.hint", {}, "Nobody can join from these, under any name. Relay players are turned away by their real address."),
+          ipBans, addForm("ban-ip", "Ban address", n => n + " is banned", true, "Address, such as 203.0.113.7", 45)),
+        playHistory(server)))));
   pollPath(path, 5, (v, e) => { setText(err, v ? "" : e.message); if (v && !busy) draw(v); });
 }
 
@@ -459,10 +456,9 @@ function playHistory(server) {
   });
 
   pollPath(path, 20, (v, e) => { setText(err, v ? "" : e.message); if (v) draw(v); });
-  return h("div.played", {},
-    h("div.listhead", {}, h("h2", {}, "Who played when")), intro, err,
-    h("h3", {}, "Time played"), totals, allB,
-    h("h3", {}, "Sessions"), recent, olderB);
+  const sec = panel("Who played when", intro, err, h("h3", {}, "Time played"), totals, allB, h("h3", {}, "Sessions"), recent, olderB);
+  sec.classList.add("played");
+  return sec;
 }
 
 // ---- Performance ----------------------------------------------------------
@@ -523,23 +519,30 @@ function performanceTab(body, server) {
 // ---- Settings -------------------------------------------------------------
 
 function settingsTab(body, server) {
-  body.classList.add("flow"); // its sections sit side by side when there's room
   const path = serverPath(server.id);
   const port = h("input.short", { type: "number", min: 1024, max: 65535, required: true, value: server.port });
   const mem = h("input", { type: "range", min: 1024, max: Math.max(1024, server.memoryMB), step: 256 });
   const memText = h("span"), showMem = () => setText(memText, "Memory: " + gb(+mem.value));
   mem.addEventListener("input", showMem);
-  const err = h("p.error", { role: "alert", hidden: true }), save = h("button.primary", { type: "submit" }, "Save");
-  const stopFirst = h("p.hint", {}, "Stop the server to change these.");
-  const basics = h("form.page", {
-    onsubmit: async e => {
-      e.preventDefault();
-      err.hidden = true;
-      try { await api("PUT", path + "/settings", { port: +port.value, memoryMB: +mem.value }); toast("Settings saved"); }
-      catch (x) { err.textContent = x.message; err.hidden = false; }
-    },
-  }, h("label", {}, h("span", {}, "Port"), port, h("p.hint", {}, "Where players connect. With 25565 they can leave the number out.")),
-    h("label", {}, memText, mem), err, h("div.row", {}, save, stopFirst));
+  // Port and memory each open on their own row, but are saved together.
+  const basicForm = (field, said) => {
+    const err = h("p.error", { role: "alert", hidden: true }), save = h("button.primary", { type: "submit" }, "Save");
+    const stop = h("p.hint", { hidden: true }, "Stop the server to change this.");
+    const form = h("form.page", {
+      onsubmit: async e => {
+        e.preventDefault();
+        err.hidden = true;
+        const body = { port: now.port, memoryMB: now.memoryMB };
+        if (field === port) body.port = +port.value; else body.memoryMB = +mem.value;
+        try { await api("PUT", path + "/settings", body); toast(said); }
+        catch (x) { err.textContent = x.message; err.hidden = false; }
+      },
+    }, field === port ? h("label", {}, h("span", {}, "Port"), port, h("p.hint", {}, "With 25565, players can leave the number out of the address."))
+      : h("label", {}, memText, mem), err, h("div.row", {}, save, stop));
+    form.still = still => { save.disabled = !still; stop.hidden = still; };
+    return form;
+  };
+  const portForm = basicForm(port, "Port saved"), memForm = basicForm(mem, "Memory saved");
 
   // Extra ports
   let rules = server.ports.map(r => ({ ...r }));
@@ -576,7 +579,6 @@ function settingsTab(body, server) {
       "Delete server", server.name, async () => { await api("DELETE", path, { name: server.name }); location.hash = "#/"; }),
   }, "Delete server");
 
-  const lastBackup = h("p");
 
   // Version: a newer Minecraft, or the newest build of the same one.
   const word = addonWord[server.kind];
@@ -693,7 +695,7 @@ function settingsTab(body, server) {
   const choice = reachChoice("reach-" + server.id, reach, async id => {
     try { await api("PUT", path + "/reach", { reach: id }); reach = id; toast("Saved: " + reaches.find(r => r[0] === id)[1].toLowerCase()); }
     catch (x) { choice.querySelector("input[value=" + reach + "]").checked = true; toast(x.message); }
-  }, false);
+  }, false, true);
 
   // The relay address: random unless the person picks one.
   let running = false;
@@ -733,36 +735,66 @@ function settingsTab(body, server) {
       h("span.hint", {}, "Only for a plugin or mod that reads the PROXY protocol, such as HAProxy Detector, set up as its own page says. " +
         "Without one, nobody can join through the relay. Bans by address work either way."))));
 
-  body.append(basics,
-    h("section", {}, h("h2", {}, "Who can join"), choice, pubState, relayForm, proxyBox),
-    bedSection || "",
-    ...mv.nodes,
-    h("section", {}, h("h2", {}, "Extra ports"),
-      h("p", {}, "Some plugins listen on a port of their own, such as web maps and voice chat. It stays closed to other computers until you open it here."),
-      found, rows, perr, vm,
-      h("div.row", {}, h("button", { onclick: () => { rules.push({ note: "", proto: "tcp", port: "", to: "" }); draw(); rows.querySelector(".port:last-child input").focus(); } }, "Add port"), h("button.primary", { onclick: savePorts }, "Save ports")),
-      h("p.hint", {}, "Fill in \"Send to port\" only to redirect: players use the open port, and the plugin gets the traffic on its own one.")),
-    gameSection(server),
-    h("section", {}, h("h2", {}, "Backups"), lastBackup,
-      h("div.row", {}, h("button", { onclick: async () => { try { await api("POST", "/backups/run", { server: server.id }); toast("Backing up " + server.name); } catch (x) { toast(x.message); } } }, "Back up now"),
-        h("a.button", { href: "#/backups" }, "See backups and restore"))),
-    h("section", {}, h("h2", {}, "Version"), verNow, verForm, back),
-    packSection || "",
-    h("section", {}, h("h2", {}, "Restarts"),
-      h("label.check", {}, crashOn, h("span", {}, "Start it again if it crashes",
-        h("span.hint", {}, "BasaltOS waits 10 seconds, and stops trying after 3 crashes in 10 minutes."))),
-      h("label.check", {}, dailyOn, h("span", {}, "Restart it every day at ", dailyAt,
-        h("span.hint", {}, "Big modpacks run smoother after a daily restart. Players get warnings in chat 15, 5 and 1 minute before. The time is in your time zone.")))),
-    sched,
-    h("section", {}, h("h2", {}, "Delete"), h("div.row", {}, del)));
+  // Every setting is a row with its value; Change opens it in place.
+  const portRow = setting("Port", { edit: portForm });
+  const reachRow = setting("Who can join", { edit: [choice, pubState, relayForm, proxyBox] });
+  const bedRow = bedSection && setting("Bedrock players", { edit: [...bedSection.childNodes].slice(1) });
+  const mvRows = mv.nodes.map(sec => {
+    const title = sec.firstChild.textContent, kids = [...sec.childNodes].slice(1);
+    return setting(title, sec.querySelector("input") ? { edit: kids } : {});
+  });
+  const portsRow = setting("Extra ports", { edit: [
+    h("p.hint", {}, "Some plugins listen on a port of their own. It stays closed to other computers until you open it here."),
+    found, rows, perr, vm,
+    h("div.row", {}, h("button", { onclick: () => { rules.push({ note: "", proto: "tcp", port: "", to: "" }); draw(); rows.querySelector(".port:last-child input").focus(); } }, "Add port"), h("button.primary", { onclick: savePorts }, "Save ports")),
+    h("p.hint", {}, "Fill in \"Send to port\" only to redirect: players use the open port, and the plugin gets the traffic on its own one.")] });
+  const verRow = setting("Minecraft", { edit: [verForm, back] });
+  const packRow = packSection && setting("Modpack", { label: "Update", edit: [...packSection.childNodes].slice(1) });
+  const memRow = setting("Memory", { edit: memForm });
+  const crashRow = setting("Start again after a crash", { edit: h("label.check", {}, crashOn, h("span", {}, "Start it again if it crashes",
+    h("span.hint", {}, "BasaltOS waits 10 seconds, and stops trying after 3 crashes in 10 minutes."))) });
+  const dailyRow = setting("Daily restart", { edit: h("label.check", {}, dailyOn, h("span", {}, "Restart it every day at ", dailyAt,
+    h("span.hint", {}, "Players get warnings in chat 15, 5 and 1 minute before. The time is in your time zone."))) });
+  sched.querySelector("h2")?.remove();
+  const schedRow = setting("Scheduled messages", { edit: sched });
+  const backupRow = setting("Backups", { label: "Back up now", onclick: async () => { try { await api("POST", "/backups/run", { server: server.id }); toast("Backing up " + server.name); } catch (x) { toast(x.message); } } });
+  const deletePanel = h("section.panel.dangerzone", {}, h("div", {}, h("h2", {}, "Delete this server"),
+    h("p.hint", {}, "Its world, settings and " + (addonWord[server.kind] || "file") + "s go. A last backup is kept first.")), del);
+  body.append(h("div.panelcols", {},
+    h("div", {}, rowsPanel("Joining", portRow, reachRow, bedRow), rowsPanel("Extras", ...mvRows, portsRow), rowsPanel("Version", verRow, packRow)),
+    h("div", {}, gameSection(server), rowsPanel("Running", memRow, crashRow, dailyRow, schedRow, backupRow), deletePanel)));
 
   let ready = false;
   return (s, sys) => {
     const still = ["stopped", "crashed"].includes(s.status);
     if (!ready) { ready = true; mem.max = Math.max(sys.maxHeapMB, s.memoryMB); mem.value = s.memoryMB; showMem(); }
-    port.disabled = mem.disabled = save.disabled = !still;
+    port.disabled = mem.disabled = !still;
+    portForm.still(still);
+    memForm.still(still);
     running = !still;
-    setText(lastBackup, s.lastBackup ? "Last backed up " + ago(s.lastBackup) + "." : "Not backed up yet.");
+    if (document.activeElement !== port) port.value = s.port;
+    portRow.set(String(s.port));
+    memRow.set(gb(s.memoryMB));
+    const r = reaches.find(x => x[0] === reachOf(s));
+    reachRow.set(r[1].replace(/ \(free\)$/, ""));
+    if (bedRow) bedRow.set(...onOff(s.bedrock));
+    mvRows.forEach(row => {
+      const name = row.querySelector(".name").textContent;
+      if (!row.action.matches("button")) { row.set("Not on " + (kinds[s.kind] || s.kind)); return; }
+      const v = name === "Web map" ? s.map : s.voice;
+      row.set(...onOff(!!v, v ? "On, port " + v.port : "On"));
+      row.relabel(v ? "Change" : "Turn on");
+    });
+    const waiting = found.childElementCount;
+    portsRow.set(waiting ? "A plugin is waiting for a port" : s.ports.length ? s.ports.map(p => p.port + " " + (p.proto === "both" ? "TCP and UDP" : p.proto.toUpperCase())).join(", ") : "None", waiting ? "warn" : "");
+    verRow.set((kinds[s.kind] || s.kind) + " " + s.version);
+    if (packRow) packRow.set(s.previous && s.previous.pack ? "Updated " + new Date(s.previous.at).toLocaleDateString() : "From the pack's server files");
+    crashRow.set(...onOff(s.crashRestart));
+    dailyRow.set(...onOff(!!s.restartAt, s.restartAt));
+    const planned = (s.schedule || []).length;
+    schedRow.set(planned ? planned + " scheduled" : "None");
+    schedRow.relabel(planned ? "Change" : "Add");
+    backupRow.set(s.lastBackup ? ago(s.lastBackup) : "Not backed up yet", s.lastBackup ? "" : "warn");
     now = s;
     setText(verNow, (kinds[s.kind] || s.kind) + " for Minecraft " + s.version + (s.build ? ", " + s.build : "") + ".");
     verGo.disabled = !haveList || ["installing", "stopping"].includes(s.status);
@@ -798,7 +830,6 @@ function settingsTab(body, server) {
     const n = internetText(s);
     setText(pubState, reachOf(s) === "home" ? "" : !n ? "Friends outside your home can join while the server runs." :
       n.address ? "Friends outside your home join at " + n.address + (n.notice ? ". " + n.notice : "") : n.text);
-    stopFirst.hidden = still;
     del.disabled = !still && s.status !== "failed";
     del.title = del.disabled ? "Stop the server first" : "";
     vm.hidden = !(sys.address || sys.behindNAT);
@@ -927,17 +958,21 @@ function mapVoiceSections(server) {
 }
 
 // gameSection is the settings people change most, written into
-// server.properties line by line, and the icon in the server list.
+// server.properties line by line, and the icon in the server list. It shows
+// them as rows; Change opens the whole form in their place.
 function gameSection(server) {
   const path = serverPath(server.id);
-  const sec = h("section", {}, h("h2", {}, "Game settings"), h("p.hint", {}, "Loading..."));
-  api("GET", path + "/game").then(g => {
+  const props = h("a", { href: "#/server/" + server.id + "/files/server.properties" }, "Edit server.properties");
+  const sec = rowsPanel("Game", h("p.hint", { style: "padding: 1rem 0" }, "Loading..."));
+  sec.side(props);
+  const load = () => api("GET", path + "/game").then(g => {
     const pick = (v, list) => h("select", {}, list.map(([k, t]) => h("option", { value: k, selected: k === v }, t)));
     const num = (v, lo, hi) => h("input.short", { type: "number", min: lo, max: hi, required: true, value: v });
     const tick = v => h("input", { type: "checkbox", checked: v });
+    const difficulties = [["peaceful", "Peaceful"], ["easy", "Easy"], ["normal", "Normal"], ["hard", "Hard"]];
+    const modes = [["survival", "Survival"], ["creative", "Creative"], ["adventure", "Adventure"], ["spectator", "Spectator"]];
     const f = {
-      difficulty: pick(g.difficulty, [["peaceful", "Peaceful"], ["easy", "Easy"], ["normal", "Normal"], ["hard", "Hard"]]),
-      mode: pick(g.mode, [["survival", "Survival"], ["creative", "Creative"], ["adventure", "Adventure"], ["spectator", "Spectator"]]),
+      difficulty: pick(g.difficulty, difficulties), mode: pick(g.mode, modes),
       forceMode: tick(g.forceMode), hardcore: tick(g.hardcore), pvp: tick(g.pvp), allowFlight: tick(g.allowFlight), commandBlocks: tick(g.commandBlocks),
       maxPlayers: num(g.maxPlayers, 1, 1000), view: num(g.view, 3, 32), simulation: num(g.simulation, 3, 32), spawnArea: num(g.spawnArea, 0, 1000),
       motd: h("textarea.motd", { rows: 2, maxLength: 121, value: g.motd, spellcheck: false }),
@@ -945,7 +980,23 @@ function gameSection(server) {
     const err = h("p.error", { role: "alert", hidden: true });
     const label = (text, field, hint) => h("label", {}, h("span", {}, text), field, hint && h("p.hint", {}, hint));
     const check = (field, text, hint) => h("label.check", {}, field, h("span", {}, text, hint && h("span.hint", {}, hint)));
+    const yes = v => v ? "Yes" : "No";
+    const name = (list, v) => (list.find(x => x[0] === v) || [, v])[1];
+    const extra = [g.forceMode && "mode forced", g.hardcore && "hardcore"].filter(Boolean).join(", ");
+    const opened = (field) => () => { rowsBox.hidden = true; form.hidden = false; field.focus(); };
+    const row = (title, text, field) => { const r = setting(title, { onclick: opened(field) }); r.set(text); return r; };
+    const others = [g.allowFlight && "flying", g.commandBlocks && "command blocks"].filter(Boolean);
+    const rowsBox = h("div.rowgroup", {},
+      row("Difficulty", name(difficulties, g.difficulty), f.difficulty),
+      row("Game mode", name(modes, g.mode) + (extra ? ", " + extra : ""), f.mode),
+      row("Player limit", String(g.maxPlayers), f.maxPlayers),
+      row("View distance", g.view + " chunks, simulation " + g.simulation, f.view),
+      row("Players can hurt each other", yes(g.pvp), f.pvp),
+      row("Also allowed", others.length ? others.join(" and ") : "Nothing else", f.allowFlight),
+      row("Spawn protection", g.spawnArea ? g.spawnArea + " blocks" : "Off", f.spawnArea),
+      row("Message in the list", g.motd.split("\n")[0] || "None", f.motd));
     const form = h("form.page", {
+      hidden: true,
       onsubmit: async e => {
         e.preventDefault();
         err.hidden = true;
@@ -959,24 +1010,25 @@ function gameSection(server) {
               toast("Restarting " + server.name);
             } else toast("Saved. They apply at the next restart.");
           } else toast("Game settings saved");
+          load();
         } catch (x) { err.textContent = x.message; err.hidden = false; }
       },
     },
       h("div.two", {}, label("Difficulty", f.difficulty), label("Game mode", f.mode)),
       check(f.forceMode, "Put everyone in this mode when they join", "Otherwise players keep the mode they had."),
       check(f.hardcore, "Hardcore", "Hard difficulty, and a player who dies can only watch."),
-      h("div.two", {}, label("Player limit", f.maxPlayers), label("Spawn protection", f.spawnArea, "Blocks around spawn only operators can change. 0 turns it off.")),
-      h("div.two", {}, label("View distance", f.view, "Chunks players see. Lower is lighter on the machine."), label("Simulation distance", f.simulation, "Chunks where crops grow and mobs move.")),
+      h("div.two", {}, label("Player limit", f.maxPlayers), label("Spawn protection", f.spawnArea, "Blocks only operators can change. 0 turns it off.")),
+      h("div.two", {}, label("View distance", f.view, "Chunks players see."), label("Simulation distance", f.simulation, "Chunks where crops grow and mobs move.")),
       check(f.pvp, "Players can hurt each other"),
-      check(f.allowFlight, "Allow flying", "Needed by some mods and by Create contraptions, or players get kicked for flying."),
+      check(f.allowFlight, "Allow flying", "Some mods and Create contraptions need it."),
       check(f.commandBlocks, "Command blocks work", "Adventure maps often need these."),
       label("Message in the server list", f.motd, "Up to two lines. \u00a7 codes add colour."),
       err, h("div.row", {}, h("button.primary", { type: "submit" }, "Save game settings"),
-        h("a.button", { href: "#/server/" + server.id + "/files/server.properties" }, "Edit server.properties")));
+        h("button", { type: "button", onclick: () => { form.hidden = true; rowsBox.hidden = false; load(); } }, "Cancel")));
 
     // The icon, shown as the game would show it.
     const img = h("img.icon", { alt: "Server icon", width: 64, height: 64 });
-    const showIcon = has => { img.hidden = !has; if (has) img.src = "/api" + path + "/files/download?path=server-icon.png&t=" + Date.now(); remove.hidden = !has; };
+    const showIcon = has => { img.hidden = !has; if (has) img.src = "/api" + path + "/files/download?path=server-icon.png&t=" + Date.now(); remove.hidden = !has; iconRow.set(has ? "Set" : "None"); };
     const file = h("input", { type: "file", accept: "image/png,image/jpeg,image/gif", hidden: true });
     const remove = h("button", { type: "button", onclick: async () => { try { await api("DELETE", path + "/icon"); showIcon(false); toast("Icon removed"); } catch (x) { toast(x.message); } } }, "Remove");
     file.addEventListener("change", async () => {
@@ -985,10 +1037,11 @@ function gameSection(server) {
       if (!pic) return;
       try { await upload("PUT", path + "/icon", pic, () => {}); showIcon(true); toast("Icon saved. It shows after the next restart."); } catch (x) { toast(x.message); }
     });
+    const iconRow = setting("Icon", { edit: h("div.iconrow", {}, img, h("div", {}, h("p.hint", {}, "Any picture. BasaltOS crops it square and makes it the 64\u00d764 icon players see next to the server."),
+      h("div.row", {}, h("button", { type: "button", onclick: () => file.click() }, "Choose a picture"), remove, file))) });
     showIcon(g.icon);
-    sec.replaceChildren(h("h2", {}, "Game settings"), form,
-      h("div.iconrow", {}, img, h("div", {}, h("b", {}, "Icon"), h("p.hint", {}, "Any picture. BasaltOS crops it square and makes it the 64\u00d764 icon players see next to the server."),
-        h("div.row", {}, h("button", { type: "button", onclick: () => file.click() }, g.icon ? "Change icon" : "Choose a picture"), remove, file))));
-  }).catch(x => sec.replaceChildren(h("h2", {}, "Game settings"), h("p.error", {}, x.message)));
+    sec.body.replaceChildren(rowsBox, form, iconRow);
+  }).catch(x => sec.body.replaceChildren(h("p.error", { style: "padding: 1rem 0" }, x.message)));
+  load();
   return sec;
 }

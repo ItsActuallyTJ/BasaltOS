@@ -2,11 +2,12 @@
 
 // SFTP on the System page (owners), and each person's keys on their Account page.
 
-function sftpSection() {
+function sftpSection(onState = () => {}) {
   const box = h("div");
   const draw = async () => {
     let v;
     try { v = await api("GET", "/sftp"); } catch (e) { box.replaceChildren(h("p.error", {}, e.message)); return; }
+    onState(v);
     const save = async body => {
       try { await api("PUT", "/sftp", body); } catch (e) { toast(e.message); }
       draw();
@@ -23,9 +24,10 @@ function sftpSection() {
       },
     });
     const address = "sftp://" + location.hostname + ":" + v.port;
-    box.replaceChildren(
-      h("p", {}, "Open your servers' files in a file client such as FileZilla, WinSCP or Cyberduck. Owners can reach every server, admins only theirs. Each person signs in with their BasaltOS name."),
-      h("label.check", {}, on, h("span", {}, "Turn on SFTP", h("span.hint", {}, "It answers at home and over Tailscale, never through your router or BasaltOS Relay."))),
+    // replaceChildren would show a false as text, so leave those out.
+    box.replaceChildren(...[
+      h("p.hint", {}, "Open your servers' files in FileZilla, WinSCP or Cyberduck. Owners reach every server, admins only theirs."),
+      h("label.check", {}, on, h("span", {}, "Turn on SFTP", h("span.hint", {}, "At home and over Tailscale only, never through your router or BasaltOS Relay."))),
       v.on && h("dl.sftpinfo", {},
         h("dt", {}, "Address"), h("dd", {}, h("code", {}, address)),
         h("dt", {}, "Port"), h("dd", {}, String(v.port)),
@@ -33,19 +35,19 @@ function sftpSection() {
           h("span.hint", {}, " Your file client shows this the first time it connects. If it shows anything else, don't connect."))),
       h("label.check", {}, pw, h("span", {}, "Let people sign in with their BasaltOS password",
         h("span.hint", {}, "Off is safer. With it off, people sign in with a key they add on their Account page."))),
-      h("p", {}, h("a", { href: "#/account" }, "Add your key on your Account page")));
+      h("p", {}, h("a", { href: "#/account" }, "Add your key on your Account page"))].filter(Boolean));
   };
   draw();
   return box;
 }
 
 function keysSection() {
-  const box = h("section", {}, h("h2", {}, "Keys for SFTP"));
+  const box = panel("Keys for SFTP");
   const list = h("div"), err = h("p.error", { role: "alert" });
   const paste = h("textarea.key", { rows: 3, spellcheck: false, placeholder: "ssh-ed25519 AAAA… you@computer", ariaLabel: "Public key" });
   const draw = v => {
     if (!v.allowed && !v.keys.length) {
-      box.replaceChildren(h("h2", {}, "Keys for SFTP"), h("p", {}, "SFTP is for owners and admins, so you don't need a key."));
+      box.body.replaceChildren(h("p", {}, "SFTP is for owners and admins, so you don't need a key."));
       return;
     }
     list.replaceChildren(...(v.keys.length ? v.keys.map(k => h("div.keyrow", {},
@@ -73,7 +75,7 @@ function keysSection() {
       } catch (e) { setText(err, "This browser can't make keys. Make one with your file client or ssh-keygen and paste the public half here."); }
     },
   }, "Make a key for me");
-  box.append(
+  box.body.append(
     h("p", {}, "A key lets your file client sign in without a password. Paste the public half (the .pub file), or let this page make a key: the private half downloads to this computer and never leaves it."),
     list, h("label", {}, h("span", {}, "Add a public key"), paste),
     err, h("div.row", {}, h("button.primary", { onclick: () => add(paste.value) }, "Add key"), make),

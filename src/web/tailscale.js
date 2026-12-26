@@ -3,7 +3,7 @@
 // The Tailscale part of the System page: join the person's own Tailscale
 // network with an auth key, see the machine's address there, or leave.
 
-function tailscaleSection() {
+function tailscaleSection(onState = () => {}) {
   const status = h("p"), err = h("p.error", { role: "alert" }), ips = h("div"), more = h("div"), secure = h("div");
   const name = h("input", { required: true, maxLength: 63, autocomplete: "off", spellcheck: false, value: "basalt" });
   const key = h("input", { type: "password", required: true, autocomplete: "off", placeholder: "tskey-auth-..." });
@@ -17,9 +17,9 @@ function tailscaleSection() {
       go.disabled = false;
     },
   }, h("label", {}, h("span", {}, "Name on your network"), name,
-    h("p.hint", {}, "Other machines reach this one by this name. Letters, digits and dashes.")),
+    h("p.hint", {}, "Letters, digits and dashes.")),
     h("label", {}, h("span", {}, "Auth key"), key,
-      h("p.hint", {}, "Make one in the Tailscale admin console under Settings, Keys. BasaltOS uses it once to sign in and doesn't keep it.")),
+      h("p.hint", {}, "From the Tailscale admin console, under Settings, Keys. Used once to sign in, then forgotten.")),
     h("div.row", {}, go));
   const leave = h("button", {
     onclick: () => confirmBox("Leave Tailscale?", "This machine signs out of your Tailscale network. Anything that reaches it through Tailscale, such as a relay server, stops working.",
@@ -28,6 +28,7 @@ function tailscaleSection() {
   let drawn = "";
   pollPath("/tailscale", 3, (st, e) => {
     if (e) { setText(err, e.message); return; }
+    onState(st);
     const sig = JSON.stringify(st);
     if (sig === drawn) return;
     drawn = sig;
@@ -36,7 +37,7 @@ function tailscaleSection() {
     setText(status, st.state === "working" ? st.working + "..."
       : st.state === "connected" ? "Connected" + (st.tailnet ? " to " + st.tailnet : "") + " as " + st.name + "."
       : st.state === "offline" ? "Set up, but not connected right now."
-      : "Put this machine on your own Tailscale network, so a server you rent elsewhere can reach your game servers. Off until you set it up.");
+      : "Puts this machine on your own Tailscale network, so you, or a server you rent elsewhere, can reach it from anywhere.");
     if (!form.contains(document.activeElement) && st.name) name.value = st.name;
     form.hidden = on || st.state === "working";
     more.replaceChildren(on || st.state === "needs-login" ? h("div.row", {}, leave) : "");

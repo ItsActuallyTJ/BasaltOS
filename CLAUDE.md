@@ -254,6 +254,9 @@ Use the quickest one that covers the change.
   No jargon such as "daemon" or "unit" in the web page or on the screen.
 - The look is documented by `src/web/style.css`: pale fog, dark basalt, lichen
   yellow, and the column bed as the one decorative element. Keep it quiet.
+- Each part of a page is a panel (`ui.js`), and a setting is a row with its
+  value that opens in place. Keep explanations to a line; longer ones go in
+  the row that opens, not on the page.
 - Nothing may look like an official Minecraft product.
 - Every page works on a phone about 380 px wide: no sideways scrolling, and
   touch targets of at least 44 px. Check new pages at that width.

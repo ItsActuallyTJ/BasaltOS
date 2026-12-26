@@ -113,10 +113,9 @@ async function peoplePage() {
     },
   }, "Make an invite link");
 
-  main.append(h("h1", {}, "People"), err,
-    h("section", {}, h("h2", {}, "Who can sign in"), list),
-    h("section", {}, h("h2", {}, "Invite someone"), invite, h("div.row", {}, make), made),
-    h("section", {}, h("h2", {}, "Links waiting"), waiting));
+  main.append(h("div.stack", {}, h("h1", {}, "People"), err,
+    h("div.panelcols", {}, h("div", {}, panel("Who can sign in", list)),
+      h("div", {}, panel("Invite someone", invite, h("div.row", {}, make), made), panel("Links waiting", waiting)))));
   load();
 }
 
@@ -128,10 +127,10 @@ function accountPage() {
   const pw = h("input", { type: "password", minLength: 10, autocomplete: "new-password" });
   const again = h("input", { type: "password", autocomplete: "new-password" });
   const err = h("p.error", { role: "alert" });
-  main.append(h("h1", {}, "Your account"),
+  main.append(h("div.stack", {}, h("div", {}, h("h1", {}, "Your account"),
     h("p", {}, "You're " + (person.role === "owner" ? "an owner of this machine." : person.role === "admin" ? "an admin" : "a moderator") +
-      (person.role === "owner" ? "" : person.all ? " of every server." : " of the servers an owner gave you, and any you make.")),
-    h("form.page", {
+      (person.role === "owner" ? "" : person.all ? " of every server." : " of the servers an owner gave you, and any you make."))),
+    h("div.panelcols", {}, h("div", {}, panel("Name and password", h("form.page", {
       onsubmit: async e => {
         e.preventDefault();
         setText(err, "");
@@ -149,8 +148,8 @@ function accountPage() {
       h("label", {}, h("span", {}, "New password"), pw, h("p.hint", {}, "Leave empty to keep your password. At least 10 characters.")),
       h("label", {}, h("span", {}, "Repeat the new password"), again),
       h("label", {}, h("span", {}, "Your current password"), current, h("p.hint", {}, "Needed for any change here.")),
-      err, h("div.row", {}, h("button.primary", { type: "submit" }, "Save"))),
-    keysSection());
+      err, h("div.row", {}, h("button.primary", { type: "submit" }, "Save"))))),
+    h("div", {}, keysSection()))));
 }
 
 // joinPage is what an invite or new-password link opens.

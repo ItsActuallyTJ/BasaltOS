@@ -50,7 +50,7 @@ function backupsPage() {
     if (sig === driveDrawn) return;
     driveDrawn = sig;
     if (!d) {
-      setText(driveState, "Copy every backup to a second disk or a USB drive too, so they survive if this machine's disk fails. You can unplug it between backups; the next backup catches up.");
+      setText(driveState, "Copy every backup to a USB drive or second disk too, so they survive if this machine's disk fails. Unplug it any time; the next backup catches up.");
       setText(driveProblem, "");
       driveButtons.replaceChildren(h("button.primary", { onclick: chooseDrive }, "Choose a drive"));
       return;
@@ -163,8 +163,7 @@ function backupsPage() {
     if (sig === cloudDrawn) return;
     cloudDrawn = sig;
     if (!c.on || !c.hasKey) {
-      setText(cloudState, "Keep copies of chosen servers in storage you own, such as Backblaze B2 or Cloudflare R2, so they survive even if this machine is lost. " +
-        "BasaltOS encrypts them first, so the storage company can't read them, and keeps them under a limit so a free tier stays free.");
+      setText(cloudState, "Copies of chosen servers in storage you own, such as Backblaze B2 or Cloudflare R2, encrypted first and kept under a free tier's limit.");
       cloudList.replaceChildren();
       cloudCopies.hidden = true;
       setText(cloudProblem, c.on && !c.hasKey ? "The saved storage keys are missing. Set up cloud backups again." : "");
@@ -260,20 +259,20 @@ function backupsPage() {
 
   // The schedule, the drive and the cloud are the owner's; admins see their servers' backups.
   const owner = atLeast("owner");
-  main.append(h("h1", {}, "Backups"),
-    h("section", {}, h("h2", {}, "On this machine"),
-      h("p", {}, "BasaltOS backs up your servers while they run, without stopping them. Worlds, settings, plugins and mods are kept. Server files it can download again are left out."),
-      owner && h("label.check", {}, enabled, h("span", {}, "Back up every night at ", hour, h("span.hint", {}, "Servers nothing changed in since their last backup are skipped."))),
+  main.append(h("div.stack", {}, h("h1", {}, "Backups"),
+    h("div.panels.three", {}, panel("On this machine",
+      h("p", {}, "Servers are backed up while they run. Worlds, settings, plugins and mods are kept; server files that can be downloaded again are left out."),
+      owner && h("label.check", {}, enabled, h("span", {}, "Back up every night at ", hour, h("span.hint", {}, "Servers that didn't change are skipped."))),
       next, owner && used, job, bar, problem, owner && h("div.row", {}, all)),
-    owner && driveSection,
-    owner && cloudSection,
-    groups);
+    owner && panelize(driveSection),
+    owner && panelize(cloudSection)),
+    groups));
 
   const draw = (g, v) => {
     const busy = !!v.job;
-    const head = h("div.grouphead", {}, h("h2", {}, g.name, g.deleted ? h("span.hint", {}, " (deleted)") : ""),
-      !g.deleted && h("button", { disabled: busy, onclick: () => run(() => api("POST", "/backups/run", { server: g.server }), "Backing up " + g.name) }, "Back up now"));
-    if (!g.backups.length) return h("section", {}, head, h("p.hint", {}, "No backups yet."));
+    const sec = panel(g.name + (g.deleted ? " (deleted)" : ""));
+    sec.side(!g.deleted && h("button.small", { disabled: busy, onclick: () => run(() => api("POST", "/backups/run", { server: g.server }), "Backing up " + g.name) }, "Back up now"));
+    if (!g.backups.length) { sec.body.append(h("p.hint", {}, "No backups yet.")); return sec; }
     const rows = g.backups.map(b => {
       const [server, stamp] = b.id.split("/");
       const path = "/backups/" + encodeURIComponent(server) + "/" + encodeURIComponent(stamp);
@@ -290,7 +289,8 @@ function backupsPage() {
               "Delete", false, async () => { await api("DELETE", path); drawn = ""; }),
           }, "Delete")));
     });
-    return h("section", {}, head, h("table.list", {}, h("tbody", {}, ...rows)));
+    sec.body.append(h("table.list", {}, h("tbody", {}, ...rows)));
+    return sec;
   };
 
   // restore asks how to restore a backup, then starts it. canReplace says

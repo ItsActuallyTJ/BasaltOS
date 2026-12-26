@@ -177,24 +177,53 @@ function systemPage() {
   const mem = chart({ title: "Memory", unit: megabytes });
   const net = chart({ title: "Network", unit: rate, names: ["In", "Out"], least: 10 });
   const disk = chart({ title: "Disk", unit: rate, names: ["Read", "Written"], least: 100 });
-  const cores = h("div.cores"), hard = h("div"), soft = h("div"), where = h("div");
+  const threads = h("div.threads");
+  const facts = h("dl.facts"), spaceText = h("p.hint"), meterFill = h("i"), hard = h("div"), more = h("div", { hidden: true });
   const power = (action, label, text) => h("button", {
-    onclick: () => confirmBox(label + "?", text, label, false, async () => {
+    onclick: () => confirmBox(label + " the machine?", text, label, false, async () => {
       await api("POST", "/system/" + action);
       toast("Saving worlds first. This can take a minute.");
     }),
   }, label);
   // Restarting the machine and changing its network, updates and alerts are the owner's.
   const owner = atLeast("owner");
-  shell("System", h("div.serverhead", {}, h("h1", {}, "System"), owner && h("div.actions", {},
-    power("reboot", "Restart machine", "Every world is saved first. Players are disconnected, and servers that are running come back by themselves."),
-    power("poweroff", "Shut down machine", "Every world is saved first. You'll need to press the power button to turn it on again."))), err, h("div.charts", {}, cpu, mem, net, disk),
-    h("section", {}, h("h2", {}, "Processor threads"), cores),
-    h("div.columns", {}, h("section", {}, h("h2", {}, "Hardware"), hard), h("section", {}, h("h2", {}, "BasaltOS"), soft), h("section", {}, h("h2", {}, "Network"), where)),
-    owner && h("div.columns", {}, h("section.wifi", {}, h("h2", {}, "Wi-Fi"), wifiSection()), h("section", {}, h("h2", {}, "Tailscale"), tailscaleSection()),
-      h("section", {}, h("h2", {}, "Updates"), updatesSection())),
-    owner && h("section", {}, h("h2", {}, "Discord alerts"), alertsSection()),
-    owner && h("section", {}, h("h2", {}, "SFTP"), sftpSection()), owner && checklistReturn());
+
+  const space = panel("Space for worlds", h("div.meter", { role: "img" }, meterFill), spaceText);
+  const showAll = h("button.link", { type: "button", onclick: () => { more.hidden = !more.hidden; setText(showAll, more.hidden ? "Show all" : "Show less"); } }, "Show all");
+  const hardware = panel("Hardware", hard, more);
+  hardware.side(showAll);
+
+  // Connections: how the machine is reached, each a row that opens in place.
+  const pageRow = setting("This page", { label: "Copy", onclick: () => copyText(pageRow.querySelector(".value")) });
+  let nets = [];
+  const connections = rowsPanel("Connections", pageRow);
+  connections.side("How this machine is reached");
+  let updates, alerts;
+  if (owner) {
+    const wifi = setting("Wi-Fi", { label: "Choose a network", edit: wifiSection(st => { wifi.set(...wifiValue(st)); wifi.relabel(st.connected ? "Change" : "Choose a network"); wifi.action.hidden = !!st.problem; }) });
+    const sftp = setting("SFTP", { edit: sftpSection(v => sftp.set(...(v.on ? ["On, port " + v.port + (v.passwords ? ", keys or passwords" : ", keys only"), "on"] : ["Off"]))) });
+    const ts = setting("Tailscale", { label: "Set up", edit: tailscaleSection(st => {
+      const on = st.state === "connected";
+      ts.set(on ? "Connected as " + st.name : st.state === "offline" ? "Set up, not connected" : st.state === "working" ? st.working + "..." : "Off", on ? "on" : st.state === "offline" ? "warn" : "");
+      ts.relabel(on || st.state === "offline" ? "Change" : "Set up");
+    }) });
+    connections.body.append(wifi, sftp, ts);
+    updates = panel("Updates", updatesSection(u => updates.side(
+      u.state === "ready" || u.available ? chip("Update ready", "warn") : u.state === "downloading" ? chip("Downloading", "warn") : u.checked ? chip("Up to date", "on") : "")));
+    alerts = panel("Discord alerts", alertsSection(v => alerts.side(v.on ? chip("On", "on") : chip("Off"))));
+  }
+
+  shell("System", h("div.stack", {},
+    h("div.pagehead", {}, h("div", {}, h("h1", {}, "System"), facts), owner && h("div.actions", {},
+      power("reboot", "Restart", "Every world is saved first. Players are disconnected, and servers that are running come back by themselves."),
+      power("poweroff", "Shut down", "Every world is saved first. You'll need to press the power button to turn it on again."))),
+    err,
+    h("div.tiles", {}, h("div.tile", {}, cpu, threads), h("div.tile", {}, mem), h("div.tile", {}, net), h("div.tile", {}, disk)),
+    h("div.panels", {}, updates, space),
+    connections,
+    h("div.panels", {}, alerts, hardware),
+    owner && checklistReturn()));
+
   let drawn = "";
   const feed = sampleFeed("/machine");
   pollPath(feed.path, 2, (m, e) => {
@@ -206,35 +235,59 @@ function systemPage() {
     mem.update([p.memory], m.every, s.memTotalMB);
     net.update([p.netIn, p.netOut], m.every);
     disk.update([p.diskIn, p.diskOut], m.every);
-    while (cores.childElementCount > m.cores.length) cores.lastChild.remove();
+    while (threads.childElementCount > m.cores.length) threads.lastChild.remove();
     m.cores.forEach((v, i) => {
-      const c = cores.children[i] || cores.appendChild(h("div.core", {}, h("i"), h("span")));
-      c.firstChild.style.height = Math.max(2, v) + "%";
-      setText(c.lastChild, percent(v));
-      c.setAttribute("aria-label", "Thread " + (i + 1) + ": " + percent(v));
+      const c = threads.children[i] || threads.appendChild(h("span", {}, h("i")));
+      c.firstChild.style.width = Math.max(2, v) + "%";
+      c.title = "Thread " + (i + 1) + ": " + percent(v);
     });
+    threads.setAttribute("aria-label", "Threads: " + m.cores.map(percent).join(", "));
     const sig = JSON.stringify([w, s.addresses, s.address, s.diskFreeMB >> 8, Math.floor(s.uptimeSeconds / 60), m.load]);
     if (sig === drawn) return; // so text can be selected and copied
     drawn = sig;
+    const name = s.address || s.behindNAT ? "" : s.hostname + ".local";
+    facts.replaceChildren(...[["Version", s.version], ["On for", duration(s.uptimeSeconds)], ["Address", name || s.address]]
+      .filter(f => f[1]).map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v))));
+    const used = s.diskTotalMB ? 1 - s.diskFreeMB / s.diskTotalMB : 0;
+    meterFill.style.width = Math.round(used * 100) + "%";
+    meterFill.parentNode.setAttribute("aria-label", Math.round(used * 100) + "% used");
+    meterFill.style.background = s.diskFreeMB < 5120 ? "var(--rust)" : "";
+    space.side(h("span", { style: "font-family: var(--mono)" }, gb(s.diskFreeMB) + " free"));
+    setText(spaceText, "Of " + gb(s.diskTotalMB) + " on the main disk. Backups kept here count towards it.");
+    const cores = w.cores + (w.cores === 1 ? " core" : " cores") + (w.threads !== w.cores ? ", " + w.threads + " threads" : "") + (w.mhz ? ", up to " + (w.mhz / 1000).toFixed(1) + " GHz" : "");
+    const main = w.disks[0];
     hard.replaceChildren(factTable([
+      ["Processor", (w.cpu ? w.cpu + ", " : "") + cores],
+      ["Memory", gb(s.memTotalMB) + " usable"],
+      ["Disk", main && [main.model || main.name, "(" + main.kind + ", " + gb(main.sizeMB) + ")"].join(" ")],
+      ["Temperature", w.temps.slice(0, 1).map(x => x.celsius + " °C")],
+    ]));
+    more.replaceChildren(factTable([
       ["Machine", w.virtual ? (w.machine ? w.machine + " (virtual machine)" : "Virtual machine") : w.machine],
       ["Mainboard", w.board], ["Firmware", w.firmware],
-      ["Processor", w.cpu], ["Cores", w.cores + (w.cores === 1 ? " core, " : " cores, ") + w.threads + (w.threads === 1 ? " thread" : " threads") + (w.mhz ? ", up to " + (w.mhz / 1000).toFixed(1) + " GHz" : "")],
-      ["Memory", [gb(s.memTotalMB) + " usable", ...w.memory.map(x => [x.slot && x.slot + ":", gb(x.sizeMB), x.type, x.speed && x.speed + " MT/s", x.maker].filter(Boolean).join(" "))]],
-      ["Disks", w.disks.map(x => [x.model || x.name, "(" + x.kind + ", " + gb(x.sizeMB) + ")"].join(" "))],
-      ["Temperature", w.temps.map(x => x.name + " " + x.celsius + " °C")],
-    ]));
-    soft.replaceChildren(factTable([
-      ["Version", s.version], ["Based on", "Debian 13, Linux " + w.kernel], ["Java", w.java.join(" and ")],
-      ["On for", duration(s.uptimeSeconds)], ["Load", m.load.map(x => x.toFixed(2)).join(", ") + " (1, 5 and 15 min)"],
-      ["Space for worlds", gb(s.diskFreeMB) + " free of " + gb(s.diskTotalMB)],
-    ]));
-    where.replaceChildren(factTable([
-      ["This page", s.address ? "http://" + s.address : location.origin],
-      s.tlsPort && !s.address && location.protocol !== "https:" && ["Secure page", "https://" + location.hostname + (s.tlsPort === 443 ? "" : ":" + s.tlsPort) +
-        " (your browser warns the first time, because this machine made its own certificate)"],
-      ...w.networks.map(n => [n.wireless ? n.name + " (Wi-Fi)" : n.name, [...(n.up ? n.addresses : ["Not connected"]), [n.speed && (n.speed >= 1000 ? n.speed / 1000 + " Gbit/s" : n.speed + " Mbit/s"), n.mac].filter(Boolean).join(", ")]]),
-      ["Name", s.address || s.behindNAT ? "" : s.hostname + ".local"],
-    ]));
+      ["Memory", w.memory.map(x => [x.slot && x.slot + ":", gb(x.sizeMB), x.type, x.speed && x.speed + " MT/s", x.maker].filter(Boolean).join(" "))],
+      ["Disks", w.disks.length > 1 && w.disks.map(x => [x.model || x.name, "(" + x.kind + ", " + gb(x.sizeMB) + ")"].join(" "))],
+      ["Temperature", w.temps.length > 1 && w.temps.map(x => x.name + " " + x.celsius + " °C")],
+      ["Based on", "Debian 13, Linux " + w.kernel], ["Java", w.java.join(" and ")],
+      ["Load", m.load.map(x => x.toFixed(2)).join(", ") + " (1, 5 and 15 min)"],
+    ].filter(r => r[1])));
+    const secure = s.tlsPort && !s.address && location.protocol !== "https:" ? " and https://" + location.hostname + (s.tlsPort === 443 ? "" : ":" + s.tlsPort) : "";
+    pageRow.set((s.address ? "http://" + s.address : location.origin) + secure);
+    nets.forEach(r => r.remove());
+    nets = w.networks.map(n => {
+      const row = setting(n.wireless ? "Wi-Fi adapter" + (w.networks.filter(x => x.wireless).length > 1 ? " " + n.name : "")
+        : "Cable" + (w.networks.filter(x => !x.wireless).length > 1 ? " " + n.name : ""));
+      const speed = n.speed && (n.speed >= 1000 ? n.speed / 1000 + " Gbit/s" : n.speed + " Mbit/s");
+      row.set(n.up ? [n.addresses.join(", "), speed].filter(Boolean).join(", ") : "Not connected");
+      return row;
+    });
+    pageRow.after(...nets);
   });
+}
+
+// wifiValue is what the Wi-Fi row says about the state wifiSection sees.
+function wifiValue(st) {
+  if (st.problem) return [st.problem.replace(/\.$/, "")];
+  if (st.joining) return ["Joining " + st.joining + "...", "warn"];
+  return st.connected ? ["Connected to " + st.connected, "on"] : ["Not connected"];
 }
