@@ -346,3 +346,22 @@ func TestAddonUpdatesOutage(t *testing.T) {
 		t.Errorf("updated without Modrinth: %d %s", w.Code, w.Body)
 	}
 }
+
+// When one jar can't go in, the page hears which ones already did (#145).
+func TestAddonUpdateSaysWhatWentInBeforeAFailure(t *testing.T) {
+	a, h, ck, dir, _, _ := updatesApp(t)
+	// Something stands where the new Map jar goes, so it can't be written.
+	os.MkdirAll(filepath.Join(dir, "plugins", "Map-2.0.jar", "in-the-way"), 0o755)
+	w := call(h, "POST", "/api/servers/s/addons/update", `{"files":["Map-1.0.jar","Off-1.jar"]}`, ck)
+	body := w.Body.String()
+	if w.Code != 409 || !strings.Contains(body, "Map-2.0.jar couldn't be put in place") || !strings.Contains(body, "already put in: ") || !strings.Contains(body, "Lib.jar") || !strings.Contains(body, "Backups page") {
+		t.Errorf("%d %s", w.Code, body)
+	}
+	l := a.mgr.get("s")
+	l.mu.Lock()
+	console := strings.Join(l.lines, "\n")
+	l.mu.Unlock()
+	if !strings.Contains(console, "Lib.jar") {
+		t.Errorf("console: %s", console)
+	}
+}
