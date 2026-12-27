@@ -219,9 +219,9 @@ function systemPage() {
       power("poweroff", "Shut down", "Every world is saved first. You'll need to press the power button to turn it on again."))),
     err,
     h("div.tiles", {}, h("div.tile", {}, cpu, threads), h("div.tile", {}, mem), h("div.tile", {}, net), h("div.tile", {}, disk)),
-    h("div.panels", {}, updates, space),
-    connections,
-    h("div.panels", {}, alerts, hardware),
+    // Two columns of panels, each as tall as its own content: Connections
+    // is a short list and needs no more than half the page.
+    h("div.panelcols", {}, h("div", {}, updates, connections), h("div", {}, space, alerts, hardware)),
     owner && checklistReturn()));
 
   let drawn = "";
