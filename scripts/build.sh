@@ -28,6 +28,10 @@ mkosi=${MKOSI:-$PWD/.tools/mkosi/bin/mkosi}
 if [[ ! -x $mkosi ]]; then
   git clone --quiet --depth 1 --branch "$MKOSI_VERSION" -c advice.detachedHead=false https://github.com/systemd/mkosi .tools/mkosi
 fi
+# Go comes from go.dev, pinned and checked, not from Debian: the image builds
+# without a network, and Debian's Go is older than what should ship.
+scripts/go-toolchain.sh
+
 sudo=()
 [[ $EUID == 0 ]] || sudo=(sudo)
 mkdir -p build/packages

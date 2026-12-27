@@ -31,6 +31,12 @@ Use the quickest one that covers the change.
   in `src/vendor` for SFTP, because SSH is not something to write ourselves.
   Add nothing else without asking TJ. No npm, no build step for the web. The
   image build runs without any network access.
+- **Everything ships with one pinned Go**, fetched by `scripts/go-toolchain.sh`
+  from go.dev and checked against its published checksum before the build,
+  never Debian's. The `go` line in `src/go.mod` names the same version, so
+  tests use what ships. govulncheck runs on every pull request and weekly
+  (`vulncheck.yml`); when it finds something, move Go or the SSH package
+  forward and release.
 - **The control service runs as root, and a server's folder is hostile.** A
   plugin can plant links or pipes there at any moment. Reach it only through
   `ServerFiles` in `files.go` (`os.Root`), never with plain `os` calls. The one

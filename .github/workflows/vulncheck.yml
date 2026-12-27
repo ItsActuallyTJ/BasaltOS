@@ -1,0 +1,26 @@
+name: Vulnerabilities
+
+# New vulnerabilities in Go and its packages are published without any change
+# here, so main is checked weekly as well as on every pull request (test.yml).
+# A failure means a fixed Go release or package is out: move to it
+# (scripts/go-toolchain.sh and src/go.mod), then release.
+on:
+  schedule:
+    - cron: "17 14 * * 1" # Mondays
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  govulncheck:
+    name: Known vulnerabilities
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: src/go.mod
+          cache: false
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+        working-directory: src
