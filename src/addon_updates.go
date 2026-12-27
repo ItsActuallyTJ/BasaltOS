@@ -416,7 +416,7 @@ func (a *App) updateAddons(ctx context.Context, id string, files []string) (*Upd
 			err = m.addAddon(a.store.server(id), r.file, r.jar, r.version.Project)
 		}
 		if err != nil {
-			return res, fmt.Errorf("%s couldn't be put in place: %s", r.file, err)
+			return res, partialUpdate(l, k.Word, res, r.file, err)
 		}
 		if isUpdate {
 			res.Updated = append(res.Updated, r.file)
@@ -429,6 +429,22 @@ func (a *App) updateAddons(ctx context.Context, id string, files []string) (*Upd
 	l.mu.Unlock()
 	l.addLine(fmt.Sprintf("[BasaltOS] Updated %d %s(s) from Modrinth", len(res.Updated), k.Word))
 	return res, nil
+}
+
+// partialUpdate says what changed before one jar failed, since those before
+// it are already in place (#145): the person needs to know what to check,
+// that a running server wants a restart, and where the backup is.
+func partialUpdate(l *Live, word string, res *UpdateResult, file string, err error) error {
+	msg := fmt.Sprintf("%s couldn't be put in place: %s.", file, strings.TrimSuffix(err.Error(), "."))
+	if done := append(append([]string{}, res.Updated...), res.Added...); len(done) > 0 {
+		msg += " These were already put in: " + strings.Join(done, ", ") + "."
+		if l.state().alive() {
+			msg += " Restart the server to use them."
+		}
+	}
+	msg += " The backup made just before is on the Backups page, to go back to."
+	l.addLine("[BasaltOS] " + msg)
+	return errors.New(msg)
 }
 
 // updatableNow refuses while the game is reading its jars or BasaltOS is

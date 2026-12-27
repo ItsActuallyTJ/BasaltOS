@@ -160,7 +160,9 @@ function addonsTab(body, server) {
     "BasaltOS backs up the server first. Then it puts in " + what + " from Modrinth, with anything " + (files.length === 1 ? "it needs" : "they need") +
     ". To go back, restore that backup on the Backups page. A running server keeps the old " + (files.length === 1 ? "version" : "versions") + " until it restarts.",
     "Back up and update", false, async () => {
-      const r = await api("POST", path + "/update", { files });
+      // A failure partway leaves some updated, so the list is redrawn either way.
+      let r;
+      try { r = await api("POST", path + "/update", { files }); } catch (e) { load(); throw e; }
       const n = r.updated.length, extra = r.added.length;
       toast((n === 1 ? "Updated " + nameOf(files[0]) : "Updated " + plural(n, word)) +
         (extra ? ", and added " + plural(extra, word) + (n === 1 ? " it needs" : " they need") : "") + "." +
