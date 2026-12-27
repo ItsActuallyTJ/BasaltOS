@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -473,4 +474,32 @@ func TestDownloadTakesTheNewest(t *testing.T) {
 			t.Fatalf("after withdrawing: %+v", v)
 		}
 	})
+}
+
+// An update for machines of another kind is refused, even signed, and its
+// description has its own name so boxes from earlier releases never look at
+// it (#44).
+func TestUpdateIsForThisArchitecture(t *testing.T) {
+	pub, priv := testKey(t)
+	m := UpdateManifest{Version: "0.8.0", Image: fileFor("i.zst", []byte("image")), Raw: fileFor("", []byte("raw")), Updater: fileFor("u.efi", []byte("updater"))}
+	other := "arm64"
+	if runtime.GOARCH == "arm64" {
+		other = "amd64"
+	}
+	m.Arch = other
+	body, sig := signManifest(priv, m)
+	if _, err := verifyManifest(pub, body, sig); err == nil || !strings.Contains(err.Error(), other) {
+		t.Errorf("an update for %s machines: %v", other, err)
+	}
+	m.Arch = runtime.GOARCH
+	body, sig = signManifest(priv, m)
+	if _, err := verifyManifest(pub, body, sig); err != nil {
+		t.Errorf("one for this machine: %v", err)
+	}
+	if a, b := manifestFor("amd64"); a != manifestName || b != signatureName {
+		t.Errorf("amd64 names changed: %s %s", a, b)
+	}
+	if a, _ := manifestFor("arm64"); a != "basaltos-update-arm64.json" {
+		t.Errorf("arm64: %s", a)
+	}
 }

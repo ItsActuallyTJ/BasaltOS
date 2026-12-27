@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -281,14 +282,15 @@ func (u *Updates) fetchManifest(ctx context.Context, r *ghRelease) (*foundUpdate
 	for _, a := range r.Assets {
 		f.urls[a.Name] = a.URL
 	}
-	if f.urls[manifestName] == "" || f.urls[signatureName] == "" {
+	mName, sName := manifestFor(runtime.GOARCH)
+	if f.urls[mName] == "" || f.urls[sName] == "" {
 		return nil, fmt.Errorf("release %s can't be installed over the network. Update from a USB stick", r.Tag)
 	}
 	var err error
-	if f.body, err = u.get(ctx, f.urls[manifestName], 64<<10); err != nil {
+	if f.body, err = u.get(ctx, f.urls[mName], 64<<10); err != nil {
 		return nil, err
 	}
-	if f.sig, err = u.get(ctx, f.urls[signatureName], 4<<10); err != nil {
+	if f.sig, err = u.get(ctx, f.urls[sName], 4<<10); err != nil {
 		return nil, err
 	}
 	if f.m, err = verifyManifest(u.pub, f.body, f.sig); err != nil {
