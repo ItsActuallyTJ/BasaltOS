@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/x509"
@@ -14,6 +15,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 )
@@ -29,6 +31,18 @@ const (
 	signatureName = "basaltos-update.json.sig"
 )
 
+// Machines of another architecture, such as a Raspberry Pi (#44), will
+// need their own image. Their description goes under its own name, so a box
+// from any release, which looks only for the names above, never sees it;
+// and the description says which architecture it is for, so a box refuses
+// one for another. Releases so far are for amd64 and don't say.
+func manifestFor(arch string) (manifest, signature string) {
+	if arch == "amd64" {
+		return manifestName, signatureName
+	}
+	return "basaltos-update-" + arch + ".json", "basaltos-update-" + arch + ".json.sig"
+}
+
 type UpdateFile struct {
 	Name   string `json:"name"`
 	Size   int64  `json:"size"`
@@ -37,9 +51,10 @@ type UpdateFile struct {
 
 type UpdateManifest struct {
 	Version string     `json:"version"`
-	Image   UpdateFile `json:"image"`   // the system image, compressed with zstd
-	Raw     UpdateFile `json:"raw"`     // what the image unpacks to; Name unused
-	Updater UpdateFile `json:"updater"` // a UKI that boots into the updater
+	Arch    string     `json:"arch,omitempty"` // Go's name for it; empty means amd64
+	Image   UpdateFile `json:"image"`          // the system image, compressed with zstd
+	Raw     UpdateFile `json:"raw"`            // what the image unpacks to; Name unused
+	Updater UpdateFile `json:"updater"`        // a UKI that boots into the updater
 }
 
 func parsePublicKey(p string) (ed25519.PublicKey, error) {
@@ -76,6 +91,9 @@ func verifyManifest(pub ed25519.PublicKey, body, sig []byte) (*UpdateManifest, e
 		if n != filepath.Base(n) || strings.HasPrefix(n, ".") {
 			return nil, errors.New("the update names a file oddly")
 		}
+	}
+	if arch := cmp.Or(m.Arch, "amd64"); arch != runtime.GOARCH {
+		return nil, fmt.Errorf("this update is for %s machines, not this one", arch)
 	}
 	return &m, nil
 }
@@ -154,6 +172,7 @@ func runUpdateSign(args []string) error {
 	raw := fs.String("raw", "", "the system image before compression")
 	updater := fs.String("updater", "", "the updater UKI")
 	out := fs.String("out", ".", "where to write the manifest and signature")
+	arch := fs.String("arch", "amd64", "the machines the image is for, as Go names them")
 	_ = fs.Parse(args)
 	if *ver == "" || *image == "" || *raw == "" || *updater == "" {
 		return errors.New("usage: basalt update-sign -version V -image F.zst -raw F.raw -updater F.efi [-out DIR]")
@@ -178,6 +197,9 @@ func runUpdateSign(args []string) error {
 		return errors.New("BASALT_UPDATE_KEY doesn't match the public key in src/update_key.go")
 	}
 	m := UpdateManifest{Version: *ver}
+	if *arch != "amd64" {
+		m.Arch = *arch // amd64 leaves it out, as every release before did
+	}
 	for _, f := range []struct {
 		path string
 		into *UpdateFile
@@ -188,10 +210,11 @@ func runUpdateSign(args []string) error {
 	}
 	m.Raw.Name = ""
 	body, sig := signManifest(priv, m)
-	if err := os.WriteFile(filepath.Join(*out, manifestName), body, 0o644); err != nil {
+	mName, sName := manifestFor(*arch)
+	if err := os.WriteFile(filepath.Join(*out, mName), body, 0o644); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(*out, signatureName), sig, 0o644)
+	return os.WriteFile(filepath.Join(*out, sName), sig, 0o644)
 }
 
 func signManifest(priv ed25519.PrivateKey, m UpdateManifest) (body, sig []byte) {

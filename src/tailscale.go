@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -289,8 +290,9 @@ func (t *Tailscale) install(ctx context.Context) error {
 	}
 	err = json.NewDecoder(io.LimitReader(r, 1<<20)).Decode(&index)
 	r.Close()
-	name := index.Tarballs["amd64"]
-	if err != nil || !regexp.MustCompile(`^tailscale_[0-9.]+_amd64\.tgz$`).MatchString(name) {
+	// Tailscale names architectures as Go does.
+	name := index.Tarballs[runtime.GOARCH]
+	if err != nil || !regexp.MustCompile(`^tailscale_[0-9.]+_`+runtime.GOARCH+`\.tgz$`).MatchString(name) {
 		return errors.New("the list of downloads didn't make sense")
 	}
 	r, err = t.fetch(ctx, tailscaleIndex+name+".sha256")
