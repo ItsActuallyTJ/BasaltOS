@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -293,5 +294,36 @@ func TestSFTPKeepsListeningAfterAnError(t *testing.T) {
 	buf := make([]byte, 8)
 	if _, err := io.ReadFull(client, buf); err != nil || string(buf[:4]) != "SSH-" {
 		t.Fatalf("got %q, %v", buf, err)
+	}
+}
+
+// Checking access on each request copies only ids, not every server's
+// settings (#147): with 5 servers of 60 add-ons, a full copy was about 1,700
+// allocations.
+func TestSFTPAccessCheckIsCheap(t *testing.T) {
+	r := newSFTPRig(t)
+	r.a.store.update(func(s *Settings) {
+		for i := range 5 {
+			c := &ServerConfig{ID: fmt.Sprintf("srv%d", i), Name: "S", Kind: "paper", Addons: map[string]string{}}
+			for j := range 60 {
+				c.Addons[fmt.Sprintf("plugin-%d.jar", j)] = "project1"
+			}
+			s.Servers = append(s.Servers, c)
+		}
+	})
+	x := &appAccess{a: r.a, id: r.a.store.view().People[0].ID}
+	ids, ok := x.servers()
+	if !ok || len(ids) != 6 {
+		t.Fatalf("ids %v", ids)
+	}
+	if n := testing.AllocsPerRun(20, func() { x.servers() }); n > 100 {
+		t.Errorf("%v allocations for one check", n)
+	}
+	os.MkdirAll(r.a.cfg.serverDir("srv3"), 0o755)
+	if _, err := x.open("srv3"); err != nil {
+		t.Error(err)
+	}
+	if _, err := x.open("nope"); err != errSFTPDenied {
+		t.Errorf("an unknown server: %v", err)
 	}
 }
