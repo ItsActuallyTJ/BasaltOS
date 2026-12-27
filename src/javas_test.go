@@ -107,7 +107,8 @@ func TestJavaIsDownloadedOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if major != 8 || bin != filepath.Join(cfg.DataDir, "java", "8", "bin", "java") {
+	home8 := filepath.Join(cfg.DataDir, "java", "8-"+sumOf(archive)[:12])
+	if major != 8 || bin != filepath.Join(home8, "bin", "java") {
 		t.Fatalf("got %s, Java %d", bin, major)
 	}
 	if i, err := os.Stat(bin); err != nil || i.Mode().Perm() != 0o755 {
@@ -115,7 +116,7 @@ func TestJavaIsDownloadedOnce(t *testing.T) {
 	}
 	// Links become copies of the file they point at, so none is left to follow.
 	for _, n := range []string{"same", "chain"} {
-		p := filepath.Join(cfg.DataDir, "java", "8", "lib", n)
+		p := filepath.Join(home8, "lib", n)
 		if b, err := os.ReadFile(p); err != nil || string(b) != "classes" {
 			t.Errorf("%s: %q %v", n, b, err)
 		}
@@ -123,10 +124,10 @@ func TestJavaIsDownloadedOnce(t *testing.T) {
 			t.Errorf("%s is %v", n, i)
 		}
 	}
-	if b, err := os.ReadFile(filepath.Join(cfg.DataDir, "java", "8", "x", "esc")); err != nil || string(b) != "stays inside" {
+	if b, err := os.ReadFile(filepath.Join(home8, "x", "esc")); err != nil || string(b) != "stays inside" {
 		t.Errorf("x/esc: %q %v", b, err)
 	}
-	for _, bad := range []string{filepath.Join(cfg.DataDir, "java", "8", "lib", "away"), filepath.Join(cfg.DataDir, "outside"), filepath.Join(cfg.DataDir, "java", "outside")} {
+	for _, bad := range []string{filepath.Join(home8, "lib", "away"), filepath.Join(cfg.DataDir, "outside"), filepath.Join(cfg.DataDir, "java", "outside")} {
 		if _, err := os.Lstat(bad); err == nil {
 			t.Errorf("%s was unpacked", bad)
 		}
@@ -178,7 +179,7 @@ func TestJavaDownloadsThatAreWrong(t *testing.T) {
 			if _, _, err := m.javaFor(context.Background(), 16, func(string) {}); err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("got %v, want %q", err, c.want)
 			}
-			if _, err := os.Stat(filepath.Join(cfg.DataDir, "java", "17")); err == nil {
+			if got, _ := filepath.Glob(filepath.Join(cfg.DataDir, "java", "17*")); len(got) != 0 {
 				t.Error("a bad download was kept")
 			}
 			if len(m.javaList()) != 0 {
@@ -206,5 +207,97 @@ func TestSandboxSeesOnlyItsJava(t *testing.T) {
 	}
 	if got := loaders["forge"].ready(&ServerConfig{Version: "1.20.1", Loader: "47.3.0"}); !strings.HasSuffix(got, "unix_args.txt") {
 		t.Errorf("new Forge waits for %s", got)
+	}
+}
+
+// A newer build of a downloaded Java replaces the old one for the next
+// start, and the old folder stays until the server running from it stops
+// (#140).
+func TestDownloadedJavaIsKeptUpToDate(t *testing.T) {
+	cfg := Config{DataDir: t.TempDir()}
+	m := &Manager{cfg: cfg, javas: map[int]string{21: "/usr/lib/jvm/21/bin/java"}}
+	build := func(rel string) []byte {
+		return makeTarGz(t, tarEntry{name: rel + "-jre/release", body: "JAVA_VERSION=\"1.8.0_" + rel[len(rel)-3:] + "\"\n"},
+			tarEntry{name: rel + "-jre/bin/java", body: "#!/bin/sh\n", mode: 0o755})
+	}
+	var release string
+	var archive []byte
+	down := false
+	offer := func(rel string) { release, archive = rel, build(rel) }
+	old := httpClient.Transport
+	t.Cleanup(func() { httpClient.Transport = old })
+	httpClient.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		if down || r.URL.Host != "api.adoptium.net" {
+			return nil, errors.New("unreachable")
+		}
+		var a adoptiumAsset
+		a.ReleaseName = release
+		a.Binary.Package.Link = "https://github.com/adoptium/x/" + release + ".tar.gz"
+		a.Binary.Package.Checksum = sumOf(archive)
+		a.Binary.Package.Size = int64(len(archive))
+		a.Binary.Package.Name = release + ".tar.gz"
+		b, _ := json.Marshal([]adoptiumAsset{a})
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(b)), Header: http.Header{}}, nil
+	})
+	m.fetch = func(ctx context.Context, a *Artifact, path string, progress func(done, total int64)) error {
+		if sumOf(archive) != a.SHA256 {
+			return errors.New("checksum mismatch")
+		}
+		return os.WriteFile(path, archive, 0o644)
+	}
+
+	offer("jdk8u412-b08")
+	running, _, err := m.javaFor(context.Background(), 8, func(string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldHome := filepath.Dir(filepath.Dir(running))
+	if filepath.Base(oldHome) != "8-jdk8u412-b08" {
+		t.Fatalf("first build in %s", oldHome)
+	}
+
+	// Nothing newer: nothing changes. Adoptium down: nothing changes either.
+	m.refreshJavas(context.Background())
+	down = true
+	offer("jdk8u422-b05")
+	m.refreshJavas(context.Background())
+	if m.javaList()[8] != running {
+		t.Fatal("a check that failed changed the Java")
+	}
+
+	// A newer build: the next start gets it, the running server keeps its own.
+	down = false
+	m.refreshJavas(context.Background())
+	next, _, _ := m.javaFor(context.Background(), 8, func(string) {})
+	if filepath.Base(filepath.Dir(filepath.Dir(next))) != "8-jdk8u422-b05" {
+		t.Fatalf("after the update a start gets %s", next)
+	}
+	if _, err := os.Stat(running); err != nil {
+		t.Fatal("the Java a running server uses was removed")
+	}
+	if got := installedJavas(cfg)[8]; got != next {
+		t.Errorf("after a restart the box would use %s", got)
+	}
+	// Once that server stops, its old folder goes.
+	m.doneJava(running)
+	if _, err := os.Stat(oldHome); err == nil {
+		t.Error("the old build stayed after nothing used it")
+	}
+	m.doneJava(next)
+	if _, err := os.Stat(next); err != nil {
+		t.Error("the current build was removed when its server stopped")
+	}
+}
+
+// A box from 0.7.0 has its Java in a folder named just "8"; it's still used
+// until a newer build comes.
+func TestJavaFolderFromBefore(t *testing.T) {
+	cfg := Config{DataDir: t.TempDir()}
+	home := filepath.Join(javaDir(cfg), "8")
+	os.MkdirAll(filepath.Join(home, "bin"), 0o755)
+	os.WriteFile(filepath.Join(home, "release"), []byte("JAVA_VERSION=\"1.8.0_412\"\n"), 0o644)
+	os.WriteFile(filepath.Join(home, "bin", "java"), []byte("x"), 0o755)
+	if got := installedJavas(cfg)[8]; got != filepath.Join(home, "bin", "java") {
+		t.Errorf("got %q", got)
 	}
 }
