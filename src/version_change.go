@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"strings"
 	"time"
 )
@@ -99,4 +100,20 @@ func (b *Backups) change(id, ver string, art *Artifact) error {
 	}, func(c *ServerConfig) {
 		c.Version, c.Loader, c.Previous = ver, art.Loader, &before
 	})
+}
+
+func (a *App) versionRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/servers/{id}/version", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct {
+			Version string `json:"version"`
+		}
+		if !readBody(w, r, &req) {
+			return
+		}
+		if err := a.backups.changeVersion(s.ID, req.Version); err != nil {
+			replyErr(w, 409, err)
+			return
+		}
+		reply(w, 202, map[string]bool{"ok": true})
+	}))
 }

@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -350,4 +351,22 @@ func (s *Schedule) check() {
 			s.note(r.server, "[BasaltOS] The scheduled "+what+" couldn't be sent: "+err.Error())
 		}
 	}
+}
+
+func (a *App) scheduleRoutes(mux *http.ServeMux) {
+	// The whole list at once, so the page never has to merge.
+	mux.HandleFunc("PUT /api/servers/{id}/schedule", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct {
+			Items []ScheduledItem `json:"items"`
+		}
+		if !readBody(w, r, &req) {
+			return
+		}
+		items, err := a.mgr.setSchedule(s.ID, req.Items)
+		if err != nil {
+			replyErr(w, 400, err)
+			return
+		}
+		reply(w, 200, map[string]any{"items": items})
+	}))
 }

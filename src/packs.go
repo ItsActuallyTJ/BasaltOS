@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path"
 	"path/filepath"
@@ -474,3 +475,15 @@ func writePackFile(root *os.Root, rel string, e *zip.File) error {
 }
 
 func (pk *pack) remove() { os.Remove(pk.file) }
+
+func (a *App) packRoutes(mux *http.ServeMux) {
+	// A modpack's server files, read before the server is created.
+	mux.HandleFunc("POST /api/packs", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		info, err := a.mgr.packs.add(http.MaxBytesReader(w, r.Body, maxPackSize+1), r.URL.Query().Get("name"))
+		if err != nil {
+			replyErr(w, 400, err)
+			return
+		}
+		reply(w, 200, info)
+	}))
+}

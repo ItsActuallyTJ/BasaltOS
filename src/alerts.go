@@ -333,3 +333,21 @@ func (a *Alerts) checkDisk() {
 // anchored to the start, or a chat message ending in "]: Bob joined the
 // game" would pass.
 var joinLine = regexp.MustCompile(`^\[[^\]]{0,40}\](?: \[[^\]]{0,80}\])*: ([A-Za-z0-9_]{1,16}) (joined|left) the game$`)
+
+func (a *App) alertRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/alerts", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, a.mgr.alerts.view())
+	}))
+	mux.HandleFunc("PUT /api/alerts", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		var req AlertRequest
+		if readBody(w, r, &req) {
+			done(w, a.mgr.alerts.setup(req))
+		}
+	}))
+	mux.HandleFunc("DELETE /api/alerts", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		done(w, a.mgr.alerts.off())
+	}))
+	mux.HandleFunc("POST /api/alerts/test", a.protect(func(w http.ResponseWriter, r *http.Request) {
+		done(w, a.mgr.alerts.test(r.Context()))
+	}))
+}

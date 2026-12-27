@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"strings"
 	"sync"
@@ -246,4 +247,21 @@ func (r *Restarts) restart(id string) {
 		l.addLine("[BasaltOS] The daily restart couldn't start it again: " + err.Error())
 		l.set(Stopped, "The daily restart couldn't start it again: "+err.Error())
 	}
+}
+
+func (a *App) restartRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("PUT /api/servers/{id}/restarts", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct {
+			CrashRestart bool   `json:"crashRestart"`
+			RestartAt    string `json:"restartAt"`
+		}
+		if !readBody(w, r, &req) {
+			return
+		}
+		if err := a.mgr.setRestarts(s.ID, req.CrashRestart, req.RestartAt); err != nil {
+			replyErr(w, 400, err)
+			return
+		}
+		reply(w, 200, map[string]bool{"ok": true})
+	}))
 }
