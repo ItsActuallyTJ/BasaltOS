@@ -504,7 +504,10 @@ func (a *App) sftpRoutes(mux *http.ServeMux) {
 			replyErr(w, 403, errors.New("Sign in again."))
 			return
 		}
-		reply(w, 200, map[string]any{"keys": keyViews(u), "allowed": a.sftp.mayUse(u)})
+		// Whether SFTP is on, and its port, so the Account page can show the
+		// command to sign in, or say an owner has to turn it on first.
+		st := readSetting(a.store, func(s *Settings) SFTPSettings { return s.SFTP })
+		reply(w, 200, map[string]any{"keys": keyViews(u), "allowed": a.sftp.mayUse(u), "on": st.On, "port": sftpPort, "fingerprint": a.sftp.fingerprint()})
 	}))
 	mux.HandleFunc("POST /api/account/keys", a.protect(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

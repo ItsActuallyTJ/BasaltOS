@@ -480,3 +480,10 @@ form.page > p.error:empty { display: none; }
 code.secret { display: block; font: 700 1rem var(--mono); letter-spacing: .06em; overflow-wrap: anywhere; user-select: all; }
 input.code { font: 700 1.1rem var(--mono); letter-spacing: .12em; max-width: 14rem; }
 pre.recovery { font: 700 1rem var(--mono); line-height: 1.6; columns: 2; column-gap: 2rem; margin: .4rem 0 0; user-select: all; }
+
+/* The SFTP command on the Account page: one line to copy, wrapping on a phone. */
+.cmdrow { display: flex; flex-wrap: wrap; gap: .5rem .8rem; align-items: center; }
+code.cmd { flex: 1 1 16rem; min-width: 0; padding: .55rem .7rem; background: var(--rock); color: var(--fog); border-radius: 3px; overflow-wrap: anywhere; font: .92rem var(--mono); }
+.sftphow > p:first-child { margin-top: 0; }
+.sftphow p { overflow-wrap: anywhere; }
+p.notice { color: var(--lichen-deep); font-weight: 700; }
