@@ -15,9 +15,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"path"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // The GeyserMC projects on Modrinth, by id, which the Mods tab also uses.
@@ -216,4 +218,18 @@ func (m *Manager) geyserSettings(s *ServerConfig, defaults string) error {
 		}
 	}
 	return f.save(p, strings.NewReader(now), 1<<20)
+}
+
+func (a *App) bedrockRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("PUT /api/servers/{id}/bedrock", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct {
+			On bool `json:"on"`
+		}
+		if !readBody(w, r, &req) {
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+		defer cancel()
+		done(w, a.mgr.setBedrock(ctx, s.ID, req.On))
+	}))
 }

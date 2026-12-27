@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"path"
 	"strings"
@@ -232,4 +233,21 @@ func (b *Backups) applyPack(id string, pk *pack, art *Artifact) error {
 			files, info.Created.In(b.zone()).Format("Jan 2, 15:04")))
 	}
 	return err
+}
+
+func (a *App) packUpdateRoutes(mux *http.ServeMux) {
+	// A modpack's new server files, uploaded to /api/packs first.
+	mux.HandleFunc("POST /api/servers/{id}/pack", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
+		var req struct {
+			Pack string `json:"pack"`
+		}
+		if !readBody(w, r, &req) {
+			return
+		}
+		if err := a.backups.updatePack(s.ID, req.Pack); err != nil {
+			replyErr(w, 409, err)
+			return
+		}
+		reply(w, 202, map[string]bool{"ok": true})
+	}))
 }
