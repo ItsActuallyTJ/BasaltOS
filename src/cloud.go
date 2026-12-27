@@ -378,8 +378,15 @@ func (b *Backups) cloudSyncLocked() {
 			problems = append(problems, fmt.Sprintf("%s's newest backup (%s) doesn't fit under your cloud limit of %s next to the other servers' copies, so it wasn't uploaded. Raise the limit or turn off another server's cloud copy.", s.Name, sizeText(size), sizeText(limit)))
 			continue
 		}
-		if err := b.makeCloudRoom(ctx, c, copies, s.ID, size, limit); err != nil {
-			problems = append(problems, fmt.Sprintf("%s wasn't uploaded: there was no room, and old copies couldn't be removed (%s).", s.Name, strings.TrimSuffix(err.Error(), ".")))
+		// This server's own newest copy stays until the new one is safely
+		// up, so both have to fit for a moment (#141). If they don't, the old
+		// one is kept rather than risking having none.
+		if own := newestCopies(copies)[s.ID]; own != nil && need+own.size > limit {
+			problems = append(problems, fmt.Sprintf("%s's new backup wasn't uploaded: it and the copy already in the cloud don't both fit under your limit of %s, and the old copy is kept until a new one is safely up. A limit of %s would be enough.", s.Name, sizeText(limit), roundUpGB(need+own.size)))
+			continue
+		}
+		if err := b.makeCloudRoom(ctx, c, copies, size, limit); err != nil {
+			problems = append(problems, fmt.Sprintf("%s wasn't uploaded: %s.", s.Name, strings.TrimSuffix(err.Error(), ".")))
 			continue
 		}
 		if err := b.upload(ctx, c, sec.Key, base, s, newest, archive, info.Size(), desc); err != nil {
@@ -450,31 +457,20 @@ func (b *Backups) upload(ctx context.Context, c *S3, key []byte, base string, s 
 
 // makeCloudRoom deletes old copies until one of size more fits under the
 // limit, before it's uploaded: a storage service with a hard cap would
-// refuse an upload that goes over, every time. Other servers' newest copies
-// always stay. This server's newest goes last, only when nothing else makes
-// room, since the new copy replaces it. If the upload then fails, the local
-// backups are still there and the next sync tries again.
-func (b *Backups) makeCloudRoom(ctx context.Context, c *S3, copies map[string]*cloudCopy, server string, size, limit int64) error {
-	used := b.trimCloud(ctx, c, copies, limit-size)
-	if used+size <= limit {
-		return nil
-	}
-	for k, cc := range copies {
-		if cc.server != server {
-			continue
-		}
-		for _, key := range cc.keys {
-			if err := c.Delete(ctx, key); err != nil {
-				return err
-			}
-		}
-		used -= cc.size
-		delete(copies, k)
-	}
-	if used+size > limit {
-		return errors.New("the other servers' copies take the room")
+// refuse an upload that goes over, every time. Every server's newest copy
+// stays, this one's too, so a failed upload never leaves it with none. The
+// caller has checked they all fit; this only fails if old copies couldn't
+// be removed.
+func (b *Backups) makeCloudRoom(ctx context.Context, c *S3, copies map[string]*cloudCopy, size, limit int64) error {
+	if used := b.trimCloud(ctx, c, copies, limit-size); used+size > limit {
+		return errors.New("there was no room, and old copies couldn't be removed")
 	}
 	return nil
+}
+
+// roundUpGB is a limit to suggest: whole gigabytes, at least one.
+func roundUpGB(n int64) string {
+	return fmt.Sprintf("%d GB", max((n+1e9-1)/1e9, 1))
 }
 
 // newestCopies is the newest whole copy of each server in the bucket.
