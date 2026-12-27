@@ -207,21 +207,35 @@ func TestCloudStaysUnderTheLimit(t *testing.T) {
 	if _, ok := f.objects[base+"s/20200101T000000.000Z"+sealedTar]; ok {
 		t.Error("a piece of a cut-off upload was kept")
 	}
-	// The next backup takes its place, as both don't fit.
+	if v := a.backups.view().Cloud; v.Problem != "" || v.UsedMB > 1 {
+		t.Errorf("view: %+v", v)
+	}
+	// The next backup doesn't fit beside it, so the copy already up stays
+	// and the page says what limit would do (#141).
 	os.WriteFile(world, randomBytes(600_000), 0o644)
 	a.backups.now = func() time.Time { return time.Now().Add(2 * time.Second) }
 	second, _ := a.backups.backup("s", "manual")
 	syncNow(a)
-	if count("s") != 1 || f.objects[base+"s/"+second.Created.Format(stampLayout)+sealedJSON] == nil || f.objects[base+"s/"+first.Created.Format(stampLayout)+sealedTar] != nil {
-		t.Errorf("after the second upload: %d copies", count("s"))
+	if count("s") != 1 || f.objects[base+"s/"+first.Created.Format(stampLayout)+sealedJSON] == nil || f.objects[base+"s/"+second.Created.Format(stampLayout)+sealedTar] != nil {
+		t.Errorf("after the second backup: %d copies", count("s"))
 	}
-	if v := a.backups.view().Cloud; v.Problem != "" || v.UsedMB > 1 {
-		t.Errorf("view: %+v", v)
+	if p := a.backups.view().Cloud.Problem; !strings.Contains(p, "old copy is kept") || !strings.Contains(p, "A limit of 1 GB would be enough") {
+		t.Errorf("problem: %q", p)
 	}
 	// Room was made before each upload, so the bucket never went over (#104).
 	if f.peak > 1_000_000 {
 		t.Errorf("the bucket held %d bytes at one point, over the 1 MB limit", f.peak)
 	}
+	// With room for both, the new one goes up beside it.
+	a.store.update(func(s *Settings) { s.Cloud.CapMB = 2 })
+	syncNow(a)
+	if count("s") != 2 || f.objects[base+"s/"+second.Created.Format(stampLayout)+sealedJSON] == nil {
+		t.Errorf("with room for both: %d copies", count("s"))
+	}
+	if p := a.backups.view().Cloud.Problem; p != "" {
+		t.Errorf("problem: %q", p)
+	}
+	a.store.update(func(s *Settings) { s.Cloud.CapMB = 1 })
 
 	// A second server that doesn't fit next to the first is reported, not uploaded.
 	addServer(t, a, "t", randomBytes(600_000))
@@ -273,6 +287,39 @@ func TestCloudProblemsAreShown(t *testing.T) {
 	os.Remove(a.backups.secretsPath())
 	syncNow(a)
 	if p := a.backups.view().Cloud.Problem; !strings.Contains(p, "setting up again") {
+		t.Errorf("problem: %q", p)
+	}
+}
+
+// A failed upload leaves the server's copy already in the cloud (#141).
+func TestFailedUploadKeepsTheOldCopy(t *testing.T) {
+	f := newFakeS3("worlds")
+	a := cloudRig(t, f)
+	a.backups.cloudSetup(context.Background(), testCloud)
+	a.store.update(func(s *Settings) { s.Cloud.CapMB = 1 })
+	world := filepath.Join(a.cfg.serverDir("s"), "world", "noise.bin")
+	base := cloudRoot + a.backups.machineID() + "/"
+	a.backups.setCloudServer("s", true)
+	os.WriteFile(world, randomBytes(300_000), 0o644)
+	first, _ := a.backups.backup("s", "manual")
+	syncNow(a)
+	old := base + "s/" + first.Created.Format(stampLayout) + sealedJSON
+	if f.objects[old] == nil {
+		t.Fatal("the first copy didn't go up")
+	}
+	a.backups.now = func() time.Time { return time.Now().Add(2 * time.Second) }
+	a.backups.backup("s", "manual")
+	f.fail = func(r *http.Request) *http.Response {
+		if r.Method == "PUT" && strings.HasSuffix(r.URL.Path, sealedTar) {
+			return s3Fail(500, "InternalError", "down")
+		}
+		return nil
+	}
+	syncNow(a)
+	if f.objects[old] == nil {
+		t.Error("the copy already in the cloud went, and the new one didn't arrive")
+	}
+	if p := a.backups.view().Cloud.Problem; !strings.Contains(p, "Survival wasn't uploaded") {
 		t.Errorf("problem: %q", p)
 	}
 }
