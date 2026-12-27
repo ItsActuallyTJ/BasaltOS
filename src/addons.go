@@ -645,8 +645,9 @@ func (a *App) addonRoutes(mux *http.ServeMux) {
 		if !readBody(w, r, &req) {
 			return
 		}
-		a.addonMu.Lock()
-		defer a.addonMu.Unlock()
+		lock := a.addonLocks.of(s.ID)
+		lock.Lock()
+		defer lock.Unlock()
 		files, err := a.mgr.installAddon(r.Context(), a.store.server(s.ID), req.Project)
 		if err != nil {
 			replyErr(w, 409, err)
@@ -674,8 +675,9 @@ func (a *App) addonRoutes(mux *http.ServeMux) {
 			replyErr(w, 400, errors.New("The upload did not finish: "+err.Error()))
 			return
 		}
-		a.addonMu.Lock()
-		defer a.addonMu.Unlock()
+		lock := a.addonLocks.of(s.ID)
+		lock.Lock()
+		defer lock.Unlock()
 		done(w, a.mgr.addAddon(a.store.server(s.ID), r.URL.Query().Get("name"), t, ""))
 	}))
 	mux.HandleFunc("PUT /api/servers/{id}/cloud", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {

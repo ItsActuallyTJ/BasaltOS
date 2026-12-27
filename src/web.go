@@ -37,7 +37,27 @@ type App struct {
 	sched   *Schedule
 	sftp    *SFTPServer
 	setupMu sync.Mutex
-	addonMu sync.Mutex // one add-on change at a time
+	// addonLocks lets one add-on change at a time happen on each server,
+	// while other servers' go ahead (#149).
+	addonLocks keyedLocks
+}
+
+// keyedLocks is a lock for each key, made when first asked for.
+type keyedLocks struct {
+	mu sync.Mutex
+	m  map[string]*sync.Mutex
+}
+
+func (k *keyedLocks) of(key string) *sync.Mutex {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.m == nil {
+		k.m = map[string]*sync.Mutex{}
+	}
+	if k.m[key] == nil {
+		k.m[key] = &sync.Mutex{}
+	}
+	return k.m[key]
 }
 
 func runDaemon(cfg Config) error {

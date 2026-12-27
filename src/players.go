@@ -486,8 +486,9 @@ func (a *App) playerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/servers/{id}/addons/{action}", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
 		var req struct{ File string }
 		if readBody(w, r, &req) {
-			a.addonMu.Lock()
-			defer a.addonMu.Unlock()
+			lock := a.addonLocks.of(s.ID)
+			lock.Lock()
+			defer lock.Unlock()
 			done(w, a.mgr.changeAddon(s, req.File, r.PathValue("action")))
 		}
 	}))

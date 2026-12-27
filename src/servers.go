@@ -795,6 +795,7 @@ func (m *Manager) remove(id string) error {
 	m.history.forget(id)
 	m.sessions.forget(id)
 	m.jars.keep(id, nil)
+	m.updates.drop(id)
 	err := m.store.update(func(s *Settings) {
 		for _, u := range s.People {
 			u.Servers = slices.DeleteFunc(u.Servers, func(v string) bool { return v == id })

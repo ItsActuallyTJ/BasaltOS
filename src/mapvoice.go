@@ -484,8 +484,9 @@ func (a *App) mapVoiceRoutes(mux *http.ServeMux) {
 			if !readBody(w, r, &req) {
 				return
 			}
-			a.addonMu.Lock()
-			defer a.addonMu.Unlock()
+			lock := a.addonLocks.of(s.ID)
+			lock.Lock()
+			defer lock.Unlock()
 			ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 			defer cancel()
 			done(w, set(ctx, s.ID, req.On))
@@ -499,8 +500,9 @@ func (a *App) mapVoiceRoutes(mux *http.ServeMux) {
 			if !readBody(w, r, &req) {
 				return
 			}
-			a.addonMu.Lock()
-			defer a.addonMu.Unlock()
+			lock := a.addonLocks.of(s.ID)
+			lock.Lock()
+			defer lock.Unlock()
 			done(w, a.mgr.setAddonPort(s.ID, udp, req.Port))
 		})
 	}
@@ -509,8 +511,9 @@ func (a *App) mapVoiceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/servers/{id}/map/port", port(false))
 	mux.HandleFunc("PUT /api/servers/{id}/voice/port", port(true))
 	mux.HandleFunc("POST /api/servers/{id}/map/accept", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
-		a.addonMu.Lock()
-		defer a.addonMu.Unlock()
+		lock := a.addonLocks.of(s.ID)
+		lock.Lock()
+		defer lock.Unlock()
 		done(w, a.mgr.acceptMapTerms(s.ID))
 	}))
 	mux.HandleFunc("PUT /api/servers/{id}/map/router", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {

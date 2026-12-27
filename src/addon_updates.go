@@ -76,11 +76,15 @@ type hashedJar struct {
 // addonUpdates keeps checks and file hashes, so opening the tab again
 // neither reads every jar nor asks Modrinth again.
 type addonUpdates struct {
-	mu     sync.Mutex // one check at a time, so two open pages ask once
-	checks map[string]*updateCheck
-	hashes map[string]map[string]hashedJar // server, then file name
-	failed map[string]failedCheck          // so an outage isn't asked about on every visit
-	now    func() time.Time
+	// servers has a lock per server, held through a whole check, so two
+	// visits to one server ask Modrinth once while other servers' checks
+	// go ahead (#148). mu guards only the maps below, briefly.
+	servers keyedLocks
+	mu      sync.Mutex
+	checks  map[string]*updateCheck
+	hashes  map[string]map[string]hashedJar // server, then file name
+	failed  map[string]failedCheck          // so an outage isn't asked about on every visit
+	now     func() time.Time
 }
 
 func (u *addonUpdates) clock() time.Time {
@@ -102,10 +106,9 @@ func (u *addonUpdates) hashJars(cfg Config, s *ServerConfig, k addonKind) ([]kno
 	if err != nil {
 		return nil, nil // the folder appears on first start
 	}
-	if u.hashes == nil {
-		u.hashes = map[string]map[string]hashedJar{}
-	}
+	u.mu.Lock()
 	old, seen := u.hashes[s.ID], map[string]hashedJar{}
+	u.mu.Unlock()
 	var out []knownJar
 	for _, e := range entries {
 		file := strings.TrimSuffix(e.Name, offSuffix)
@@ -123,7 +126,12 @@ func (u *addonUpdates) hashJars(cfg Config, s *ServerConfig, k addonKind) ([]kno
 		seen[e.Name] = h
 		out = append(out, knownJar{file: file, off: file != e.Name, sha512: h.sha512})
 	}
+	u.mu.Lock()
+	if u.hashes == nil {
+		u.hashes = map[string]map[string]hashedJar{}
+	}
 	u.hashes[s.ID] = seen
+	u.mu.Unlock()
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].file != out[j].file {
 			return out[i].file < out[j].file
@@ -163,13 +171,15 @@ func (m *Manager) checkUpdates(ctx context.Context, s *ServerConfig, again bool)
 		return nil, errNoAddons
 	}
 	u := &m.updates
-	u.mu.Lock()
-	defer u.mu.Unlock()
+	sl := u.servers.of(s.ID)
+	sl.Lock()
+	defer sl.Unlock()
 	jars, err := u.hashJars(m.cfg, s, k)
 	if err != nil {
 		return nil, err
 	}
 	key, now := checkKey(s, jars), u.clock()
+	u.mu.Lock()
 	if c := u.checks[s.ID]; c != nil && c.key == key {
 		age := now.Sub(c.checked)
 		if age < updatesRecheck || !again && age < updatesKeptFor {
@@ -178,13 +188,21 @@ func (m *Manager) checkUpdates(ctx context.Context, s *ServerConfig, again bool)
 			for i := range c.jars {
 				c.jars[i].off = jars[i].off
 			}
-			return c.copy(), nil
+			out := c.copy()
+			u.mu.Unlock()
+			return out, nil
 		}
 	}
 	if f, ok := u.failed[s.ID]; ok && now.Sub(f.at) < updatesRecheck {
+		u.mu.Unlock()
 		return nil, f.err
 	}
-	if err := askModrinth(ctx, s, k, jars); err != nil {
+	u.mu.Unlock()
+	// Modrinth can be slow, so only this server waits for it.
+	err = askModrinth(ctx, s, k, jars)
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if err != nil {
 		if u.failed == nil {
 			u.failed = map[string]failedCheck{}
 		}
@@ -322,6 +340,15 @@ func (c *updateCheck) view() UpdateCheck {
 func (u *addonUpdates) forget(id string) {
 	u.mu.Lock()
 	delete(u.checks, id)
+	u.mu.Unlock()
+}
+
+// drop forgets everything about a deleted server.
+func (u *addonUpdates) drop(id string) {
+	u.mu.Lock()
+	delete(u.checks, id)
+	delete(u.hashes, id)
+	delete(u.failed, id)
 	u.mu.Unlock()
 }
 
@@ -482,8 +509,9 @@ func (a *App) addonUpdateRoutes(mux *http.ServeMux) {
 		if !readBody(w, r, &req) {
 			return
 		}
-		a.addonMu.Lock()
-		defer a.addonMu.Unlock()
+		lock := a.addonLocks.of(s.ID)
+		lock.Lock()
+		defer lock.Unlock()
 		res, err := a.updateAddons(r.Context(), s.ID, req.Files)
 		if err != nil {
 			replyErr(w, 409, err)
