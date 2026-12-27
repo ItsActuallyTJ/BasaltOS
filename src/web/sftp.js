@@ -45,11 +45,13 @@ function keysSection() {
   const box = panel("Keys for SFTP");
   const list = h("div"), err = h("p.error", { role: "alert" });
   const paste = h("textarea.key", { rows: 3, spellcheck: false, placeholder: "ssh-ed25519 AAAA… you@computer", ariaLabel: "Public key" });
+  const howTo = h("div.sftphow");
   const draw = v => {
     if (!v.allowed && !v.keys.length) {
       box.body.replaceChildren(h("p", {}, "SFTP is for owners and admins, so you don't need a key."));
       return;
     }
+    if (v.port) howTo.replaceChildren(...sftpHowTo(v, v.keys.length > 0));
     list.replaceChildren(...(v.keys.length ? v.keys.map(k => h("div.keyrow", {},
       h("div", {}, h("b", {}, k.name), h("code.wrap", {}, k.fingerprint), h("span.hint", {}, "Added " + new Date(k.added).toLocaleDateString())),
       h("button.small", {
@@ -77,11 +79,30 @@ function keysSection() {
   }, "Make a key for me");
   box.body.append(
     h("p", {}, "A key lets your file client sign in without a password. Paste the public half (the .pub file), or let this page make a key: the private half downloads to this computer and never leaves it."),
-    list, h("label", {}, h("span", {}, "Add a public key"), paste),
+    howTo, list, h("label", {}, h("span", {}, "Add a public key"), paste),
     err, h("div.row", {}, h("button.primary", { onclick: () => add(paste.value) }, "Add key"), make),
     h("p.hint", {}, "In FileZilla, add the downloaded file under Settings, SFTP. In WinSCP, choose it under Advanced, SSH, Authentication."));
   api("GET", "/account/keys").then(draw).catch(e => setText(err, e.message));
   return box;
+}
+
+// sftpHowTo is the command that signs this person in from a terminal, with
+// their name quoted when it has a space, and the address this page was
+// opened at, which is one that reaches the machine from here.
+function sftpHowTo(v, hasKey) {
+  if (!v.on) return [h("p.notice", {}, person.role === "owner"
+    ? "SFTP is off, so file clients can't connect yet. Turn it on under System, Connections."
+    : "SFTP is off, so file clients can't connect yet. Ask an owner to turn it on.")];
+  if (!hasKey) return [h("p.hint", {}, "Make or add a key below, and the command to sign in from a terminal shows here.")];
+  const host = location.hostname.includes(":") ? "[" + location.hostname + "]" : location.hostname;
+  const who = /\s/.test(person.name) ? '"' + person.name + "@" + host + '"' : person.name + "@" + host;
+  const cmd = h("code.cmd", {}, "sftp -P " + v.port + " -i basaltos-key " + who);
+  return [
+    h("p", {}, "From a terminal on Windows, macOS or Linux:"),
+    h("div.cmdrow", {}, cmd, h("button.small", { type: "button", onclick: () => copyText(cmd, "Command copied") }, "Copy")),
+    h("p.hint", {}, "Run it in the folder with your key file, or put the key's full path after -i. A .ppk file is PuTTY's, which this command can't read. "
+      + "The first time, check that the fingerprint it shows is " + v.fingerprint + "."),
+  ];
 }
 
 // makeEd25519Key makes a key pair in the browser. The private half is

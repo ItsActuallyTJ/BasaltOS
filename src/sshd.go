@@ -467,6 +467,13 @@ func keyViews(u *User) []keyView {
 	return out
 }
 
+// keysView is a person's keys, and whether SFTP is on with its port, so the
+// Account page can show the command to sign in or say it's off.
+func (a *App) keysView(u *User) map[string]any {
+	st := readSetting(a.store, func(s *Settings) SFTPSettings { return s.SFTP })
+	return map[string]any{"keys": keyViews(u), "allowed": a.sftp.mayUse(u), "on": st.On, "port": sftpPort, "fingerprint": a.sftp.fingerprint()}
+}
+
 func (a *App) sftpRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/sftp", a.protect(func(w http.ResponseWriter, r *http.Request) {
 		st := readSetting(a.store, func(s *Settings) SFTPSettings { return s.SFTP })
@@ -504,7 +511,7 @@ func (a *App) sftpRoutes(mux *http.ServeMux) {
 			replyErr(w, 403, errors.New("Sign in again."))
 			return
 		}
-		reply(w, 200, map[string]any{"keys": keyViews(u), "allowed": a.sftp.mayUse(u)})
+		reply(w, 200, a.keysView(u))
 	}))
 	mux.HandleFunc("POST /api/account/keys", a.protect(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -543,7 +550,7 @@ func (a *App) sftpRoutes(mux *http.ServeMux) {
 			replyErr(w, 409, fmt.Errorf("You can keep up to %d keys. Remove one first.", sshMaxKeys))
 			return
 		}
-		reply(w, 200, map[string]any{"keys": keyViews(u)})
+		reply(w, 200, a.keysView(u))
 	}))
 	mux.HandleFunc("DELETE /api/account/keys", a.protect(func(w http.ResponseWriter, r *http.Request) {
 		fp := r.URL.Query().Get("fingerprint")
@@ -572,7 +579,7 @@ func (a *App) sftpRoutes(mux *http.ServeMux) {
 			replyErr(w, 403, errors.New("Sign in again."))
 			return
 		}
-		reply(w, 200, map[string]any{"keys": keyViews(u)})
+		reply(w, 200, a.keysView(u))
 	}))
 }
 
