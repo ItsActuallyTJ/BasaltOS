@@ -405,7 +405,7 @@ textarea.key, .keyrow { max-width: 36rem; }
 .chip.on { background: #dbe6d1; color: var(--moss); }
 .chip.warn { background: #efe2b6; color: var(--lichen-deep); }
 .chip.bad { background: #f0d8d0; color: var(--rust); }
-.setting { display: grid; grid-template-columns: minmax(7rem, 15rem) minmax(0, 1fr) auto; gap: .2rem 1.2rem; align-items: center; padding: .8rem 0; border-bottom: 1px solid #c9d2d3; }
+.setting { display: grid; grid-template-columns: minmax(7rem, min(15rem, 38%)) minmax(0, 1fr) auto; gap: .2rem 1.2rem; align-items: center; padding: .8rem 0; border-bottom: 1px solid #c9d2d3; }
 .settingwrap:last-child > .setting { border-bottom: 0; }
 .setting .value { font-family: var(--mono); overflow-wrap: anywhere; }
 .setting .value.on { color: var(--moss); font-weight: 700; }
