@@ -327,3 +327,36 @@ func TestSFTPAccessCheckIsCheap(t *testing.T) {
 		t.Errorf("an unknown server: %v", err)
 	}
 }
+
+// A connection that never signs in is closed at the sign-in limit, even if
+// it keeps sending a byte now and then (GHSA-7r2g-cj3f-vp4c).
+func TestSFTPSignInLimitHolds(t *testing.T) {
+	r := newSFTPRig(t)
+	old := sshHandshake
+	sshHandshake = 400 * time.Millisecond
+	t.Cleanup(func() { sshHandshake = old })
+	client, server := connPair(t)
+	defer client.Close()
+	served := make(chan struct{})
+	go func() {
+		r.a.sftp.serve(server, "192.0.2.1")
+		close(served)
+	}()
+	go func() {
+		// A version line, then the start of a packet that says it's 1000
+		// bytes long, whose body comes a byte at a time.
+		client.Write([]byte("SSH-2.0-slow\r\n\x00\x00\x03\xe8"))
+		for range 40 { // a trickle that would keep an idle limit open
+			if _, err := client.Write([]byte{0}); err != nil {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}()
+	go io.Copy(io.Discard, client)
+	select {
+	case <-served:
+	case <-time.After(1500 * time.Millisecond):
+		t.Fatal("a connection that never signed in outlived the sign-in limit")
+	}
+}
