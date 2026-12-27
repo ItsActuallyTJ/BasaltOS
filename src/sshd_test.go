@@ -3,6 +3,8 @@ package main
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
+	"io"
 	"net"
 	"os"
 	"strings"
@@ -258,5 +260,38 @@ func TestSFTPFirewall(t *testing.T) {
 	}
 	if r := firewallRules(cfg, nil, firewallExtras{sftp: true}); !strings.Contains(r, "tcp dport { 80, 2222 } accept") {
 		t.Errorf("SFTP on:\n%s", r)
+	}
+}
+
+// errOnceListener fails its first Accept with a passing error, then hands out
+// one connection, then is closed.
+type errOnceListener struct {
+	net.Listener
+	n    int
+	conn net.Conn
+}
+
+func (l *errOnceListener) Accept() (net.Conn, error) {
+	l.n++
+	switch l.n {
+	case 1:
+		return nil, errors.New("accept: too many open files")
+	case 2:
+		return l.conn, nil
+	}
+	return nil, net.ErrClosed
+}
+
+// An error that passes doesn't end SFTP (#142).
+func TestSFTPKeepsListeningAfterAnError(t *testing.T) {
+	r := newSFTPRig(t)
+	client, server := net.Pipe()
+	defer client.Close()
+	r.a.sftp.accept(&errOnceListener{conn: server})
+	// The connection after the error was served: the SSH version line comes.
+	client.SetReadDeadline(time.Now().Add(5 * time.Second))
+	buf := make([]byte, 8)
+	if _, err := io.ReadFull(client, buf); err != nil || string(buf[:4]) != "SSH-" {
+		t.Fatalf("got %q, %v", buf, err)
 	}
 }

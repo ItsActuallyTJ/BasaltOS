@@ -154,22 +154,21 @@ func (s *SFTPServer) apply() error {
 	return nil
 }
 
+// accept serves connections until the listener is closed. An error that
+// passes, such as too many open files, only pauses it (acceptAll), so SFTP
+// doesn't quietly stop while the page still shows it as on.
 func (s *SFTPServer) accept(ln net.Listener) {
-	for {
-		c, err := ln.Accept()
-		if err != nil {
-			return
-		}
+	acceptAll(ln, func(c net.Conn) {
 		ip := networkOf(c.RemoteAddr().String())
 		if !s.admit(c, ip) {
 			c.Close()
-			continue
+			return
 		}
 		go func() {
 			defer s.forget(c)
 			s.serve(c, ip)
 		}()
-	}
+	})
 }
 
 // admit keeps a few connections at a time, and few new ones per minute from

@@ -207,7 +207,6 @@ async function route() {
   homePage();
 }
 
-// poll calls fn now and every 2 seconds until the page is left.
 // every runs fn now and then ms after each run finishes, until the page is
 // left. While the tab is hidden or the phone locked it stops asking, and asks
 // at once when the page is shown again. fn gets a function that says whether
