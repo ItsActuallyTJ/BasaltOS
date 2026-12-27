@@ -226,12 +226,15 @@ func (c idleConn) Write(b []byte) (int, error) {
 // person finds who a user name belongs to, the way the sign-in page does.
 func (s *SFTPServer) person(name string) *User {
 	name = strings.Join(strings.Fields(name), " ")
-	for _, u := range s.a.store.view().People {
-		if strings.EqualFold(u.Name, name) {
-			return u
+	// Only the one person is copied, not all the settings (#147).
+	return readSetting(s.a.store, func(st *Settings) *User {
+		for _, u := range st.People {
+			if strings.EqualFold(u.Name, name) {
+				return u
+			}
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
 func (s *SFTPServer) config(ip string) (*ssh.ServerConfig, error) {
@@ -388,18 +391,30 @@ func (x *appAccess) servers() ([]string, bool) {
 	if u == nil {
 		return nil, false
 	}
-	var ids []string
-	for _, s := range x.a.store.view().Servers {
-		if mayUse(u, s) {
-			ids = append(ids, s.ID)
+	// Checked afresh for every request, so a change on the People page
+	// ends a session at once, but only the ids are copied out (#147).
+	ids := readSetting(x.a.store, func(s *Settings) []string {
+		var ids []string
+		for _, c := range s.Servers {
+			if mayUse(u, c) {
+				ids = append(ids, c.ID)
+			}
 		}
-	}
+		return ids
+	})
 	return ids, true
 }
 
 func (x *appAccess) open(id string) (*ServerFiles, error) {
 	u := x.person()
-	if u == nil || !mayUse(u, x.a.store.server(id)) {
+	if u == nil || !readSetting(x.a.store, func(s *Settings) bool {
+		for _, c := range s.Servers {
+			if c.ID == id {
+				return mayUse(u, c)
+			}
+		}
+		return false
+	}) {
 		return nil, errSFTPDenied
 	}
 	return openFiles(x.a.cfg, id)
