@@ -363,6 +363,17 @@ func (b *Backups) rebuild(s *ServerConfig, l *Live, next *ServerConfig, art *Art
 			return err
 		}
 	}
+	// Reserve the server in one step before its folder moves, so a start
+	// pressed now is refused instead of running with no folder (#143).
+	if !m.hold(s.ID) {
+		return errors.New("the server was started again. Stop it and try again")
+	}
+	held := true
+	defer func() {
+		if held {
+			l.set(Stopped, "")
+		}
+	}()
 	b.setJob(&BackupJob{Server: s.ID, Name: s.Name, Doing: w.doing})
 	dir := b.cfg.serverDir(s.ID)
 	aside := dir + ".before-restore"
@@ -379,16 +390,16 @@ func (b *Backups) rebuild(s *ServerConfig, l *Live, next *ServerConfig, art *Art
 		os.Remove(marker)
 		return err
 	}
-	l.set(Installing, "")
 	l.addLine("[BasaltOS] " + w.start)
-	err := m.buildFolder(l, next, art, u)
-	if err != nil {
+	// undo puts the old folder back and says why, for a failure at any step.
+	undo := func(err error) error {
 		os.RemoveAll(dir)
 		if rerr := os.Rename(aside, dir); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
 			log.Printf("rebuild: putting the old folder back: %v", rerr)
 		} else {
 			os.Remove(marker)
 		}
+		held = false
 		l.set(Stopped, "")
 		l.addLine("[BasaltOS] " + w.failed + ", so the server is as it was: " + err.Error())
 		if wasRunning {
@@ -396,19 +407,26 @@ func (b *Backups) rebuild(s *ServerConfig, l *Live, next *ServerConfig, art *Art
 		}
 		return err
 	}
-	err = b.store.updateServer(s.ID, func(c *ServerConfig) {
+	if err := m.buildFolder(l, next, art, u); err != nil {
+		return undo(err)
+	}
+	err := b.store.updateServer(s.ID, func(c *ServerConfig) {
 		apply(c)
 		c.Build, c.Channel, c.Java, c.Flags, c.Installed = art.Build, art.Channel, art.Java, art.Flags, true
 		c.Rebuilt = token
 	})
-	if err == nil {
-		os.Remove(marker)
-		os.RemoveAll(aside)
+	if err != nil {
+		// The new folder is complete, but without its settings it would
+		// run as the old version, so it's not kept (#144).
+		return undo(fmt.Errorf("its settings couldn't be saved: %w", err))
 	}
+	os.Remove(marker)
+	os.RemoveAll(aside)
+	held = false
 	l.set(Stopped, "")
 	l.addLine("[BasaltOS] " + w.done)
-	if err == nil && wasRunning {
-		err = m.start(s.ID)
+	if wasRunning {
+		return m.start(s.ID)
 	}
-	return err
+	return nil
 }

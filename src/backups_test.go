@@ -606,3 +606,53 @@ func TestRecoverRebuilds(t *testing.T) {
 		t.Error("an untouched folder was changed")
 	}
 }
+
+// While its folder is rebuilt the server is reserved, so a start is refused
+// (#143). And if the settings can't be saved at the end, the old folder comes
+// back and the console doesn't say "Restored" (#144).
+func TestRebuildHoldsTheServerAndOwnsUpToFailures(t *testing.T) {
+	a := backupRig(t)
+	fakeServerFiles(a)
+	info, _ := a.backups.backup("s", "manual")
+	dir := a.cfg.serverDir("s")
+	os.WriteFile(filepath.Join(dir, "world/newer.txt"), []byte("keep me"), 0o644)
+	download := a.mgr.fetch
+	var startErr error
+	var status Status
+	a.mgr.fetch = func(ctx context.Context, art *Artifact, path string, p func(int64, int64)) error {
+		l := a.mgr.get("s")
+		l.mu.Lock()
+		status = l.status
+		l.mu.Unlock()
+		startErr = a.mgr.start("s")
+		// Saving settings will fail: a folder stands where the file goes.
+		os.Remove(a.store.path)
+		os.MkdirAll(filepath.Join(a.store.path, "x"), 0o755)
+		return download(ctx, art, path, p)
+	}
+	a.backups.now = func() time.Time { return time.Now().Add(time.Second) }
+	a.backups.restore("s", info.Created.Format(stampLayout), RestoreRequest{Mode: "replace"})
+	v := waitIdle(t, a.backups)
+	if status != Installing || startErr == nil {
+		t.Errorf("during the rebuild: status %s, start gave %v", status, startErr)
+	}
+	if !strings.Contains(v.Problem, "settings couldn't be saved") {
+		t.Errorf("problem %q", v.Problem)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "world/newer.txt")); string(b) != "keep me" {
+		t.Error("the old folder wasn't put back")
+	}
+	if _, err := os.Stat(dir + rebuildMarker); err == nil {
+		t.Error("the marker was left")
+	}
+	l := a.mgr.get("s")
+	l.mu.Lock()
+	console := strings.Join(l.lines, "\n")
+	l.mu.Unlock()
+	if strings.Contains(console, "] Restored") || !strings.Contains(console, "The restore didn't work, so the server is as it was") {
+		t.Errorf("console:\n%s", console)
+	}
+	if l.status != Stopped {
+		t.Errorf("status after: %s", l.status)
+	}
+}
