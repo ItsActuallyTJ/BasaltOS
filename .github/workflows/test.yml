@@ -48,9 +48,6 @@ jobs:
         run: test -z "$(gofmt -l src)" || { gofmt -d src; exit 1; }
       - run: go vet ./...
         working-directory: src
-      - name: TEMPORARY gzip benchmark (removed before merge)
-        run: nproc && go test -run XXX -bench Gzip -benchtime 5x .
-        working-directory: src
       # As root, so the firewall rules are checked by the real nft.
       - run: sudo env "PATH=$PATH" go test -race ./...
         working-directory: src
