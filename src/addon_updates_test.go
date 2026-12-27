@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -364,4 +366,90 @@ func TestAddonUpdateSaysWhatWentInBeforeAFailure(t *testing.T) {
 	if !strings.Contains(console, "Lib.jar") {
 		t.Errorf("console: %s", console)
 	}
+}
+
+// A slow Modrinth answer for one server doesn't hold up another's check, and
+// two visits to one server still ask once (#148). A change on one server
+// doesn't wait for a change on another (#149).
+func TestAddonLocksArePerServer(t *testing.T) {
+	a, h, ck, dir, f, _ := updatesApp(t)
+	addServer(t, a, "t", nil)
+	tdir := a.cfg.serverDir("t")
+	os.MkdirAll(filepath.Join(tdir, "plugins"), 0o755)
+	hand, _ := os.ReadFile(filepath.Join(dir, "plugins/Hand.jar"))
+	os.WriteFile(filepath.Join(tdir, "plugins/Hand.jar"), hand, 0o644)
+	mapHash := sha512Of(mustRead(t, filepath.Join(dir, "plugins/Map-1.0.jar")))
+
+	blocked, release := make(chan bool, 8), make(chan bool)
+	inner := httpClient.Transport
+	httpClient.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		raw, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+		if bytes.Contains(raw, []byte(mapHash)) {
+			blocked <- true
+			<-release
+		}
+		return inner.RoundTrip(r)
+	})
+
+	results := make(chan error, 2)
+	for range 2 {
+		go func() {
+			_, err := a.mgr.checkUpdates(context.Background(), a.store.server("s"), false)
+			results <- err
+		}()
+	}
+	<-blocked
+	done := make(chan error, 1)
+	go func() {
+		_, err := a.mgr.checkUpdates(context.Background(), a.store.server("t"), false)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("server t's check: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("server t's check waited for server s's")
+	}
+	// And a change on t doesn't wait for one on s.
+	lock := a.addonLocks.of("s")
+	lock.Lock()
+	changed := make(chan int, 1)
+	go func() { changed <- call(h, "POST", "/api/servers/t/addons/disable", `{"file":"Hand.jar"}`, ck).Code }()
+	select {
+	case code := <-changed:
+		if code != 200 {
+			t.Errorf("disabling on t: %d", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("a change on t waited for s")
+	}
+	lock.Unlock()
+
+	close(release)
+	for range 2 {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+	asks := 0
+	for _, b := range f.bodies["/v2/version_files"] {
+		if strings.Contains(fmt.Sprint(b["hashes"]), mapHash) {
+			asks++
+		}
+	}
+	if asks != 1 {
+		t.Errorf("two visits to s asked Modrinth %d times", asks)
+	}
+}
+
+func mustRead(t *testing.T, p string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
