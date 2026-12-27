@@ -214,9 +214,9 @@ type ghRelease struct {
 // says the person asked, so a failure is shown to them.
 func (u *Updates) check(ctx context.Context, manual bool) error {
 	u.mu.Lock()
-	if u.v.State != "idle" {
+	if state := u.v.State; state != "idle" {
 		u.mu.Unlock()
-		if manual && u.v.State == "ready" {
+		if manual && state == "ready" {
 			return nil // already downloaded
 		}
 		return errors.New("Wait for the update in progress to finish.")

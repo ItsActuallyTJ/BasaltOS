@@ -158,7 +158,7 @@ func (a *Alerts) setup(r AlertRequest) error {
 	return a.store.update(func(s *Settings) { s.Alerts = set })
 }
 
-// writeSecret writes a file only root can read, whole or not at all.
+// off turns alerts off and removes the webhook from the machine.
 func (a *Alerts) off() error {
 	if err := os.Remove(a.secretPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return explain(err)
