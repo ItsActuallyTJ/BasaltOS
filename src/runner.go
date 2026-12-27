@@ -15,6 +15,7 @@ import (
 var (
 	javaRelease  = regexp.MustCompile(`(?m)^JAVA_VERSION="(\d+)`)
 	javaRelease8 = regexp.MustCompile(`(?m)^JAVA_VERSION="1\.(\d+)`)
+	onlyDigits   = regexp.MustCompile(`^[0-9]+$`)
 )
 
 // installedJavas maps each major version found on this system, and among
@@ -22,8 +23,7 @@ var (
 func installedJavas(cfg Config) map[int]string {
 	out := map[int]string{}
 	homes, _ := filepath.Glob("/usr/lib/jvm/*")
-	got, _ := filepath.Glob(filepath.Join(javaDir(cfg), "[0-9]*"))
-	homes = append(homes, got...)
+	homes = append(homes, downloadedJavas(cfg)...)
 	if h := os.Getenv("BASALT_JAVA_HOME"); h != "" {
 		homes = append(homes, h)
 	}
@@ -35,6 +35,35 @@ func installedJavas(cfg Config) map[int]string {
 		}
 		if _, ok := out[major]; !ok || !strings.HasPrefix(h, "/usr/") {
 			out[major] = bin
+		}
+	}
+	return out
+}
+
+// downloadedJavas are the folders in use of each Java BasaltOS downloaded:
+// the one named in current-<n>, or the folder "<n>" a box from 0.7.0 made.
+func downloadedJavas(cfg Config) []string {
+	root := javaDir(cfg)
+	entries, _ := os.ReadDir(root)
+	named := map[string]string{}
+	for _, e := range entries {
+		n, ok := strings.CutPrefix(e.Name(), "current-")
+		if !ok {
+			continue
+		}
+		b, _ := os.ReadFile(filepath.Join(root, e.Name()))
+		folder := strings.TrimSpace(string(b))
+		if javaFolderName.MatchString(folder) && strings.HasPrefix(folder, n+"-") {
+			named[n] = folder
+		}
+	}
+	var out []string
+	for _, folder := range named {
+		out = append(out, filepath.Join(root, folder))
+	}
+	for _, e := range entries {
+		if _, done := named[e.Name()]; e.IsDir() && !done && onlyDigits.MatchString(e.Name()) {
+			out = append(out, filepath.Join(root, e.Name()))
 		}
 	}
 	return out

@@ -7,13 +7,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/url"
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Older Minecraft needs older Java than the image ships: 8 for 1.16 and
@@ -88,9 +91,12 @@ func javaError(version string, need int) error {
 }
 
 // javaFor returns the Java for a server needing need, downloading it first
-// if none here fits. say reports progress in the server's console.
+// if none here fits. say reports progress in the server's console. The
+// choice and the count that keeps its folder happen under one lock, so an
+// update can't remove it in between; the caller calls doneJava once its
+// process has ended.
 func (m *Manager) javaFor(ctx context.Context, need int, say func(string)) (string, int, error) {
-	if bin, major := chooseJava(need, m.javaList()); bin != "" {
+	if bin, major := m.pickJava(need); bin != "" {
 		return bin, major, nil
 	}
 	v := downloadable(need)
@@ -99,19 +105,162 @@ func (m *Manager) javaFor(ctx context.Context, need int, say func(string)) (stri
 	}
 	m.javaGet.Lock() // one download per version at a time
 	defer m.javaGet.Unlock()
-	if bin, major := chooseJava(need, m.javaList()); bin != "" {
+	if bin, major := m.pickJava(need); bin != "" {
 		return bin, major, nil // another server fetched it meanwhile
 	}
 	say("[BasaltOS] This version of Minecraft needs Java " + strconv.Itoa(v) + ". Downloading Eclipse Temurin " + strconv.Itoa(v) + " once, for every server that needs it.")
-	bin, err := m.installJava(ctx, v, say)
+	asset, err := latestJava(ctx, v)
+	if err != nil {
+		return "", 0, fmt.Errorf("Java %d couldn't be downloaded: %v", v, err)
+	}
+	bin, err := m.installJava(ctx, v, asset, say)
 	if err != nil {
 		return "", 0, fmt.Errorf("Java %d couldn't be downloaded: %v", v, err)
 	}
 	m.javaMu.Lock()
 	m.javas[v] = bin
+	m.countJava(bin)
 	m.javaMu.Unlock()
 	say("[BasaltOS] Java " + strconv.Itoa(v) + " is ready.")
 	return bin, v, nil
+}
+
+// pickJava chooses from what's here and counts it as in use.
+func (m *Manager) pickJava(need int) (string, int) {
+	m.javaMu.Lock()
+	defer m.javaMu.Unlock()
+	bin, major := chooseJava(need, m.javas)
+	if bin != "" {
+		m.countJava(bin)
+	}
+	return bin, major
+}
+
+// countJava notes one more process from bin's folder. Hold javaMu.
+func (m *Manager) countJava(bin string) {
+	if m.javaUse == nil {
+		m.javaUse = map[string]int{}
+	}
+	m.javaUse[javaHome(bin)]++
+}
+
+// doneJava notes that a process from bin's folder ended, and lets an old
+// version go if that was the last one using it.
+func (m *Manager) doneJava(bin string) {
+	m.javaMu.Lock()
+	drop(m.javaUse, javaHome(bin))
+	m.javaMu.Unlock()
+	m.tidyJavas()
+}
+
+func javaHome(bin string) string { return filepath.Dir(filepath.Dir(bin)) }
+
+// ---- Keeping downloaded Java up to date (#140) ----------------------------
+//
+// Java 8, 11 and 17 get security fixes like any Java, but come from Adoptium,
+// not with BasaltOS. So once a day the box asks whether there's a newer
+// build of each it downloaded, and fetches it with the same checks as the
+// first time. Each build has its own folder, named for its release, and a
+// small file names the one to use. A server uses the new one when it next
+// starts; the old folder goes once nothing runs from it.
+
+const javaCheckEvery = 24 * time.Hour
+
+// javaUpkeep tidies up at boot, then checks for newer builds daily.
+func (m *Manager) javaUpkeep(ctx context.Context) {
+	m.tidyJavas()
+	wait := time.Hour // not while everything is starting
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = javaCheckEvery
+		m.refreshJavas(ctx)
+	}
+}
+
+// refreshJavas looks for a newer build of each downloaded Java. A failure
+// leaves the one there in use, and is tried again next time.
+func (m *Manager) refreshJavas(ctx context.Context) {
+	root := javaDir(m.cfg) + string(filepath.Separator)
+	for major, bin := range m.javaList() {
+		if !strings.HasPrefix(bin, root) {
+			continue // the image's own, updated with BasaltOS
+		}
+		asset, err := latestJava(ctx, major)
+		if err != nil {
+			log.Printf("java %d: checking for a newer build: %v", major, err)
+			continue
+		}
+		if filepath.Base(javaHome(bin)) == javaFolder(major, asset) {
+			continue // up to date
+		}
+		m.javaGet.Lock()
+		newBin, err := m.installJava(ctx, major, asset, func(string) {})
+		if err == nil {
+			m.javaMu.Lock()
+			m.javas[major] = newBin
+			m.javaMu.Unlock()
+			log.Printf("java %d: updated to %s", major, asset.ReleaseName)
+		} else {
+			log.Printf("java %d: downloading %s: %v", major, asset.ReleaseName, err)
+		}
+		m.javaGet.Unlock()
+	}
+	m.tidyJavas()
+}
+
+// tidyJavas removes downloaded Java folders that aren't the current one of
+// their version and that nothing runs from.
+func (m *Manager) tidyJavas() {
+	root := javaDir(m.cfg)
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return
+	}
+	m.javaMu.Lock()
+	defer m.javaMu.Unlock()
+	keep := map[string]bool{}
+	for _, bin := range m.javas {
+		keep[javaHome(bin)] = true
+	}
+	for home := range m.javaUse {
+		keep[home] = true
+	}
+	for _, e := range entries {
+		home := filepath.Join(root, e.Name())
+		if !e.IsDir() || !javaFolderName.MatchString(e.Name()) || keep[home] {
+			continue
+		}
+		if err := os.RemoveAll(home); err != nil {
+			log.Printf("java: removing %s: %v", e.Name(), err)
+		}
+	}
+}
+
+// javaFolderName matches what installJava makes: "8" (from 0.7.0) or
+// "8-jdk8u412-b08". Pieces of a download start with a dot and are left.
+var javaFolderName = regexp.MustCompile(`^[0-9]+(-[A-Za-z0-9._+-]+)?$`)
+
+// javaFolder is the folder for one build: its version and release name.
+func javaFolder(major int, a *adoptiumAsset) string {
+	name := strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("._+-", r) {
+			return r
+		}
+		return -1
+	}, a.ReleaseName)
+	if name == "" {
+		name = a.Binary.Package.Checksum[:12]
+	}
+	return strconv.Itoa(major) + "-" + name
+}
+
+// currentFile names the folder in use for one version.
+func currentFile(cfg Config, major int) string {
+	return filepath.Join(javaDir(cfg), "current-"+strconv.Itoa(major))
 }
 
 // adoptiumAsset is the part of Adoptium's answer BasaltOS uses.
@@ -134,25 +283,38 @@ func adoptiumArch() string {
 	return "x64"
 }
 
-// installJava downloads Temurin's runtime for major and unpacks it beside
-// its final folder, which it replaces only once complete.
-func (m *Manager) installJava(ctx context.Context, major int, say func(string)) (string, error) {
+// latestJava asks Adoptium for its newest runtime of one version.
+func latestJava(ctx context.Context, major int) (*adoptiumAsset, error) {
 	var assets []adoptiumAsset
 	q := url.Values{"architecture": {adoptiumArch()}, "image_type": {"jre"}, "os": {"linux"}, "vendor": {"eclipse"}}
 	if err := getJSON(ctx, adoptiumAPI+"/assets/latest/"+strconv.Itoa(major)+"/hotspot?"+q.Encode(), &assets); err != nil {
-		return "", err
+		return nil, err
 	}
 	if len(assets) == 0 {
-		return "", errors.New("Adoptium lists no runtime for this machine")
+		return nil, errors.New("Adoptium lists no runtime for this machine")
 	}
-	p := assets[0].Binary.Package
+	a := &assets[0]
+	p := a.Binary.Package
 	if !strings.HasPrefix(p.Link, "https://") || len(p.Checksum) != 64 || !strings.HasSuffix(p.Name, ".tar.gz") {
-		return "", errors.New("Adoptium's answer is missing the download or its checksum")
+		return nil, errors.New("Adoptium's answer is missing the download or its checksum")
+	}
+	return a, nil
+}
+
+// installJava downloads one Temurin build and unpacks it beside its own
+// folder, then makes it the current one of its version. A build already
+// here is used as it is.
+func (m *Manager) installJava(ctx context.Context, major int, a *adoptiumAsset, say func(string)) (string, error) {
+	p := a.Binary.Package
+	root := javaDir(m.cfg)
+	final := filepath.Join(root, javaFolder(major, a))
+	bin := filepath.Join(final, "bin", "java")
+	if javaMajor(final) == major {
+		return bin, setCurrentJava(m.cfg, major, final)
 	}
 	if p.Size > 0 && freeSpace(m.cfg.DataDir) < 4*p.Size {
 		return "", errors.New("there isn't enough free space for it")
 	}
-	root := javaDir(m.cfg)
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return "", err
 	}
@@ -184,20 +346,16 @@ func (m *Manager) installJava(ctx context.Context, major int, say func(string)) 
 	if got := javaMajor(home); got != major {
 		return "", fmt.Errorf("the download is Java %d, not %d", got, major)
 	}
-	final := filepath.Join(root, strconv.Itoa(major))
-	old := final + ".old"
-	os.RemoveAll(old)
-	if _, err := os.Stat(final); err == nil {
-		if err := os.Rename(final, old); err != nil {
-			return "", err
-		}
-	}
+	os.RemoveAll(final) // a half-made copy, since javaMajor didn't find it whole
 	if err := os.Rename(home, final); err != nil {
-		os.Rename(old, final)
 		return "", err
 	}
-	os.RemoveAll(old)
-	return filepath.Join(final, "bin", "java"), nil
+	return bin, setCurrentJava(m.cfg, major, final)
+}
+
+// setCurrentJava names home as the one to use for major, whole or not at all.
+func setCurrentJava(cfg Config, major int, home string) error {
+	return writeFileAtomic(currentFile(cfg, major), []byte(filepath.Base(home)+"\n"), 0o644)
 }
 
 // javaMajor reads the major version from a Java folder's release file.

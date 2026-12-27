@@ -47,7 +47,10 @@ Use the quickest one that covers the change.
   image carries Java 21 and 25. Java 8, 11 or 17 is downloaded from Adoptium's
   API into `/data/java/<n>` over HTTPS, checked against its published SHA-256
   and its own `release` file, and unpacked with no links leading out. The game
-  sandbox sees only that one Java folder, read-only (`javas.go`).
+  sandbox sees only that one Java folder, read-only (`javas.go`). Once a day
+  the box looks for a newer build of each and fetches it the same way, into
+  its own folder; a server uses it at its next start, and an old folder goes
+  only when nothing runs from it.
 - **An uploaded modpack is data, never code.** BasaltOS runs nothing from it
   and drops its start scripts and installers. Names in the zip go through
   `os.Root`, and links in it are skipped. No CurseForge key ships in the repo: its terms

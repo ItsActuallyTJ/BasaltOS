@@ -92,6 +92,9 @@ type Manager struct {
 	javas   map[int]string // read through javaList: a download adds to it
 	javaMu  sync.Mutex
 	javaGet sync.Mutex // one Java download at a time
+	// javaUse counts the processes running from each Java's folder, so an
+	// update never removes one in use (javas.go).
+	javaUse map[string]int
 	packs   *Packs
 	// history: each server's numbers over the last week
 	history *History
@@ -398,6 +401,7 @@ func (m *Manager) runInstaller(l *Live, s *ServerConfig) error {
 	if err != nil {
 		return err
 	}
+	defer m.doneJava(java)
 	l.addLine("[BasaltOS] Running " + lk.name + "'s installer for " + s.Loader)
 	if !m.cfg.Dev {
 		_ = exec.Command("systemctl", "stop", installUnitName(s.ID)).Run()
@@ -500,6 +504,12 @@ func (m *Manager) start(id string) error {
 	if err != nil {
 		return err
 	}
+	started := false
+	defer func() {
+		if !started {
+			m.doneJava(java)
+		}
+	}()
 	// The slow part, files and systemctl, happens outside the Manager's lock,
 	// so the other servers' pages don't wait. The claim keeps a second start,
 	// a delete or a change of settings out meanwhile.
@@ -556,6 +566,8 @@ func (m *Manager) start(id string) error {
 		}
 	}
 	m.serverUp(id, true)
+	started = true
+	go func() { <-done; m.doneJava(java) }()
 	go l.watch(cmd, pr, done)
 	go m.afterExit(id, done)
 	if err := m.store.updateServer(id, func(c *ServerConfig) { c.WantRunning = true }); err != nil {

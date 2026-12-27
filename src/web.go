@@ -124,6 +124,7 @@ func runDaemon(cfg Config) error {
 	go a.mgr.history.run(ctx, a.stats, a.mgr)
 	go a.mgr.sessions.run(ctx)
 	go a.mgr.guardFirewall(ctx)
+	go a.mgr.javaUpkeep(ctx)
 	a.wifi.roam = func() bool { return readSetting(a.store, func(s *Settings) bool { return s.WifiRoam }) }
 	go a.wifi.keepOne(ctx)
 	a.ts.changed = func() {
