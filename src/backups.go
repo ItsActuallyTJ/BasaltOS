@@ -2,7 +2,6 @@ package main
 
 import (
 	"archive/tar"
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -354,7 +353,8 @@ func (b *Backups) writeArchive(f *ServerFiles, file string, info *backupInfo, pr
 	defer out.Close()
 	sum := sha256.New()
 	counted := &countWriter{w: io.MultiWriter(out, sum)}
-	gz, _ := gzip.NewWriterLevel(counted, gzip.BestSpeed)
+	gz := newBackupGzip(counted)
+	defer gz.Close() // on an error; the end closes it and checks
 	tw := tar.NewWriter(gz)
 	buf := make([]byte, 1<<20)
 	var walk func(r *os.Root, rel string, depth int) error
