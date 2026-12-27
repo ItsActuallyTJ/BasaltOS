@@ -43,7 +43,8 @@ jobs:
       - run: scripts/update-test.sh
       # The same program runs BasaltOS Relay on a rented server (deploy/relay).
       - name: Build basalt for the relay
-        run: cd src && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(sed -n 's/^ImageVersion=//p' ../mkosi.conf)" -o ../build/basalt-linux-amd64 .
+        # With the Go that scripts/build.sh fetched and checked for the image.
+        run: cd src && PATH="$PWD/../.toolchain/go/bin:$PATH" GOTOOLCHAIN=local CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(sed -n 's/^ImageVersion=//p' ../mkosi.conf)" -o ../build/basalt-linux-amd64 .
       # Boxes update over the network only from a release whose manifest is
       # signed with this key (src/update_key.go holds the public half).
       - name: Sign the update

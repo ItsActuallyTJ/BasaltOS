@@ -12,7 +12,8 @@ anything bigger, open an issue first so we can agree on the approach.
 
 ## Work on the web page or the service
 
-This needs only Go 1.24, and no virtual machine:
+This needs only Go (any recent version fetches the one `src/go.mod` names by
+itself), and no virtual machine:
 
 ```sh
 cd src
@@ -103,6 +104,7 @@ draws the status screen.
 | `src/sshd.go` | SFTP's SSH server: the listener and its limits, sign-in with a key or the BasaltOS password, the host key, and the routes for the System and Account pages |
 | `src/sftp.go` | The SFTP protocol itself (version 3), with every file operation going through `ServerFiles` |
 | `src/vendor/` | Go's own SSH package, the one outside library, kept here so the image builds offline. Update it with `go get golang.org/x/crypto@vX` and `go mod vendor` |
+| `scripts/go-toolchain.sh` | The Go release everything ships with, pinned with its checksums. `build.sh` runs it first, as the image build has no network. To move Go forward, change it and the `go` line in `src/go.mod` together |
 | `src/checklist.go` | The getting-started list on the home page, ticked from what the machine already knows |
 | `src/twofactor.go` | Two-step sign-in: authenticator codes (TOTP), recovery codes, the per-person limit on wrong codes, and the Account page's routes |
 | `src/qr.go` | A small QR code encoder, so the Account page can show the authenticator link without a dependency |

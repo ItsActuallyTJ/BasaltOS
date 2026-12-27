@@ -48,6 +48,11 @@ jobs:
         run: test -z "$(gofmt -l src)" || { gofmt -d src; exit 1; }
       - run: go vet ./...
         working-directory: src
+      # Known vulnerabilities in Go or the SSH package that reach our code.
+      # vulncheck.yml also runs this weekly, since new ones appear on their own.
+      - name: Known vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+        working-directory: src
       # As root, so the firewall rules are checked by the real nft.
       - run: sudo env "PATH=$PATH" go test -race ./...
         working-directory: src

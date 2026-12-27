@@ -1,5 +1,6 @@
 build/
 .tools/
+.toolchain/
 mkosi.tools
 mkosi.tools.manifest
 mkosi.local.conf

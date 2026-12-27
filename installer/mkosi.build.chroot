@@ -2,6 +2,14 @@
 # Compiles the control service for the installer, from the vendored SSH
 # package in src/vendor, since the build has no network access.
 set -eu
+# Go is the pinned release scripts/go-toolchain.sh fetched before the build
+# (Debian's is too old to ship). Outside an image build, such as in CI, the
+# one on PATH is used; GOTOOLCHAIN=local makes either refuse to build if it
+# isn't the version src/go.mod names.
+if [ -x "$SRCDIR/.toolchain/go/bin/go" ]; then
+  PATH="$SRCDIR/.toolchain/go/bin:$PATH"
+fi
+command -v go >/dev/null || { echo "No Go: run scripts/go-toolchain.sh first." >&2; exit 1; }
 cd "$SRCDIR/src"
 export GOCACHE="${BUILDDIR:-/tmp}/go-cache" GOTOOLCHAIN=local GOFLAGS=-mod=vendor CGO_ENABLED=0
 go build -trimpath -ldflags "-s -w -X main.version=$IMAGE_VERSION" -o "$DESTDIR/usr/bin/basalt" .
