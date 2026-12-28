@@ -15,6 +15,8 @@ import (
 
 func TestGameSettingsRoundTrip(t *testing.T) {
 	a, h, ck, _ := signedInApp(t)
+	// The last version with every setting in the file.
+	a.store.updateServer("s", func(c *ServerConfig) { c.Version = "1.21.8" })
 	dir := a.cfg.serverDir("s")
 	os.WriteFile(filepath.Join(dir, "server.properties"), []byte("#Minecraft server properties\n#a comment\nserver-port=25565\ndifficulty=2\ngamemode=0\nlevel-seed=12345\nmotd=Caf\\u00E9 night\\nsecond line\nview-distance=99\n"), 0o644)
 
@@ -34,7 +36,7 @@ func TestGameSettingsRoundTrip(t *testing.T) {
 	}
 	text, _ := os.ReadFile(filepath.Join(dir, "server.properties"))
 	for _, want := range []string{"#a comment\n", "level-seed=12345\n", "server-port=25565\n", "difficulty=hard\n", "gamemode=adventure\n", "force-gamemode=true\n",
-		"spawn-protection=0\n", "allow-flight=true\n", "enable-command-block=true\n", "max-players=2\n", "view-distance=8\n", "simulation-distance=6\n",
+		"spawn-protection=0\n", "allow-flight=true\n", "enable-command-block=true\n", "pvp=true\n", "max-players=2\n", "view-distance=8\n", "simulation-distance=6\n",
 		"motd=Puzzle night \\u2728\\nbring a friend\n"} {
 		if !strings.Contains(string(text), want) {
 			t.Errorf("server.properties lacks %q:\n%s", want, text)

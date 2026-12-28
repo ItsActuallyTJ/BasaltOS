@@ -987,13 +987,16 @@ function gameSection(server) {
     const extra = [g.forceMode && "mode forced", g.hardcore && "hardcore"].filter(Boolean).join(", ");
     const opened = (field) => () => { rowsBox.hidden = true; form.hidden = false; field.focus(); };
     const row = (title, text, field) => { const r = setting(title, { onclick: opened(field) }); r.set(text); return r; };
-    const others = [g.allowFlight && "flying", g.commandBlocks && "command blocks"].filter(Boolean);
+    // From 1.21.9 these two are game rules, which only the running game knows.
+    const rulesHidden = g.rules === "offline" ? "To choose whether players can hurt each other and command blocks work, start the server, then reload this page." :
+      g.rules === "unknown" ? "The game didn't say whether players can hurt each other and command blocks work. Reload this page to ask again." : "";
+    const others = [g.allowFlight && "flying", !rulesHidden && g.commandBlocks && "command blocks"].filter(Boolean);
     const rowsBox = h("div.rowgroup", {},
       row("Difficulty", name(difficulties, g.difficulty), f.difficulty),
       row("Game mode", name(modes, g.mode) + (extra ? ", " + extra : ""), f.mode),
       row("Player limit", String(g.maxPlayers), f.maxPlayers),
       row("View distance", g.view + " chunks, simulation " + g.simulation, f.view),
-      row("Players can hurt each other", yes(g.pvp), f.pvp),
+      row("Players can hurt each other", g.rules === "offline" ? "Shown while it runs" : rulesHidden ? "The game didn't say" : yes(g.pvp), rulesHidden ? f.allowFlight : f.pvp),
       row("Also allowed", others.length ? others.join(" and ") : "Nothing else", f.allowFlight),
       row("Spawn protection", g.spawnArea ? g.spawnArea + " blocks" : "Off", f.spawnArea),
       row("Message in the list", g.motd.split("\n")[0] || "None", f.motd));
@@ -1003,10 +1006,11 @@ function gameSection(server) {
         e.preventDefault();
         err.hidden = true;
         const body = Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.type === "checkbox" ? el.checked : el.type === "number" ? +el.value : el.value]));
+        body.rules = g.rules;
         try {
-          await api("PUT", path + "/game", body);
+          const saved = await api("PUT", path + "/game", body);
           const now = (await api("GET", "/overview")).servers.find(x => x.id === server.id);
-          if (now && now.status === "running") {
+          if (saved.restart && now && now.status === "running") {
             if (await ask("Restart to use them?", "Saved. The game reads these when it starts, so they apply at the next restart. Players are warned and disconnected for a moment.", "Restart now")) {
               await api("POST", path + "/restart");
               toast("Restarting " + server.name);
@@ -1021,9 +1025,9 @@ function gameSection(server) {
       check(f.hardcore, "Hardcore", "Hard difficulty, and a player who dies can only watch."),
       h("div.two", {}, label("Player limit", f.maxPlayers), label("Spawn protection", f.spawnArea, "Blocks only operators can change. 0 turns it off.")),
       h("div.two", {}, label("View distance", f.view, "Chunks players see."), label("Simulation distance", f.simulation, "Chunks where crops grow and mobs move.")),
-      check(f.pvp, "Players can hurt each other"),
+      rulesHidden ? h("p.hint", {}, rulesHidden) : check(f.pvp, "Players can hurt each other", g.rules && "Works at once, without a restart."),
       check(f.allowFlight, "Allow flying", "Some mods and Create contraptions need it."),
-      check(f.commandBlocks, "Command blocks work", "Adventure maps often need these."),
+      !rulesHidden && check(f.commandBlocks, "Command blocks work", "Adventure maps often need these."),
       label("Message in the server list", f.motd, "Up to two lines. \u00a7 codes add colour."),
       err, h("div.row", {}, h("button.primary", { type: "submit" }, "Save game settings"),
         h("button", { type: "button", onclick: () => { form.hidden = true; rowsBox.hidden = false; load(); } }, "Cancel")));

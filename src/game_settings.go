@@ -4,7 +4,8 @@ package main
 // most, and the server's icon. Only the lines shown are written; every other
 // line and comment stays as it was, and "Edit server.properties" is still
 // there for the rest. The game reads the file when it starts, so a running
-// server takes changes at its next restart.
+// server takes changes at its next restart. Two of the switches are game
+// rules in newer versions, and those go through the game (game_rules.go).
 
 import (
 	"bytes"
@@ -38,6 +39,10 @@ type GameSettings struct {
 	Commands    bool   `json:"commandBlocks"`
 	MOTD        string `json:"motd"`
 	Icon        bool   `json:"icon"` // read only: whether server-icon.png is there
+	// Rules says where PvP and Commands stand when they are game rules, and
+	// is empty when they are lines of server.properties. The page sends it
+	// back, so only switches it could show are ever changed.
+	Rules string `json:"rules"`
 }
 
 var (
@@ -172,7 +177,9 @@ func cleanMOTD(s string) (string, error) {
 	return s, nil
 }
 
-func (f *ServerFiles) setGameSettings(g GameSettings) error {
+// setGameSettings writes the form's lines. With rules, the two switches that
+// are game rules are left out: the game would ignore and drop them.
+func (f *ServerFiles) setGameSettings(g GameSettings, rules bool) error {
 	if named(g.Difficulty, difficulties, "") != g.Difficulty || g.Difficulty == "" {
 		return errors.New("Choose peaceful, easy, normal or hard.")
 	}
@@ -192,14 +199,17 @@ func (f *ServerFiles) setGameSettings(g GameSettings) error {
 		return err
 	}
 	b := strconv.FormatBool
-	return f.setProperties([][2]string{
+	kv := [][2]string{
 		{"difficulty", g.Difficulty}, {"gamemode", g.Mode}, {"force-gamemode", b(g.ForceMode)}, {"hardcore", b(g.Hardcore)},
-		{"max-players", strconv.Itoa(g.MaxPlayers)}, {"pvp", b(g.PvP)},
+		{"max-players", strconv.Itoa(g.MaxPlayers)},
 		{"view-distance", strconv.Itoa(g.View)}, {"simulation-distance", strconv.Itoa(g.Simulation)},
 		{"spawn-protection", strconv.Itoa(g.SpawnArea)}, {"allow-flight", b(g.AllowFlight)},
-		{"enable-command-block", b(g.Commands)},
 		{"motd", strings.ReplaceAll(escapeProperty(motd), "\n", `\n`)},
-	})
+	}
+	if !rules {
+		kv = append(kv, [2]string{"pvp", b(g.PvP)}, [2]string{"enable-command-block", b(g.Commands)})
+	}
+	return f.setProperties(kv)
 }
 
 // setProperties changes several lines of server.properties in one write and
@@ -301,7 +311,11 @@ func (a *App) gameRoutes(mux *http.ServeMux) {
 			return
 		}
 		defer f.Close()
-		reply(w, 200, f.gameSettings())
+		g := f.gameSettings()
+		if l := a.mgr.get(s.ID); l != nil && hasGameRules(s.Version) {
+			l.readRules(s.Version, &g)
+		}
+		reply(w, 200, g)
 	}))
 	mux.HandleFunc("PUT /api/servers/{id}/game", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
 		var g GameSettings
@@ -314,12 +328,24 @@ func (a *App) gameRoutes(mux *http.ServeMux) {
 			return
 		}
 		defer f.Close()
-		if err := f.setGameSettings(g); err != nil {
+		rules := hasGameRules(s.Version)
+		before, _, _ := f.readText("server.properties")
+		if err := f.setGameSettings(g, rules); err != nil {
 			replyErr(w, 409, err)
 			return
 		}
-		a.mgr.needsRestart(s.ID)
-		done(w, nil)
+		// A game rule works at once, so only the file asks for a restart.
+		after, _, _ := f.readText("server.properties")
+		if after != before {
+			a.mgr.needsRestart(s.ID)
+		}
+		if l := a.mgr.get(s.ID); l != nil && rules && g.Rules == rulesLive {
+			if err := l.setRules(s.Version, g); err != nil {
+				replyErr(w, 409, fmt.Errorf("The rest is saved, but not whether players can hurt each other or command blocks work: %w", err))
+				return
+			}
+		}
+		reply(w, 200, map[string]bool{"ok": true, "restart": after != before})
 	}))
 	mux.HandleFunc("PUT /api/servers/{id}/icon", a.withServer(func(w http.ResponseWriter, r *http.Request, s *ServerConfig) {
 		icon, err := makeIcon(r.Body)
