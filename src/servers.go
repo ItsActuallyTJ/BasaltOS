@@ -71,6 +71,9 @@ type Live struct {
 	tick, tickNext *TickStats
 	tickAsked      time.Time
 
+	rule   *ruleAsk // the game rule we wait to hear about (game_rules.go)
+	ruleMu sync.Mutex
+
 	size   int64 // of its folder
 	sizeAt time.Time
 
@@ -633,7 +636,7 @@ func (l *Live) watch(cmd *exec.Cmd, out *os.File, done chan struct{}) {
 		}
 		if text != "" {
 			line := cleanLine(text)
-			if l.takeTick(line) {
+			if l.takeTick(line) || l.takeRule(line) {
 				continue
 			}
 			l.addLine(line)

@@ -98,6 +98,7 @@ draws the status screen.
 | `src/api.go` | `withServer` and `withFiles`, which every route about one server goes through. Each part's routes sit at the end of its own file, such as `backupRoutes` in `backups.go` |
 | `src/providers.go` | Where each kind of server comes from (Mojang, Paper, Purpur, Fabric, Quilt, NeoForge, Forge), and checking downloads against published checksums |
 | `src/runner.go` | Starting servers and loader installers in the game's sandbox |
+| `src/game_rules.go` | The two game settings that became game rules in Minecraft 1.21.9 (players hurting each other, command blocks): asking the running game through its console |
 | `src/game_settings.go` | The game settings form: reads and writes only its lines of `server.properties`, and turns any picture into the 64×64 server icon |
 | `src/archives.go` | Unpacking a `.zip` or `.tar.gz` in a server's folder, putting a world from one in place, and downloading a folder as a `.zip` |
 | `src/files_batch.go` | Several files at once on the Files tab: moving, copying, deleting and zipping what's selected |
