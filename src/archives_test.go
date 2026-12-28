@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -418,5 +419,48 @@ func TestUnpackIntoPlantedLink(t *testing.T) {
 	}
 	if i, err := os.Lstat(filepath.Join(dir, "mods")); err != nil || !i.IsDir() {
 		t.Errorf("mods should now be a real folder: %v %v", i, err)
+	}
+}
+
+// Everything unpacked belongs to the game account, the top folder included:
+// a world the game can't write its session.lock in doesn't start.
+func TestExtractOwnsTheTopFolder(t *testing.T) {
+	if os.Getuid() != 0 {
+		t.Skip("giving files away needs root")
+	}
+	cfg := Config{DataDir: t.TempDir(), GameUser: "nobody"}
+	uid, _, err := gameUser(cfg)
+	if err != nil {
+		t.Skip("no account to give files to")
+	}
+	dir := cfg.serverDir("s")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Root inside the image build's sandbox can't give files to every account.
+	probe := filepath.Join(dir, "probe")
+	if err := os.WriteFile(probe, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chown(probe, uid, -1); err != nil {
+		t.Skipf("files can't be given away here: %v", err)
+	}
+	writeZip(t, filepath.Join(dir, "w.zip"), []zipItem{{name: "W/level.dat", body: "x"}, {name: "W/region/r.mca", body: "y"}})
+	f, err := openFiles(cfg, "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := f.extract("w.zip", "world", func(n string) string { return under("W", n) }); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"world", "world/level.dat", "world/region", "world/region/r.mca"} {
+		i, err := os.Stat(filepath.Join(dir, n))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := int(i.Sys().(*syscall.Stat_t).Uid); got != uid {
+			t.Errorf("%s belongs to %d, want the game account, %d", n, got, uid)
+		}
 	}
 }

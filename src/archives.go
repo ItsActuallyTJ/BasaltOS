@@ -209,8 +209,10 @@ func (f *ServerFiles) extract(p, dest string, keep func(name string) string) err
 			return fmt.Errorf("This unpacks to %s, but only %s is free.", sizeText(total), sizeText(max(free, 0)))
 		}
 	}
-	if err := f.root.Mkdir(dest, 0o755); err != nil {
-		return explain(err)
+	// mkdir is happy with a folder that's there, and leaves its owner alone.
+	// So it has to be the one to make this, or the game couldn't write in it.
+	if _, err := f.root.Lstat(dest); err == nil {
+		return explain(os.ErrExist)
 	}
 	if err := f.mkdir(dest); err != nil {
 		return err
