@@ -59,7 +59,13 @@ type relayAccount struct {
 	Month     string    `json:"month"` // the month UsedBytes counts, as 2006-01
 	UsedBytes int64     `json:"usedBytes"`
 	UDPPort   int       `json:"udpPort,omitempty"` // for Bedrock players, once asked for
+	// ReleaseAt is when tidy frees the address of a server its box deleted
+	// (#165): a couple of minutes after, so its players' connections end.
+	ReleaseAt time.Time `json:"releaseAt,omitzero"`
 }
+
+// releaseAfter is how long a deleted server's address stays taken.
+const releaseAfter = 2 * time.Minute
 
 type boxSession struct {
 	name    string
@@ -300,7 +306,8 @@ func (s *relayServer) tidy() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for name, a := range s.accounts {
-		if s.online[name] == nil && s.now().Sub(a.LastSeen) > s.cfg.Expire {
+		released := !a.ReleaseAt.IsZero() && !s.now().Before(a.ReleaseAt)
+		if s.online[name] == nil && (released || s.now().Sub(a.LastSeen) > s.cfg.Expire) {
 			delete(s.accounts, name)
 			s.dirty = true
 		}
@@ -428,9 +435,51 @@ func (s *relayServer) handleBox(c net.Conn) {
 		}
 	case "hello":
 		s.handleHello(c, rc, m)
+	case "release":
+		s.handleRelease(c, rc, m)
 	default:
 		c.Close()
 	}
+}
+
+// handleRelease marks the address of a server its box has deleted to be
+// freed shortly, so it can be used again without waiting for it to expire.
+// Only the token's own account, and it counts as an address change, so it
+// can't be used to churn names. A relay from before answers nothing, and the
+// box's name then expires as it always has.
+func (s *relayServer) handleRelease(c net.Conn, rc *relayConn, m relayMsg) {
+	defer c.Close()
+	ip := networkOf(c.RemoteAddr().String())
+	s.mu.Lock()
+	var a *relayAccount
+	if m.Token != "" {
+		h := tokenHash(m.Token)
+		for _, x := range s.accounts {
+			if x.TokenHash == h {
+				a = x
+				break
+			}
+		}
+	}
+	msg := ""
+	switch {
+	case a == nil:
+		msg = "unknown token"
+	case !a.ReleaseAt.IsZero():
+		// Asked again after an answer was lost: nothing more to count.
+	case !s.countRename(ip):
+		msg = "Too many address changes from this network today. Try again tomorrow."
+	default:
+		a.ReleaseAt = s.now().Add(releaseAfter)
+		s.dirty = true
+		log.Printf("%s was deleted; its address is freed in %s", a.Name, releaseAfter)
+	}
+	s.mu.Unlock()
+	if msg != "" {
+		_ = rc.send(relayMsg{Op: "error", Message: msg})
+		return
+	}
+	_ = rc.send(relayMsg{Op: "released"})
 }
 
 func (s *relayServer) handleHello(c net.Conn, rc *relayConn, m relayMsg) {
@@ -491,6 +540,7 @@ func (s *relayServer) handleHello(c net.Conn, rc *relayConn, m relayMsg) {
 	b := &boxSession{name: a.Name, rc: rc}
 	s.online[a.Name] = b
 	a.LastSeen = now
+	a.ReleaseAt = time.Time{} // back after all, so it keeps its address
 	if a.Month != s.month() {
 		a.Month, a.UsedBytes = s.month(), 0
 	}

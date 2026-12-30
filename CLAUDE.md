@@ -139,7 +139,9 @@ Use the quickest one that covers the change.
   checks per network, an IPv6 /64 counting as one) and the ban list working, since
   it's open to anyone (`relay_*.go`, `deploy/relay`). The relay is updated in
   minutes, boxes only when their owner installs a new ISO, so protocol changes
-  must stay additive: a box from any earlier release keeps working.
+  must stay additive: a box from any earlier release keeps working. A box
+  that deletes a server tells the relay with its token, and the address is
+  freed two minutes later instead of after a day offline (`release`).
   The relay tells the box each player's address. The box turns away the
   ones in the game's `banned-ips.json` and names them in the console, since
   the game itself sees only 127.0.0.1 and must never ban it

@@ -21,9 +21,9 @@ const relayProtocol = 1
 
 // relayMsg is one line of JSON on the control connection, in either direction.
 type relayMsg struct {
-	Op      string `json:"op"`                // hello, ready, open, data, ping, pong, notice, error, rename, renamed, bedrock, refuse
+	Op      string `json:"op"`                // hello, ready, open, data, ping, pong, notice, error, rename, renamed, bedrock, refuse, release, released
 	Version int    `json:"version,omitempty"` // hello
-	Token   string `json:"token,omitempty"`   // hello, data; ready when a new one was made
+	Token   string `json:"token,omitempty"`   // hello, data, release; ready when a new one was made
 	Want    string `json:"want,omitempty"`    // hello from BasaltOS 0.3.0, which the relay now ignores
 	Ask     string `json:"ask,omitempty"`     // hello: the address the person chose, if any
 	Name    string `json:"name,omitempty"`    // ready, renamed; rename: the address wanted, or empty for a random one
