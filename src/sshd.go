@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -48,9 +49,12 @@ const (
 	sshMaxSessions   = 8
 	sshMaxPerAddress = 3
 	sshIdle          = 15 * time.Minute
-	sshHandshake     = 30 * time.Second
 	sshMaxKeys       = 10
 )
+
+// sshHandshake is how long a connection has to sign in. A variable so a
+// test needn't wait half a minute.
+var sshHandshake = 30 * time.Second
 
 type SFTPServer struct {
 	a    *App
@@ -210,16 +214,26 @@ func (s *SFTPServer) forget(c net.Conn) {
 	s.mu.Unlock()
 }
 
-// idleConn closes a connection nothing has crossed for a while.
-type idleConn struct{ net.Conn }
+// idleConn closes a connection nothing has crossed for a while, once someone
+// has signed in. Until then the sign-in limit stands: pushing it back on
+// every read let a connection that never signs in hold a place for the
+// whole idle limit.
+type idleConn struct {
+	net.Conn
+	signedIn *atomic.Bool
+}
 
 func (c idleConn) Read(b []byte) (int, error) {
-	c.SetDeadline(time.Now().Add(sshIdle))
+	if c.signedIn.Load() {
+		c.SetDeadline(time.Now().Add(sshIdle))
+	}
 	return c.Conn.Read(b)
 }
 
 func (c idleConn) Write(b []byte) (int, error) {
-	c.SetDeadline(time.Now().Add(sshIdle))
+	if c.signedIn.Load() {
+		c.SetDeadline(time.Now().Add(sshIdle))
+	}
 	return c.Conn.Write(b)
 }
 
@@ -296,11 +310,13 @@ func (s *SFTPServer) serve(c net.Conn, ip string) {
 		return
 	}
 	c.SetDeadline(time.Now().Add(sshHandshake))
-	conn, chans, reqs, err := ssh.NewServerConn(idleConn{c}, cfg)
+	signedIn := new(atomic.Bool)
+	conn, chans, reqs, err := ssh.NewServerConn(idleConn{c, signedIn}, cfg)
 	if err != nil {
 		return
 	}
 	defer conn.Close()
+	signedIn.Store(true)
 	c.SetDeadline(time.Now().Add(sshIdle))
 	id, how := conn.Permissions.Extensions["user"], conn.Permissions.Extensions["how"]
 	u := s.a.store.person(id)
