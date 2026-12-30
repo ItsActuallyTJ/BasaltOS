@@ -141,7 +141,7 @@ Yes, in one of two ways, chosen under "Who can join" in the server's settings:
   at a short random address like `mossy-otter.play.basaltos.app`, or one you
   choose in the server's settings. Each server can have up to 10 players at
   once and 50 GB of traffic a month. An address is freed when its server has
-  been off for 24 hours. Bedrock players use the same address with a port of
+  been off for 24 hours, or two minutes after you delete the server. Bedrock players use the same address with a port of
   their own. The relay sees players' addresses but not the game, which
   Minecraft encrypts. It passes each player's address on to your server, so
   the Players tab shows where they come from and can ban them by address.

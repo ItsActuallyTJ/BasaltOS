@@ -810,3 +810,129 @@ func TestStopWaitingClosesALateConnection(t *testing.T) {
 	}
 	s.stopWaiting("x", ch) // nothing there: returns at once
 }
+
+// A deleted server's address is freed two minutes later, not after a day
+// offline, and only its own box can do that (#165).
+func TestRelayReleasesADeletedServersAddress(t *testing.T) {
+	rig := newRelayRig(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	r := rig.client(map[string]relayWant{"a": {port: 25565, ask: "my-world"}})
+	r.step(ctx)
+	rig.waitAddress(r, "a")
+	rig.mu.Lock()
+	token, name := rig.token, rig.name
+	rig.mu.Unlock()
+	cancel()
+	rig.waitOffline(name)
+
+	if err := r.releaseOnce(context.Background(), "not-the-token"); err == nil || !strings.Contains(err.Error(), "unknown token") {
+		t.Errorf("a wrong token: %v", err)
+	}
+	renames := func() (n int) {
+		rig.s.mu.Lock()
+		defer rig.s.mu.Unlock()
+		for _, l := range rig.s.renames {
+			n += len(l)
+		}
+		return n
+	}
+	before := renames()
+	if err := r.releaseOnce(context.Background(), token); err != nil {
+		t.Fatal(err)
+	}
+	if renames() != before+1 {
+		t.Error("a release didn't count as an address change")
+	}
+	if err := r.releaseOnce(context.Background(), token); err != nil {
+		t.Errorf("asking again after a lost answer: %v", err)
+	}
+	taken := func(after time.Duration) bool {
+		rig.s.mu.Lock()
+		rig.s.now = func() time.Time { return time.Now().Add(after) }
+		rig.s.mu.Unlock()
+		rig.s.tidy()
+		rig.s.mu.Lock()
+		defer rig.s.mu.Unlock()
+		return rig.s.accounts[name] != nil
+	}
+	if !taken(time.Minute) {
+		t.Fatal("freed before two minutes")
+	}
+	if taken(2*time.Minute + time.Second) {
+		t.Fatal("still taken after two minutes")
+	}
+	// Someone else can now have it.
+	other := newOtherBox(t, rig)
+	if m := other.ask("rename", name); m.Message != "" || m.Name != name {
+		t.Errorf("claiming the freed address: %+v", m)
+	}
+}
+
+// A box that comes back before the address is freed keeps it.
+func TestRelayReleaseIsUndoneByAHello(t *testing.T) {
+	rig := newRelayRig(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := rig.client(map[string]relayWant{"a": {port: 25565}})
+	r.step(ctx)
+	rig.waitAddress(r, "a")
+	rig.mu.Lock()
+	token, name := rig.token, rig.name
+	rig.mu.Unlock()
+	rig.s.mu.Lock()
+	rig.s.accounts[name].ReleaseAt = time.Now().Add(time.Minute)
+	rig.s.mu.Unlock()
+	// The running box reconnects: drop its connection and let it come back.
+	rig.s.mu.Lock()
+	rig.s.online[name].rc.c.Close()
+	rig.s.mu.Unlock()
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		rig.s.mu.Lock()
+		cleared := rig.s.accounts[name].ReleaseAt.IsZero()
+		rig.s.mu.Unlock()
+		if cleared {
+			return
+		}
+	}
+	t.Errorf("a hello didn't keep %s (token %s…)", name, token[:6])
+}
+
+// Deleting a server asks the relay to release its address, once, with its
+// token; a server that never used the relay asks nothing.
+func TestDeletingAServerReleasesItsRelayAddress(t *testing.T) {
+	a := testApp(t)
+	var got []string
+	a.mgr.releaseRelay = func(token string) { got = append(got, token) }
+	addServer(t, a, "r", nil)
+	addServer(t, a, "n", nil)
+	a.store.updateServer("r", func(c *ServerConfig) { c.RelayToken, c.RelayName = "tok-r", "my-world" })
+	if err := a.mgr.remove("r"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.mgr.remove("n"); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != "tok-r" {
+		t.Errorf("released %v", got)
+	}
+}
+
+// A relay from before closes the connection on a message it doesn't know.
+// That's not a refusal, so the box tries again later and, failing that,
+// leaves the address to expire as it always did.
+func TestReleaseAgainstAnOldRelay(t *testing.T) {
+	r := &Relays{}
+	r.dial = func(ctx context.Context) (net.Conn, error) {
+		a, b := net.Pipe()
+		go func() {
+			newRelayConn(b).recv(time.Second) // reads the message, then hangs up
+			b.Close()
+		}()
+		return a, nil
+	}
+	err := r.releaseOnce(context.Background(), "tok")
+	var refused relayRefusal
+	if err == nil || errors.As(err, &refused) {
+		t.Errorf("got %v", err)
+	}
+}

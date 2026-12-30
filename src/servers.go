@@ -121,6 +121,8 @@ type Manager struct {
 	stopping bool
 	// removeAll deletes a deleted server's folder; tests check what it holds.
 	removeAll func(string) error
+	// releaseRelay tells the relay a deleted server's address can go.
+	releaseRelay func(token string)
 
 	updates addonUpdates // what Modrinth said about each server's add-ons
 
@@ -136,6 +138,7 @@ func newManager(cfg Config, st *Store) *Manager {
 	m.sessions = newSessions(cfg)
 	m.relays = newRelays(cfg, m.wantedRelays, m.saveRelay)
 	m.relays.admit, m.relays.arrived = m.relayAdmit, m.relayArrived
+	m.releaseRelay = func(token string) { go m.relays.release(context.Background(), token) }
 	for _, s := range st.view().Servers {
 		l := newLive(s.ID)
 		if !s.Installed {
@@ -799,6 +802,7 @@ func (m *Manager) remove(id string) error {
 	m.sessions.forget(id)
 	m.jars.keep(id, nil)
 	m.updates.drop(id)
+	token := ""
 	err := m.store.update(func(s *Settings) {
 		for _, u := range s.People {
 			u.Servers = slices.DeleteFunc(u.Servers, func(v string) bool { return v == id })
@@ -808,12 +812,18 @@ func (m *Manager) remove(id string) error {
 		}
 		for i, c := range s.Servers {
 			if c.ID == id {
+				token = c.RelayToken
 				s.Servers = append(s.Servers[:i], s.Servers[i+1:]...)
 				return
 			}
 		}
 	})
 	m.mu.Unlock()
+	// Its relay address can go to someone else in a couple of minutes,
+	// instead of a day (#165).
+	if err == nil && token != "" && m.releaseRelay != nil {
+		m.releaseRelay(token)
+	}
 	if rerr := m.removeAll(gone); rerr != nil {
 		log.Printf("deleting %s: %v", id, rerr) // cleanDeleted tries again at the next start
 	}

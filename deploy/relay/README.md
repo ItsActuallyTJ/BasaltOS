@@ -98,7 +98,9 @@ A new server gets a random adjective and noun, such as `mossy-otter`. The
 person can choose their own in the server's settings: 3 to 20 lowercase
 letters, numbers and dashes, if no other server holds it. Each network can
 change addresses 10 times a day. Once a server has been offline for
-`-expire-hours`, its address is free for anyone. A chosen address is asked for
+`-expire-hours`, its address is free for anyone. When a box deletes a server
+it says so, and the address is freed two minutes later; that counts as one of
+the network's address changes. A chosen address is asked for
 again each time the server connects, so it comes back if it is still free.
 
 ## Updating the relay

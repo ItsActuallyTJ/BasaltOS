@@ -341,6 +341,60 @@ func (r *Relays) rename(id, name string) (string, error) {
 	}
 }
 
+// release tells the relay that a deleted server's address can go (#165). It
+// tries a few times in case the relay can't be reached; if it never can,
+// the address expires after a day offline, as it always did. A relay from
+// before doesn't answer "released", which is the same as never reaching it.
+func (r *Relays) release(ctx context.Context, token string) {
+	for i, wait := range []time.Duration{0, time.Minute, 10 * time.Minute} {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		err := r.releaseOnce(ctx, token)
+		if err == nil {
+			return
+		}
+		var refused relayRefusal
+		if errors.As(err, &refused) {
+			log.Printf("relay: releasing a deleted server's address: %v", err)
+			return // asking again won't change the answer
+		}
+		if i == 2 {
+			log.Printf("relay: releasing a deleted server's address: %v; it expires in a day instead", err)
+		}
+	}
+}
+
+type relayRefusal string
+
+func (e relayRefusal) Error() string { return string(e) }
+
+func (r *Relays) releaseOnce(ctx context.Context, token string) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	c, err := r.dial(ctx)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	rc := newRelayConn(c)
+	if err := rc.send(relayMsg{Op: "release", Token: token}); err != nil {
+		return err
+	}
+	m, err := rc.recv(15 * time.Second)
+	switch {
+	case err != nil:
+		return err
+	case m.Op == "released":
+		return nil
+	case m.Op == "error":
+		return relayRefusal(m.Message)
+	}
+	return errors.New("unexpected answer " + m.Op)
+}
+
 // playerAddr reads the address the relay gave for a player. Only a plain
 // public-looking address is kept: anything else is treated as not given.
 func playerAddr(s string) *net.TCPAddr {
