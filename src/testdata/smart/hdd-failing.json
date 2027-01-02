@@ -1,0 +1,16 @@
+{
+  "json_format_version": [1, 0],
+  "smartctl": {"version": [7, 4], "exit_status": 24},
+  "device": {"name": "/dev/sdb", "type": "sat", "protocol": "ATA"},
+  "model_name": "WDC WD10EZEX-08WN4A0",
+  "serial_number": "WD-WCC6Y0ABCDEF",
+  "rotation_rate": 7200,
+  "smart_status": {"passed": false},
+  "ata_smart_attributes": {"revision": 16, "table": [
+    {"id": 5, "name": "Reallocated_Sector_Ct", "value": 140, "worst": 140, "thresh": 140, "raw": {"value": 1512, "string": "1512"}},
+    {"id": 9, "name": "Power_On_Hours", "value": 21, "worst": 21, "thresh": 0, "raw": {"value": 57961, "string": "57961"}},
+    {"id": 197, "name": "Current_Pending_Sector", "value": 200, "worst": 200, "thresh": 0, "raw": {"value": 8, "string": "8"}},
+    {"id": 198, "name": "Offline_Uncorrectable", "value": 200, "worst": 200, "thresh": 0, "raw": {"value": 1, "string": "1"}}
+  ]},
+  "power_on_time": {"hours": 57961}
+}

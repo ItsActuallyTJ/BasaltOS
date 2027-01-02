@@ -67,9 +67,10 @@ hosting bill.
   map in any browser at home, or Simple Voice Chat so players can talk in the
   game. BasaltOS opens their ports only while the server runs.
 - **Know what's going on.** Live console, players online, tick speed, processor,
-  memory and network, with graphs of the last day and week. Paste in a Discord
-  webhook to get a message when a server crashes, a backup fails, the disk is
-  nearly full or an update is ready, and if you like, when players join.
+  memory and network, with graphs of the last day and week. The System page
+  warns when a disk is wearing out or failing. Paste in a Discord webhook to
+  get a message when a server crashes, a backup fails, a disk is nearly full or
+  failing, or an update is ready, and if you like, when players join.
 - **New versions without starting over.** Move a server to a newer Minecraft
   version or build. BasaltOS backs it up first, keeps the world, plugins and
   settings, and lets you go back if the new version doesn't work out.

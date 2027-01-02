@@ -9,7 +9,7 @@ function alertsSection(onState = () => {}) {
   const kinds = [
     ["crashes", "A server crashes"],
     ["backups", "A backup fails, or the backup drive is missing"],
-    ["disk", "The disk is nearly full"],
+    ["disk", "A disk is nearly full, wearing out or failing"],
     ["updates", "An update to BasaltOS is ready"],
     ["players", "Players join and leave"],
   ];
