@@ -105,6 +105,7 @@ function internetText(s) {
 function stateText(s) {
   if (s.status === "running" && s.players) return s.players.online + " of " + s.players.max + " playing";
   if (s.status === "installing") return "Downloading " + s.progress + "%";
+  if (s.sleeping) return "Sleeping";
   return { running: "Running", starting: "Starting", stopping: "Saving and stopping", stopped: "Stopped", crashed: "Crashed", failed: "Not installed" }[s.status];
 }
 

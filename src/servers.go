@@ -73,7 +73,11 @@ type Live struct {
 	// since the server started, so it isn't loaded yet.
 	prep          *PrepareView
 	chunkyPending bool
-	tickAsked     time.Time
+	// Sleeping: stopped for being empty, with basaltd answering on its port.
+	sleeping   bool
+	waker      *waker
+	emptySince time.Time
+	tickAsked  time.Time
 
 	rule   *ruleAsk // the game rule we wait to hear about (game_rules.go)
 	ruleMu sync.Mutex
@@ -130,7 +134,10 @@ type Manager struct {
 
 	updates addonUpdates // what Modrinth said about each server's add-ons
 
-	lastBackup func() map[string]int64 // set once backups are ready
+	lastBackup func() map[string]int64            // set once backups are ready
+	busy       func() bool                        // a backup or restore is running; set with lastBackup
+	wakeStart  func(id string) error              // start, unless a test replaces it
+	sleepNow   func(id string, minutes int) error // sleep, unless a test replaces it
 	fetch      func(ctx context.Context, a *Artifact, path string, progress func(done, total int64)) error
 }
 
@@ -514,6 +521,7 @@ func (m *Manager) start(id string) error {
 	if err != nil {
 		return err
 	}
+	l.endSleep() // the game needs its port back
 	defer func() {
 		l.mu.Lock()
 		l.starting = false
@@ -724,6 +732,15 @@ func (m *Manager) stop(id string, keep bool) error {
 		return errors.New("That server no longer exists.")
 	}
 	l.mu.Lock()
+	if l.sleeping && !l.status.alive() {
+		// Stopping a sleeping server ends the sleep: it stops answering.
+		l.mu.Unlock()
+		l.endSleep()
+		if !keep {
+			return m.store.updateServer(id, func(c *ServerConfig) { c.WantRunning = false })
+		}
+		return nil
+	}
 	if l.status != Starting && l.status != Running {
 		st := l.status
 		l.mu.Unlock()
@@ -811,6 +828,7 @@ func (m *Manager) remove(id string) error {
 		return err
 	}
 	delete(m.live, id)
+	l.endSleep()
 	l.closeSubs()
 	m.history.forget(id)
 	m.sessions.forget(id)
@@ -872,6 +890,8 @@ func (m *Manager) wantedForwards() map[string]wantedForward {
 			l.mu.Lock()
 			if l.status.alive() {
 				out[s.ID] = wantedForward{port: s.Port, name: s.Name, udp: s.Bedrock, extra: m.extraForwards(s)}
+			} else if l.sleeping { // only the game port answers while it sleeps
+				out[s.ID] = wantedForward{port: s.Port, name: s.Name}
 			}
 			l.mu.Unlock()
 		}
@@ -885,7 +905,7 @@ func (m *Manager) wantedRelays() map[string]relayWant {
 	for _, s := range m.store.view().Servers {
 		if l := m.get(s.ID); s.Relay && l != nil {
 			l.mu.Lock()
-			if l.status.alive() {
+			if l.status.alive() || l.sleeping { // a sleeping server still answers
 				out[s.ID] = relayWant{port: s.Port, ask: s.RelayAsk, token: s.RelayToken, bedrock: s.Bedrock, proxy: s.RelayProxy}
 			}
 			l.mu.Unlock()
@@ -1274,6 +1294,9 @@ type ServerView struct {
 	Voice     *AddonPort `json:"voice,omitempty"`
 	// Preparing the world with Chunky, on servers that can load it.
 	Prepare *PrepareView `json:"prepare,omitempty"`
+	// Sleep when nobody's on.
+	Sleeping     bool `json:"sleeping,omitempty"`
+	SleepMinutes int  `json:"sleepMinutes,omitempty"`
 	// Restarts
 	CrashRestart bool            `json:"crashRestart"`
 	RestartAt    string          `json:"restartAt,omitempty"`
@@ -1305,6 +1328,7 @@ func (m *Manager) views() []ServerView {
 			v.ReservedMB = memoryLimit(s.MemoryMB)
 		}
 		v.Prepare = prepareView(s, l)
+		v.Sleeping, v.SleepMinutes = l.sleeping && !l.status.alive(), s.SleepMinutes
 		alive := l.status.alive()
 		l.mu.Unlock()
 		if s.Relay && alive {

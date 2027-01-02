@@ -215,6 +215,7 @@ var routeNeeds = map[string]need{
 	"PUT /api/servers/{id}/bedrock":              needAdmin,
 	"PUT /api/servers/{id}/map":                  needAdmin,
 	"POST /api/servers/{id}/prepare":             needAdmin,
+	"PUT /api/servers/{id}/sleep":                needAdmin,
 	"POST /api/servers/{id}/map/accept":          needAdmin,
 	"PUT /api/servers/{id}/map/router":           needAdmin,
 	"PUT /api/servers/{id}/map/port":             needAdmin,

@@ -80,6 +80,8 @@ type ServerConfig struct {
 	VoicePort   int  `json:"voicePort,omitempty"`
 	MapRouter   bool `json:"mapRouter,omitempty"`   // the person chose to forward the map's port through the router too
 	MapAccepted bool `json:"mapAccepted,omitempty"` // BlueMap's settings say its download terms are accepted
+	// Minutes with nobody on before it sleeps; 0 never (sleep.go).
+	SleepMinutes int `json:"sleepMinutes,omitempty"`
 }
 
 type VersionChange struct {

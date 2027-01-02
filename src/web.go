@@ -79,6 +79,13 @@ func runDaemon(cfg Config) error {
 	a.sched = newSchedule(a.mgr, a.backups.zone)
 	a.sftp = newSFTPServer(a)
 	a.mgr.lastBackup = a.backups.lastBackup
+	a.mgr.busy = func() bool {
+		if a.backups.work.TryLock() {
+			a.backups.work.Unlock()
+			return false
+		}
+		return true
+	}
 	a.upd = newUpdates(cfg, st, func() error {
 		// Every server is backed up once it has stopped, so a world is safe
 		// even if the update went wrong.
@@ -142,6 +149,7 @@ func runDaemon(cfg Config) error {
 	a.mgr.cleanDeleted()
 	go a.mgr.startWanted()
 	go a.mgr.pollPlayers(ctx)
+	go a.mgr.sleepRun(ctx)
 	go a.stats.run(ctx, a.mgr)
 	go a.mgr.history.run(ctx, a.stats, a.mgr)
 	go a.mgr.sessions.run(ctx)
@@ -361,6 +369,7 @@ func (a *App) routes() http.Handler {
 	a.packUpdateRoutes(mux)
 	a.restartRoutes(mux)
 	a.prepareRoutes(mux)
+	a.sleepRoutes(mux)
 	a.scheduleRoutes(mux)
 	a.playerRoutes(mux)
 	a.fileRoutes(mux)
