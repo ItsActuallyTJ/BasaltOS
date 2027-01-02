@@ -173,7 +173,7 @@ func (b *Backups) restore(server, stamp string, r RestoreRequest) error {
 		if r.Mode == "replace" {
 			err = b.replace(sb)
 		} else {
-			err = b.restoreNew(sb, r.Name, r.by)
+			err = b.restoreNew(sb, r.Name, r.by, nil)
 		}
 		if err != nil {
 			log.Printf("restore %s/%s: %v", sb.server, sb.stamp, err)
@@ -197,7 +197,11 @@ func (b *Backups) archiveFor(sb *storedBackup) backupArchive {
 	return backupArchive{file: sb.archive(b.dir), limit: sb.info.Bytes}
 }
 
-func (b *Backups) restoreNew(sb *storedBackup, name, by string) error {
+// restoreNew makes a new server from a backup. With from, the server the
+// backup was just made of, it's a copy: it starts stopped, and what ties the
+// original to the outside (its relay address, the router, extra ports,
+// cloud backups and timetables) stays with the original.
+func (b *Backups) restoreNew(sb *storedBackup, name, by string, from *ServerConfig) error {
 	if err := b.check(sb, name); err != nil {
 		return err
 	}
@@ -220,8 +224,12 @@ func (b *Backups) restoreNew(sb *storedBackup, name, by string) error {
 	if !reservedPort(b.cfg, src.Port) && src.Port < 65536 && portOwner(b.store.view().Servers, "both", src.Port, none) == "" {
 		s.Port = src.Port
 	}
-	id, err := b.mgr.add(s, art, b.archiveFor(sb), nil)
-	if err != nil {
+	if from != nil {
+		s.RestoredFrom, s.Bedrock, s.CrashRestartOff = from.ID, from.Bedrock, from.CrashRestartOff
+		s.MapPort, s.VoicePort, s.MapAccepted = from.MapPort, from.VoicePort, from.MapAccepted
+	}
+	id, err := b.mgr.addServer(s, art, b.archiveFor(sb), nil, from == nil)
+	if err != nil || from != nil {
 		return err
 	}
 	// The rest of how it was set up, where it still fits on this machine.

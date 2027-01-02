@@ -188,6 +188,7 @@ var routeNeeds = map[string]need{
 	"DELETE /api/backups/{server}/{stamp}":       needAdmin,
 	"GET /api/backups/{server}/{stamp}/download": needAdmin,
 	"DELETE /api/servers/{id}":                   needAdmin,
+	"POST /api/servers/{id}/copy":                needAdmin,
 	"DELETE /api/servers/{id}/files":             needAdmin,
 	"GET /api/servers/{id}/files":                needAdmin,
 	"GET /api/servers/{id}/files/download":       needAdmin,

@@ -770,10 +770,26 @@ function settingsTab(body, server) {
   sched.querySelector("h2")?.remove();
   const schedRow = setting("Scheduled messages", { edit: sched });
   const backupRow = setting("Backups", { label: "Back up now", onclick: async () => { try { await api("POST", "/backups/run", { server: server.id }); toast("Backing up " + server.name); } catch (x) { toast(x.message); } } });
+  // A copy to try a modpack update or a risky change on, then delete.
+  const copyRow = setting("Try changes on a copy", { label: "Make a copy", onclick: () => {
+    const name = h("input", { value: (server.name.length > 33 ? server.name.slice(0, 33) : server.name) + " (copy)", maxLength: 40, required: true, autocomplete: "off" });
+    const eula = h("input", { type: "checkbox" });
+    const box = confirmBox("Make a copy of " + server.name + "?",
+      "BasaltOS backs it up and makes a new server from the backup, with its own port. The copy waits until you start it. " +
+      "It doesn't get this server's relay address, router forwarding, extra ports, cloud backups, daily restart or scheduled messages. " +
+      "Delete it on its Settings tab when you're done.",
+      "Make a copy", false, async () => {
+        await api("POST", path + "/copy", { name: name.value, eula: eula.checked });
+        toast("Making a copy. It appears on the Servers page when it's ready, and the Backups page shows how it's going.");
+      });
+    box.querySelector("form > p").after(h("label", {}, h("span", {}, "Name of the copy"), name),
+      h("label.check", {}, eula, h("span.hint", {}, "I have read and accept the ",
+        h("a", { href: "https://aka.ms/MinecraftEULA", target: "_blank", rel: "noopener" }, "Minecraft End User License Agreement"), ".")));
+  } });
   const deletePanel = h("section.panel.dangerzone", {}, h("div", {}, h("h2", {}, "Delete this server"),
     h("p.hint", {}, "Its world, settings and " + (addonWord[server.kind] || "file") + "s go. A last backup is kept first.")), del);
   body.append(h("div.panelcols", {},
-    h("div", {}, rowsPanel("Joining", portRow, reachRow, bedRow), rowsPanel("Extras", ...mvRows, portsRow), rowsPanel("Version", verRow, packRow)),
+    h("div", {}, rowsPanel("Joining", portRow, reachRow, bedRow), rowsPanel("Extras", ...mvRows, portsRow), rowsPanel("Version", verRow, packRow, copyRow)),
     h("div", {}, gameSection(server), rowsPanel("Running", memRow, crashRow, dailyRow, schedRow, backupRow), deletePanel)));
 
   let ready = false;
