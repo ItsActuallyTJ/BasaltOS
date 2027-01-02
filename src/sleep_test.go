@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"strconv"
@@ -25,6 +26,9 @@ func freePort(t *testing.T) int {
 
 // sleepRig is server s asleep on a free port, with wakes recorded.
 func sleepRig(t *testing.T) (a *App, port int, wakes *[]string, mu *sync.Mutex) {
+	old := wakeDeadline
+	wakeDeadline = 300 * time.Millisecond
+	t.Cleanup(func() { wakeDeadline = old })
 	a = backupRig(t)
 	port = freePort(t)
 	a.store.updateServer("s", func(c *ServerConfig) { c.Port, c.SleepMinutes = port, 15 })
@@ -41,11 +45,11 @@ func sleepRig(t *testing.T) (a *App, port int, wakes *[]string, mu *sync.Mutex) 
 	return a, port, wakes, mu
 }
 
-func handshake(next int32) []byte {
+func sleepHandshake(next int32) []byte {
 	var b bytes.Buffer
 	b.WriteByte(0)
 	writeVarInt(&b, 770)
-	writeString(&b, "play.example.com")
+	b.Write(mcString("play.example.com"))
 	b.Write([]byte{0x63, 0xdd})
 	writeVarInt(&b, next)
 	return packet(b.Bytes())
@@ -54,7 +58,7 @@ func handshake(next int32) []byte {
 func loginStart(name string) []byte {
 	var b bytes.Buffer
 	b.WriteByte(0)
-	writeString(&b, name)
+	b.Write(mcString(name))
 	b.Write(make([]byte, 16)) // the player's UUID
 	return packet(b.Bytes())
 }
@@ -103,7 +107,7 @@ func TestSleepingServerAnswersTheList(t *testing.T) {
 	if err != nil || res.Online != 0 || res.Max != 12 {
 		t.Fatalf("ping %+v %v", res, err)
 	}
-	v := readReply(t, talk(t, port, handshake(1), packet([]byte{0})))
+	v := readReply(t, talk(t, port, sleepHandshake(1), packet([]byte{0})))
 	desc, _ := v["description"].(map[string]any)
 	if text, _ := desc["text"].(string); !strings.Contains(text, "Friday night") || !strings.Contains(text, "Sleeping. Join to wake it.") {
 		t.Errorf("description %v", desc)
@@ -114,7 +118,7 @@ func TestSleepingServerAnswersTheList(t *testing.T) {
 	// The relay's PROXY header, for a server that asks for addresses, is skipped.
 	head := append(append([]byte{}, proxyV2...), 0x21, 0x11, 0, 12)
 	head = append(head, make([]byte, 12)...)
-	if v := readReply(t, talk(t, port, head, handshake(1), packet([]byte{0}))); v["players"] == nil {
+	if v := readReply(t, talk(t, port, head, sleepHandshake(1), packet([]byte{0}))); v["players"] == nil {
 		t.Errorf("behind PROXY: %v", v)
 	}
 	mu.Lock()
@@ -131,9 +135,9 @@ func TestJoiningWakesASleepingServer(t *testing.T) {
 		[]byte("GET / HTTP/1.1\r\nHost: x\r\n\r\n"),
 		{0xfe, 0x01}, // the old server list ping
 		{0xff, 0xff, 0x7f},
-		append(handshake(2), loginStart("a")...),
-		append(handshake(2), loginStart("bad name!")...),
-		handshake(2),
+		append(sleepHandshake(2), loginStart("a")...),
+		append(sleepHandshake(2), loginStart("bad name!")...),
+		sleepHandshake(2),
 	} {
 		if out := talk(t, port, junk); len(out) != 0 {
 			t.Errorf("answered %q with %q", junk, out)
@@ -145,7 +149,7 @@ func TestJoiningWakesASleepingServer(t *testing.T) {
 	}
 	mu.Unlock()
 
-	v := readReply(t, talk(t, port, handshake(2), loginStart("Steve")))
+	v := readReply(t, talk(t, port, sleepHandshake(2), loginStart("Steve")))
 	if text, _ := v["text"].(string); !strings.Contains(text, "starting") {
 		t.Errorf("disconnect %v", v)
 	}
@@ -159,7 +163,9 @@ func TestJoiningWakesASleepingServer(t *testing.T) {
 func TestSleepAfterBeingEmpty(t *testing.T) {
 	a := backupRig(t)
 	var slept []string
-	a.mgr.sleepNow = func(id string, minutes int) error { slept = append(slept, id); return nil }
+	var mu sync.Mutex
+	a.mgr.sleepNow = func(id string, minutes int) error { mu.Lock(); slept = append(slept, id); mu.Unlock(); return nil }
+	count := func() int { mu.Lock(); defer mu.Unlock(); return len(slept) }
 	l := a.mgr.get("s")
 	set := func(online int) {
 		l.mu.Lock()
@@ -172,7 +178,7 @@ func TestSleepAfterBeingEmpty(t *testing.T) {
 	a.mgr.sleepCheck(t0)
 	a.mgr.sleepCheck(t0.Add(30 * time.Minute))
 	wait()
-	if len(slept) != 0 {
+	if count() != 0 {
 		t.Fatal("slept with the setting off")
 	}
 	a.store.updateServer("s", func(c *ServerConfig) { c.SleepMinutes = 15 })
@@ -184,7 +190,7 @@ func TestSleepAfterBeingEmpty(t *testing.T) {
 	a.mgr.sleepCheck(t0.Add(13 * time.Minute))
 	a.mgr.sleepCheck(t0.Add(20 * time.Minute))
 	wait()
-	if len(slept) != 0 {
+	if count() != 0 {
 		t.Fatal("slept although someone was on within 15 minutes")
 	}
 	// A world being prepared keeps it awake with nobody on.
@@ -193,7 +199,7 @@ func TestSleepAfterBeingEmpty(t *testing.T) {
 	l.mu.Unlock()
 	a.mgr.sleepCheck(t0.Add(40 * time.Minute))
 	wait()
-	if len(slept) != 0 {
+	if count() != 0 {
 		t.Fatal("slept while preparing the world")
 	}
 	l.mu.Lock()
@@ -202,7 +208,7 @@ func TestSleepAfterBeingEmpty(t *testing.T) {
 	a.mgr.sleepCheck(t0.Add(41 * time.Minute))
 	a.mgr.sleepCheck(t0.Add(56 * time.Minute))
 	wait()
-	if len(slept) != 1 {
+	if count() != 1 {
 		t.Fatalf("slept %v", slept)
 	}
 	// If the game can't be asked who's on, it doesn't count as empty.
@@ -212,7 +218,7 @@ func TestSleepAfterBeingEmpty(t *testing.T) {
 	a.mgr.sleepCheck(t0.Add(57 * time.Minute))
 	a.mgr.sleepCheck(t0.Add(90 * time.Minute))
 	wait()
-	if len(slept) != 1 {
+	if count() != 1 {
 		t.Fatalf("slept without knowing who's on: %v", slept)
 	}
 }
@@ -263,4 +269,65 @@ func TestSleepSetting(t *testing.T) {
 	if w := call(h, "PUT", "/api/servers/s/sleep", `{"minutes":15}`, ck); w.Code != 200 || a.store.server("s").SleepMinutes != 15 {
 		t.Errorf("15 minutes: %d %s", w.Code, w.Body)
 	}
+}
+
+func TestAServerThatCantWakeGoesBackToSleep(t *testing.T) {
+	a, port, _, _ := sleepRig(t)
+	// Like start: the sleep ends first, then there isn't the memory for it.
+	a.mgr.wakeStart = func(id string) error {
+		a.mgr.get(id).endSleep()
+		return errors.New("Not enough memory: this server needs 3072 MB and 1024 MB is free. Stop another server first.")
+	}
+	v := readReply(t, talk(t, port, sleepHandshake(2), loginStart("Steve")))
+	if text, _ := v["text"].(string); !strings.Contains(text, "couldn't start") || !strings.Contains(text, "Not enough memory") {
+		t.Errorf("disconnect %v", v)
+	}
+	if res, err := pingServer(port); err != nil || res.Max != 12 {
+		t.Errorf("not answering again: %v %v", res, err)
+	}
+	if !a.mgr.views()[0].Sleeping {
+		t.Error("not shown as sleeping")
+	}
+}
+
+// The whole round: a running server goes to sleep, answers the list, and a
+// player joining starts the game again on its port.
+func TestSleepAndWakeARealServer(t *testing.T) {
+	old := wakeDeadline
+	wakeDeadline = time.Second
+	defer func() { wakeDeadline = old }()
+	port := freePort(t)
+	m, l := runFakeWith(t, `echo '[INFO]: Done (1.2s)! For help, type "help"'
+while read line; do [ "$line" = stop ] && exit 0; done`, func(m *Manager) {
+		m.store.updateServer("s", func(c *ServerConfig) { c.Port, c.SleepMinutes = port, 15 })
+	})
+	l.waitFor(t, Running)
+	if err := m.sleep("s", 15); err != nil {
+		t.Fatal(err)
+	}
+	if v := m.views()[0]; !v.Sleeping || v.Status != Stopped {
+		t.Fatalf("view %+v", v)
+	}
+	if !m.store.server("s").WantRunning {
+		t.Error("sleep forgot the server should run after a reboot")
+	}
+	if res, err := pingServer(port); err != nil || res.Online != 0 {
+		t.Fatalf("asleep, the list gets %v %v", res, err)
+	}
+	if !strings.Contains(strings.Join(l.lines, "|"), "going to sleep") {
+		t.Error("the console doesn't say it went to sleep")
+	}
+	talk(t, port, sleepHandshake(2), loginStart("Steve"))
+	l.waitFor(t, Running)
+	if v := m.views()[0]; v.Sleeping {
+		t.Error("still shown as sleeping after waking")
+	}
+	l.mu.Lock()
+	w := l.waker
+	l.mu.Unlock()
+	if w != nil {
+		t.Error("still answering for a running server")
+	}
+	m.stop("s", false)
+	l.waitFor(t, Stopped)
 }

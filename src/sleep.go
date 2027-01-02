@@ -33,12 +33,14 @@ import (
 
 var sleepChoices = []int{5, 10, 15, 30, 60} // minutes, for the page
 
+// wakeDeadline is for one connection, start to finish. Tests shorten it.
+var wakeDeadline = 5 * time.Second
+
 const (
 	sleepEvery     = 30 * time.Second
-	wakeDeadline   = 5 * time.Second // for one connection, start to finish
-	wakePacketMax  = 2048            // a handshake or a login start is far smaller
-	wakeConnsAtMax = 16              // answered at once; more are dropped
-	wakeIconMax    = 24 << 10        // so the reply stays under the game's size for it
+	wakePacketMax  = 2048     // a handshake or a login start is far smaller
+	wakeConnsAtMax = 16       // answered at once; more are dropped
+	wakeIconMax    = 24 << 10 // so the reply stays under the game's size for it
 )
 
 // sleepCard is what the server list shows while it sleeps, read from the
@@ -281,14 +283,11 @@ func (w *waker) answer(c net.Conn, wake func(addr string) error) {
 		}
 		who = "the relay"
 	}
-	hs, err := readPacket(r)
+	hs, err := readHandshake(r) // the relay's own check, with its limits
 	if err != nil {
 		return
 	}
-	proto, next, ok := parseHandshake(hs)
-	if !ok {
-		return
-	}
+	proto, next := int32(hs.Protocol), hs.Next
 	switch next {
 	case 1: // the server list
 		req, err := readPacket(r)
@@ -337,27 +336,6 @@ func readPacket(r *bufio.Reader) ([]byte, error) {
 	return b, err
 }
 
-// parseHandshake reads the client's protocol number and what it wants next.
-func parseHandshake(b []byte) (proto int32, next int32, ok bool) {
-	r := bytes.NewReader(b)
-	id, err := readVarInt(r)
-	if err != nil || id != 0 {
-		return 0, 0, false
-	}
-	if proto, err = readVarInt(r); err != nil {
-		return 0, 0, false
-	}
-	n, err := readVarInt(r) // the address the player typed
-	if err != nil || n < 0 || n > 255*4 || int64(n) > int64(r.Len()) {
-		return 0, 0, false
-	}
-	r.Seek(int64(n)+2, io.SeekCurrent) // and its port
-	if next, err = readVarInt(r); err != nil || next < 1 || next > 3 {
-		return 0, 0, false
-	}
-	return proto, next, true
-}
-
 // loginName checks a login start begins with a name a player could have.
 func loginName(b []byte) bool {
 	r := bytes.NewReader(b)
@@ -373,11 +351,6 @@ func loginName(b []byte) bool {
 		}
 	}
 	return true
-}
-
-func writeString(b *bytes.Buffer, s string) {
-	writeVarInt(b, int32(len(s)))
-	b.WriteString(s)
 }
 
 func (w *waker) statusReply(proto int32) []byte {
@@ -396,18 +369,12 @@ func (w *waker) statusReply(proto int32) []byte {
 		reply["favicon"] = w.card.icon
 	}
 	j, _ := json.Marshal(reply)
-	var b bytes.Buffer
-	b.WriteByte(0)
-	writeString(&b, string(j))
-	return packet(b.Bytes())
+	return mcPacket(0, mcString(string(j)))
 }
 
 func disconnect(text string) []byte {
 	j, _ := json.Marshal(map[string]string{"text": text})
-	var b bytes.Buffer
-	b.WriteByte(0)
-	writeString(&b, string(j))
-	return packet(b.Bytes())
+	return mcPacket(0, mcString(string(j)))
 }
 
 func (a *App) sleepRoutes(mux *http.ServeMux) {

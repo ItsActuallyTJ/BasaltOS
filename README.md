@@ -66,6 +66,9 @@ hosting bill.
 - **A web map and voice chat in one press.** Add BlueMap to see the world as a
   map in any browser at home, or Simple Voice Chat so players can talk in the
   game. BasaltOS opens their ports only while the server runs.
+- **Servers that sleep when nobody's on.** An empty server can stop itself
+  to free memory for the others, and still shows in your friends' server
+  lists. Joining wakes it in about a minute.
 - **A world ready before anyone explores it.** Prepare the land around spawn
   ahead of time, with Chunky, so a new world doesn't make the server lag.
 - **Know what's going on.** Live console, players online, tick speed, processor,

@@ -105,6 +105,17 @@ Use the quickest one that covers the change.
   types its commands through `Manager.command` and reads its progress from
   console lines straight after the log prefix, so chat can't fake them; the
   running lines are kept off the console (`prepare.go`).
+- **A sleeping server is answered by basaltd, warily.** After the minutes
+  the person chose with nobody on (never while a world is prepared or a
+  backup runs), the server stops and `basaltd` listens on its game port,
+  which is open to the world. It reads the handshake with the relay's own
+  `readHandshake`, answers the server list from the server's MOTD, icon and
+  player limit (read through `ServerFiles`), and a login with a real-looking
+  name starts the game and gets a message; anything else, oversized or slow
+  is dropped, and at most 16 connections are answered at once. `start` ends
+  the sleep before the game takes the port. Stop, turning the setting off
+  or a new port end it too. The relay and the router keep the game port
+  while it sleeps, never the map or voice ports (`sleep.go`).
 - **Wi-Fi passwords stay private.** iwd keeps the networks it knows in
   `/data/system/wifi`, bound to `/var/lib/iwd`, so updates keep them. Files there
   are 0600, and passwords are checked before they reach a file iwd reads.
