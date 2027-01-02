@@ -8,3 +8,6 @@ ln -sf ../run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
 systemctl mask getty@.service systemd-firstboot.service
 # Debian's own firewall service would wipe our rules and let everything in.
 systemctl mask nftables.service
+# basaltd reads the disks' health itself, once a day. smartd would check
+# them too and try to send mail about it.
+systemctl mask smartmontools.service

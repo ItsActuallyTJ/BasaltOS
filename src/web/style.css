@@ -536,3 +536,7 @@ p.notice { color: var(--lichen-deep); font-weight: 700; }
 .tile .chart .now.word { font-family: inherit; font-size: .95rem; }
 .tilesnote { margin: .7rem 0 0; }
 .tilesnote:empty { display: none; }
+.healthnote p { margin: .2rem 0 .8rem; font-size: .92rem; font-weight: 700; }
+.healthnote p.failing { color: var(--rust); }
+.healthnote p.wearing { color: var(--lichen-deep); }
+.panelside .chip + * { margin-left: .8rem; }
