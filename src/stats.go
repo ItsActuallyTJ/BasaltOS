@@ -447,7 +447,7 @@ func (a *App) machineRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/machine", a.protect(func(w http.ResponseWriter, r *http.Request) {
 		after, _ := strconv.Atoi(r.URL.Query().Get("after"))
 		hist, cores, load, feed := a.stats.machineSince(after, r.URL.Query().Get("from"))
-		reply(w, 200, map[string]any{"system": a.system(), "hardware": hardware(a.mgr), "history": hist, "cores": cores, "load": load,
+		reply(w, 200, map[string]any{"system": a.system(), "hardware": hardware(a.mgr), "diskHealth": a.health.view(), "history": hist, "cores": cores, "load": load,
 			"every": int(sampleEvery / time.Second), "feed": feed})
 	}))
 }

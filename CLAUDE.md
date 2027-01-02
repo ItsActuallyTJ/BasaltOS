@@ -174,6 +174,11 @@ Use the quickest one that covers the change.
   person to type its name, and refuses a disk in use. Dev mode never touches
   a drive, since it runs on someone's own PC (`drive.go`,
   `backups_drive.go`). A backup from a drive is as hostile as any other.
+- **Disk health is read, never changed.** Once a day `basaltd` runs
+  `smartctl --json --all -n standby` on each disk, so a spun-down backup drive
+  stays asleep, and alerts only when a disk gets worse, remembering in
+  `/data/system/diskhealth.json` what it last said. smartd is masked. Dev mode
+  doesn't read disks (`diskhealth.go`).
 - **Cloud backups use the person's own storage and keys, never the project's.**
   Off by default, and only servers they pick go up. Every file is sealed on the
   box (`cloudcrypt.go`) with a key derived from a recovery key that is shown to

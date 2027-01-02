@@ -192,7 +192,8 @@ function systemPage() {
 
   const space = panel("Space for worlds", h("div.meter", { role: "img" }, meterFill), spaceText);
   const showAll = h("button.link", { type: "button", onclick: () => { more.hidden = !more.hidden; setText(showAll, more.hidden ? "Show all" : "Show less"); } }, "Show all");
-  const hardware = panel("Hardware", hard, more);
+  const healthNote = h("div.healthnote");
+  const hardware = panel("Hardware", healthNote, hard, more);
   hardware.side(showAll);
 
   // Connections: how the machine is reached, each a row that opens in place.
@@ -258,17 +259,32 @@ function systemPage() {
     setText(spaceText, "Of " + gb(s.diskTotalMB) + " on the main disk. Backups kept here count towards it.");
     const cores = w.cores + (w.cores === 1 ? " core" : " cores") + (w.threads !== w.cores ? ", " + w.threads + " threads" : "") + (w.mhz ? ", up to " + (w.mhz / 1000).toFixed(1) + " GHz" : "");
     const main = w.disks[0];
+    // Each disk's own health report, read once a day. Nothing in dev mode.
+    const health = {};
+    for (const d of m.diskHealth || []) health[d.name] = d;
+    const healthWord = x => {
+      const d = health[x.name];
+      if (!d) return "";
+      return { healthy: "healthy" + (d.lifeUsed >= 0 ? ", " + d.lifeUsed + "% worn" : ""), wearing: "wearing out", failing: "failing", unknown: "no health data" }[d.state] || "";
+    };
+    const diskText = x => [x.model || x.name, "(" + x.kind + ", " + gb(x.sizeMB) + ")"].join(" ") + (healthWord(x) ? ", " + healthWord(x) : "");
+    const bad = (m.diskHealth || []).filter(d => d.state === "failing" || d.state === "wearing");
+    const worst = bad.some(d => d.state === "failing") ? "failing" : bad.length ? "wearing" : "";
+    hardware.side(worst && chip(worst === "failing" ? "Disk failing" : "Disk wearing out", worst === "failing" ? "bad" : "warn"), showAll);
+    healthNote.replaceChildren(...bad.map(d => h("p." + d.state, {},
+      (d.model || d.name) + (d.state === "failing" ? " is failing. " : " is wearing out. ") + d.why + " " +
+      (d.state === "failing" ? "Copy your backups to a USB drive or the cloud now, and replace the disk soon." : "Nothing is lost. Keep backups off this machine, and plan to replace it."))));
     hard.replaceChildren(factTable([
       ["Processor", (w.cpu ? w.cpu + ", " : "") + cores],
       ["Memory", gb(s.memTotalMB) + " usable"],
-      ["Disk", main && [main.model || main.name, "(" + main.kind + ", " + gb(main.sizeMB) + ")"].join(" ")],
+      ["Disk", main && diskText(main)],
       ["Temperature", w.temps.slice(0, 1).map(x => x.celsius + " °C")],
     ]));
     more.replaceChildren(factTable([
       ["Machine", w.virtual ? (w.machine ? w.machine + " (virtual machine)" : "Virtual machine") : w.machine],
       ["Mainboard", w.board], ["Firmware", w.firmware],
       ["Memory", w.memory.map(x => [x.slot && x.slot + ":", gb(x.sizeMB), x.type, x.speed && x.speed + " MT/s", x.maker].filter(Boolean).join(" "))],
-      ["Disks", w.disks.length > 1 && w.disks.map(x => [x.model || x.name, "(" + x.kind + ", " + gb(x.sizeMB) + ")"].join(" "))],
+      ["Disks", w.disks.length > 1 && w.disks.map(diskText)],
       ["Temperature", w.temps.length > 1 && w.temps.map(x => x.name + " " + x.celsius + " °C")],
       ["Based on", "Debian 13, Linux " + w.kernel], ["Java", w.java.join(" and ")],
       ["Load", m.load.map(x => x.toFixed(2)).join(", ") + " (1, 5 and 15 min)"],

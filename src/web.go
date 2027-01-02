@@ -36,6 +36,7 @@ type App struct {
 	restart *Restarts
 	sched   *Schedule
 	sftp    *SFTPServer
+	health  *DiskHealthCheck
 	setupMu sync.Mutex
 	// addonLocks lets one add-on change at a time happen on each server,
 	// while other servers' go ahead (#149).
@@ -72,6 +73,7 @@ func runDaemon(cfg Config) error {
 		return err
 	}
 	a := &App{cfg: cfg, store: st, auth: newAuth(), mgr: newManager(cfg, st), stats: &Sampler{}, wifi: newWifi(cfg), ts: newTailscale(cfg, st)}
+	a.health = newDiskHealth(cfg, func(key, text string) { a.mgr.alerts.send("disk", key, text) })
 	a.backups = newBackups(cfg, st, a.mgr)
 	a.restart = newRestarts(a.mgr, a.backups)
 	a.sched = newSchedule(a.mgr, a.backups.zone)
@@ -162,6 +164,7 @@ func runDaemon(cfg Config) error {
 	go a.restart.run(ctx)
 	go a.sched.run(ctx)
 	go a.sftp.run(ctx)
+	go a.health.run(ctx)
 	if a.certs != nil {
 		go a.certs.keepTailscaleCert(ctx, a.ts)
 	}
@@ -346,6 +349,7 @@ func (a *App) routes() http.Handler {
 	a.serverRoutes(mux)
 	a.tailscaleRoutes(mux)
 	a.backupRoutes(mux)
+	a.copyRoutes(mux)
 	a.updateRoutes(mux)
 	a.wifiRoutes(mux)
 	a.addonRoutes(mux)
