@@ -2,7 +2,9 @@
 
 // Small line charts of the last ten minutes, and the System page they live on.
 
-const line1 = "#00909a", line2 = "#b5622f";
+// CSS colours, so the lines follow dark mode. SVG attributes don't read
+// CSS variables, so mk puts fill and stroke in the style instead.
+const line1 = "var(--c1)", line2 = "var(--c2)";
 
 // chart draws one or two series that share a unit. Lines are drawn stretched
 // to fit; all text is ordinary HTML on top, so it never distorts.
@@ -13,7 +15,7 @@ function chart(opts) {
   svg.setAttribute("viewBox", "0 0 100 100");
   svg.setAttribute("preserveAspectRatio", "none");
   svg.setAttribute("aria-hidden", "true");
-  const mk = (tag, attrs) => { const e = document.createElementNS(SVG, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); svg.append(e); return e; };
+  const mk = (tag, attrs) => { const e = document.createElementNS(SVG, tag); for (const k in attrs) if (k === "fill" || k === "stroke") e.style[k] = attrs[k]; else e.setAttribute(k, attrs[k]); svg.append(e); return e; };
   for (const y of [0, 50, 100]) mk("path", { d: `M0 ${y}H100`, class: "grid" });
   const area = names.length === 1 ? mk("path", { fill: line1, "fill-opacity": .13 }) : null;
   const paths = names.map((_, i) => mk("path", { class: "line", stroke: colors[i] }));
@@ -77,7 +79,7 @@ function timeChart(opts) {
   svg.setAttribute("viewBox", "0 0 100 100");
   svg.setAttribute("preserveAspectRatio", "none");
   svg.setAttribute("aria-hidden", "true");
-  const mk = (tag, attrs) => { const e = document.createElementNS(SVG, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); svg.append(e); return e; };
+  const mk = (tag, attrs) => { const e = document.createElementNS(SVG, tag); for (const k in attrs) if (k === "fill" || k === "stroke") e.style[k] = attrs[k]; else e.setAttribute(k, attrs[k]); svg.append(e); return e; };
   for (const y of [0, 50, 100]) mk("path", { d: `M0 ${y}H100`, class: "grid" });
   // A shaded area reads as "how much"; for a speed that should stay at the top it only hides the dips.
   const area = mk("path", { fill: line1, "fill-opacity": opts.low ? 0 : .13 }), path = mk("path", { class: "line", stroke: line1 });

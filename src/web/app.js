@@ -112,8 +112,9 @@ function stateText(s) {
 
 const SVG = "http://www.w3.org/2000/svg";
 const groupColors = [["#2f8f94", "#0f6a70", "#0a4d52"], ["#d9b43a", "#ad8714", "#84650a"], ["#8fa36a", "#69804a", "#4f6335"], ["#b8836a", "#925f48", "#714633"]];
-const rockColors = ["#5d686c", "#3f494d", "#2e3538"];
-const freeColors = ["#c3cdcf", "#aebabc", "#9dabae"];
+// BasaltOS's own share and free memory follow dark mode, as CSS colours.
+const rockColors = ["var(--bed-rock-1)", "var(--bed-rock-2)", "var(--bed-rock-3)"];
+const freeColors = ["var(--bed-free-1)", "var(--bed-free-2)", "var(--bed-free-3)"];
 
 // One column is an equal share of memory. Stopped memory lies flat; whatever
 // a running server holds stands up out of the bed.
@@ -126,7 +127,7 @@ function bed(slots) {
   const poly = (pts, fill) => {
     const p = document.createElementNS(SVG, "path");
     p.setAttribute("d", "M" + pts.map(q => q.map(v => v.toFixed(1)).join(" ")).join("L") + "Z");
-    p.setAttribute("fill", fill);
+    p.style.fill = fill;
     return p;
   };
   for (const row of [0, 1]) { // back row first, so the front row overlaps it
