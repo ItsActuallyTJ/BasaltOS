@@ -272,13 +272,19 @@ func (m *Manager) create(ctx context.Context, r CreateRequest) (string, error) {
 // add saves a new server and installs it in the background, with files from
 // u if there are any. done runs when the install is over.
 func (m *Manager) add(s *ServerConfig, art *Artifact, u unpacker, done func()) (string, error) {
+	return m.addServer(s, art, u, done, true)
+}
+
+// addServer is add, with the choice of starting it once it's installed. A
+// copy made to try things on waits to be started.
+func (m *Manager) addServer(s *ServerConfig, art *Artifact, u unpacker, done func(), start bool) (string, error) {
 	if !m.canRunJava(art.Java) {
 		return "", javaError(s.Version, art.Java)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s.ID, s.Build, s.Channel, s.Java, s.Flags, s.Loader = newID(s.Name), art.Build, art.Channel, art.Java, art.Flags, art.Loader
-	s.WantRunning, s.Created = true, time.Now().UTC()
+	s.WantRunning, s.Created = start, time.Now().UTC()
 	others := m.store.view().Servers
 	none := func(*ServerConfig, int) bool { return false }
 	if s.Port == 0 {
@@ -297,7 +303,7 @@ func (m *Manager) add(s *ServerConfig, art *Artifact, u unpacker, done func()) (
 	l.status = Installing
 	m.live[s.ID] = l
 	saved := *s
-	go m.install(l, &saved, art, u, done)
+	go m.install(l, &saved, art, u, done, start)
 	return s.ID, nil
 }
 
@@ -310,7 +316,7 @@ func maxHeapMB(usable int) int {
 	return h / 256 * 256
 }
 
-func (m *Manager) install(l *Live, s *ServerConfig, art *Artifact, u unpacker, done func()) {
+func (m *Manager) install(l *Live, s *ServerConfig, art *Artifact, u unpacker, done func(), start bool) {
 	if done != nil {
 		defer done()
 	}
@@ -325,6 +331,9 @@ func (m *Manager) install(l *Live, s *ServerConfig, art *Artifact, u unpacker, d
 		return
 	}
 	l.set(Stopped, "")
+	if !start {
+		return
+	}
 	if err := m.start(s.ID); err != nil {
 		l.set(Stopped, err.Error())
 	}

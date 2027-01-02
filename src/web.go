@@ -346,6 +346,7 @@ func (a *App) routes() http.Handler {
 	a.serverRoutes(mux)
 	a.tailscaleRoutes(mux)
 	a.backupRoutes(mux)
+	a.copyRoutes(mux)
 	a.updateRoutes(mux)
 	a.wifiRoutes(mux)
 	a.addonRoutes(mux)

@@ -129,6 +129,7 @@ type Backups struct {
 	// how long to wait for a running server to finish saving
 	saveWait time.Duration
 	resolve  func(ctx context.Context, s BackupServer) (*Artifact, error)
+	space    func(dir string) int64 // freeSpace; tests replace it
 	mount    func(dev, fstype, options string, fn func(dir string) error) error
 	driveDev func(d *BackupDrive) (string, error)
 	// cloudHTTP talks to the cloud storage; tests replace it. nil means cloudClient.
@@ -148,7 +149,7 @@ type Backups struct {
 }
 
 func newBackups(cfg Config, st *Store, m *Manager) *Backups {
-	b := &Backups{cfg: cfg, store: st, mgr: m, dir: filepath.Join(cfg.DataDir, "backups"), now: time.Now, saveWait: 2 * time.Minute, resolve: m.resolveFor}
+	b := &Backups{cfg: cfg, store: st, mgr: m, dir: filepath.Join(cfg.DataDir, "backups"), now: time.Now, saveWait: 2 * time.Minute, resolve: m.resolveFor, space: freeSpace}
 	b.driveDev = func(d *BackupDrive) (string, error) {
 		if cfg.Dev { // never a real disk of the PC dev mode runs on
 			return "", errors.New("drives work on a BasaltOS machine, not in dev mode")
