@@ -52,8 +52,14 @@ func TestCopyAServer(t *testing.T) {
 		t.Errorf("the copy lost its own settings: %+v", c)
 	}
 	// It waits to be started, so two of the same server don't run by surprise.
-	if c.WantRunning || a.mgr.get(c.ID).status != Stopped {
-		t.Errorf("the copy started: want %v, status %s", c.WantRunning, a.mgr.get(c.ID).status)
+	// Installed is saved just before the status moves on, so wait for it.
+	l := a.mgr.get(c.ID)
+	status := func() Status { l.mu.Lock(); defer l.mu.Unlock(); return l.status }
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end) && status() == Installing; time.Sleep(10 * time.Millisecond) {
+	}
+	time.Sleep(50 * time.Millisecond) // long enough to see it start, if it were going to
+	if c.WantRunning || status() != Stopped {
+		t.Errorf("the copy started: want %v, status %s", c.WantRunning, status())
 	}
 	if b, _ := os.ReadFile(filepath.Join(a.cfg.serverDir(c.ID), "world/region/r.0.0.mca")); len(b) != 5000 {
 		t.Error("the copy doesn't have the world")
