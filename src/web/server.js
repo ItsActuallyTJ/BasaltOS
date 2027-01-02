@@ -466,10 +466,15 @@ function playHistory(server) {
 // ---- Performance ----------------------------------------------------------
 
 function performanceTab(body, server) {
-  const tps = h("div.big"), tpsNote = h("p.hint");
+  // Right now: four tiles like the System page's, each with the one number
+  // that matters. The detail about ticks sits under them, only while running.
+  const tps = h("div.big"), tpsState = h("span.now.word");
+  const tick = h("div.tile", {}, h("figure.chart", {}, h("figcaption", {}, h("b", {}, "Tick speed"), tpsState), tps));
   const cpu = chart({ title: "Processor", unit: percent, top: 100 });
-  const mem = chart({ title: "Memory", unit: megabytes });
-  const facts = h("div");
+  const mem = chart({ title: "Memory", unit: megabytes }), memNote = h("p.hint.tilenote");
+  const size = h("div.big");
+  const space = h("div.tile", {}, h("figure.chart", {}, h("figcaption", {}, h("b", {}, "World and files")), size));
+  const tpsNote = h("p.hint.tilesnote");
 
   // Over time: a day at five minutes to a point, or a week at thirty.
   const over = {
@@ -480,7 +485,7 @@ function performanceTab(body, server) {
   };
   let week = false;
   const pick = h("div.row.range", { role: "group", "aria-label": "How far back" });
-  const rangeButtons = [["Last 24 hours", false], ["Last 7 days", true]].map(([label, w]) => h("button.small", {
+  const rangeButtons = [["24 hours", false], ["7 days", true]].map(([label, w]) => h("button.small", {
     "aria-pressed": String(w === week), onclick: () => { week = w; rangeButtons.forEach(b => b.setAttribute("aria-pressed", String(b === rangeButtons[+w]))); loadHistory(); },
   }, label));
   pick.append(...rangeButtons);
@@ -497,9 +502,12 @@ function performanceTab(body, server) {
   };
   const loadHistory = () => api("GET", serverPath(server.id) + "/history" + (week ? "?range=week" : "")).then(drawHistory, e => setText(overNote, e.message));
   pollPath(() => serverPath(server.id) + "/history" + (week ? "?range=week" : ""), 60, (d, e) => d ? drawHistory(d) : setText(overNote, e.message));
+  const history = panel("Over time", overNote, h("div.charts", {}, over.players, over.tps, over.cpu, over.memory));
+  history.side(pick);
 
-  body.append(h("section.tick", {}, h("h2", {}, "Tick speed"), tps, tpsNote), h("div.charts", {}, cpu, mem), facts,
-    h("section", {}, h("div.listhead", {}, h("h2", {}, "Over time"), pick), overNote, h("div.charts", {}, over.players, over.tps, over.cpu, over.memory)));
+  body.append(h("div.stack", {},
+    h("div", {}, h("div.tiles", {}, tick, h("div.tile", {}, cpu), h("div.tile", {}, mem, memNote), space), tpsNote),
+    history));
   let up = false;
   const feed = sampleFeed(serverPath(server.id) + "/performance");
   pollPath(feed.path, 2, (p, e) => {
@@ -507,13 +515,15 @@ function performanceTab(body, server) {
     feed.merge(p);
     const t = p.tick;
     tps.className = "big " + (t ? (t.tps >= 19.5 ? "good" : t.tps >= 15 ? "fair" : "bad") : "");
-    setText(tps, t ? t.tps.toFixed(1) + " of 20 ticks a second" : up ? (p.tickSupported ? "Measuring" : "Not available") : "Not running");
-    setText(tpsNote, t ? (t.state === "frozen" ? "The game is frozen by a command." : t.tps >= 19.5 ? "Running at full speed." : t.tps >= 15 ? "Slightly slow. Players may notice." : "Lagging. Try a shorter view distance, or look for a heavy " + (addonWord[server.kind] || "farm") + ".") +
-      " Each tick takes " + t.millis + " ms on average, and 95% of them under " + t.p95 + " ms. Above 50 ms the game slows down."
-      : p.tickSupported ? "" : "Minecraft can report this from version 1.20.3.");
+    setText(tps, t ? t.tps.toFixed(1) + " of 20" : up ? (p.tickSupported ? "Measuring" : "Not available") : "Not running");
+    setText(tpsState, t ? (t.state === "frozen" ? "Frozen" : t.tps >= 19.5 ? "Full speed" : t.tps >= 15 ? "Slightly slow" : "Lagging") : "");
+    setText(tpsNote, t ? (t.state === "frozen" ? "The game is frozen by a command. " : t.tps >= 19.5 ? "" : t.tps >= 15 ? "Players may notice. " : "Try a shorter view distance, or look for a heavy " + (addonWord[server.kind] || "farm") + ". ") +
+      "Each tick takes " + t.millis + " ms on average, and 95% of them under " + t.p95 + " ms. Above 50 ms the game slows down."
+      : up && !p.tickSupported ? "Minecraft can report tick speed from version 1.20.3." : "");
     cpu.update([p.history.cpu], p.every);
     mem.update([p.history.memory], p.every, p.limitMB);
-    facts.replaceChildren(factTable([["World and files", gb(p.folderMB)], ["Memory limit", gb(p.limitMB) + ", of which " + gb(server.memoryMB) + " for the game"]]));
+    setText(memNote, "Limit " + gb(p.limitMB) + ", " + gb(server.memoryMB) + " of it for the game");
+    setText(size, gb(p.folderMB));
   });
   return s => { up = s.status === "running"; };
 }

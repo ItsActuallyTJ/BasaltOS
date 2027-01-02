@@ -487,3 +487,9 @@ code.cmd { flex: 1 1 16rem; min-width: 0; padding: .55rem .7rem; background: var
 .sftphow > p:first-child { margin-top: 0; }
 .sftphow p { overflow-wrap: anywhere; }
 p.notice { color: var(--lichen-deep); font-weight: 700; }
+.tile .big { font-size: 1.35rem; margin-top: .55rem; }
+.tile .chart .now:empty { display: none; }
+.tilenote { margin: .35rem 0 0; font-size: .82rem; }
+.tile .chart .now.word { font-family: inherit; font-size: .95rem; }
+.tilesnote { margin: .7rem 0 0; }
+.tilesnote:empty { display: none; }
