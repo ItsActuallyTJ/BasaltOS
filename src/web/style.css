@@ -440,7 +440,7 @@ textarea.key, .keyrow { max-width: 36rem; }
 .panelbody > :first-child, .rowedit > :first-child { margin-top: 0; }
 .panelbody.rowlist { padding-block: 0; }
 .panelbody > div:not([class]), .rowedit > div:not([class]) { display: grid; gap: .75rem; align-content: start; min-width: 0; }
-.panelbody > div:not([class]) > :empty, .rowedit > div:not([class]) > :empty { display: none; }
+.panelbody > div:not([class]) > :empty:not(progress), .rowedit > div:not([class]) > :empty:not(progress) { display: none; }
 .panel dl.table { border-top: 0; margin-top: 0; }
 .panel dl.table > div:last-child { border-bottom: 0; }
 .panelbody form.page { max-width: none; }

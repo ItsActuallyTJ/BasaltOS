@@ -356,6 +356,7 @@ func (a *App) routes() http.Handler {
 	a.bedrockRoutes(mux)
 	a.packUpdateRoutes(mux)
 	a.restartRoutes(mux)
+	a.prepareRoutes(mux)
 	a.scheduleRoutes(mux)
 	a.playerRoutes(mux)
 	a.fileRoutes(mux)

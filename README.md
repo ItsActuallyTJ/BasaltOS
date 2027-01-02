@@ -66,6 +66,8 @@ hosting bill.
 - **A web map and voice chat in one press.** Add BlueMap to see the world as a
   map in any browser at home, or Simple Voice Chat so players can talk in the
   game. BasaltOS opens their ports only while the server runs.
+- **A world ready before anyone explores it.** Prepare the land around spawn
+  ahead of time, with Chunky, so a new world doesn't make the server lag.
 - **Know what's going on.** Live console, players online, tick speed, processor,
   memory and network, with graphs of the last day and week. Paste in a Discord
   webhook to get a message when a server crashes, a backup fails, the disk is

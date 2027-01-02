@@ -100,6 +100,11 @@ Use the quickest one that covers the change.
   through the relay, which only carries Minecraft. BlueMap's
   `accept-download` is set only when the person presses the button that says
   what they agree to, never by BasaltOS on its own (`mapvoice.go`).
+- **Preparing a world is Chunky's work**, an ordinary plugin or mod from
+  Modrinth like BlueMap, added only when the person presses Add. BasaltOS
+  types its commands through `Manager.command` and reads its progress from
+  console lines straight after the log prefix, so chat can't fake them; the
+  running lines are kept off the console (`prepare.go`).
 - **Wi-Fi passwords stay private.** iwd keeps the networks it knows in
   `/data/system/wifi`, bound to `/var/lib/iwd`, so updates keep them. Files there
   are 0600, and passwords are checked before they reach a file iwd reads.

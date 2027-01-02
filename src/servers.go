@@ -69,7 +69,11 @@ type Live struct {
 	deleted  bool
 
 	tick, tickNext *TickStats
-	tickAsked      time.Time
+	// Preparing the world: Chunky's progress, and whether it was added
+	// since the server started, so it isn't loaded yet.
+	prep          *PrepareView
+	chunkyPending bool
+	tickAsked     time.Time
 
 	rule   *ruleAsk // the game rule we wait to hear about (game_rules.go)
 	ruleMu sync.Mutex
@@ -562,6 +566,7 @@ func (m *Manager) start(id string) error {
 	l.cmd, l.stdin, l.done = cmd, stdin, done
 	l.status, l.message, l.since, l.players = Starting, "", time.Now(), nil
 	l.pid, l.changed, l.tick, l.tickNext, l.tickAsked = 0, false, nil, nil, time.Time{}
+	l.prep, l.chunkyPending = nil, false
 	l.relayPorts, l.relayNames, l.sessions = nil, nil, m.sessions
 	l.mu.Unlock()
 	m.mu.Unlock()
@@ -639,7 +644,7 @@ func (l *Live) watch(cmd *exec.Cmd, out *os.File, done chan struct{}) {
 		}
 		if text != "" {
 			line := cleanLine(text)
-			if l.takeTick(line) || l.takeRule(line) {
+			if l.takeTick(line) || l.takeRule(line) || l.takePrepare(line) {
 				continue
 			}
 			l.addLine(line)
@@ -1258,6 +1263,8 @@ type ServerView struct {
 	MapReady  bool       `json:"mapReady,omitempty"` // its download terms are accepted, so it can draw
 	MapRouter bool       `json:"mapRouter,omitempty"`
 	Voice     *AddonPort `json:"voice,omitempty"`
+	// Preparing the world with Chunky, on servers that can load it.
+	Prepare *PrepareView `json:"prepare,omitempty"`
 	// Restarts
 	CrashRestart bool            `json:"crashRestart"`
 	RestartAt    string          `json:"restartAt,omitempty"`
@@ -1288,6 +1295,7 @@ func (m *Manager) views() []ServerView {
 		if l.status.alive() {
 			v.ReservedMB = memoryLimit(s.MemoryMB)
 		}
+		v.Prepare = prepareView(s, l)
 		alive := l.status.alive()
 		l.mu.Unlock()
 		if s.Relay && alive {
