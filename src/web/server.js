@@ -528,6 +528,70 @@ function performanceTab(body, server) {
   return s => { up = s.status === "running"; };
 }
 
+// ---- Preparing the world ----------------------------------------------------
+
+// prepareSection is the Prepare the world row's controls. Chunky does the
+// work; BasaltOS types its commands and reads back its progress. update(s)
+// keeps it in step with the server and returns the row's value.
+function prepareSection(server) {
+  const path = serverPath(server.id);
+  const ask = async (body, said) => {
+    try { await api("POST", path + "/prepare", body); if (said) toast(said); } catch (x) { toast(x.message); }
+  };
+  // The same figure as prepareChunkBytes on the machine: about 6 KB a chunk.
+  const estimate = r => { const side = Math.floor(2 * r / 16) + 1; return side * side * 6 / 1024; }; // MB
+  const radius = h("select", { "aria-label": "How far from spawn" });
+  for (let r = 500; r <= 10000; r += 500) radius.append(h("option", { value: r, selected: r === 2000 }, r.toLocaleString() + " blocks"));
+  const need = h("p.hint");
+  const showNeed = () => setText(need, "Every direction from spawn. About " + gb(Math.round(estimate(+radius.value))) + " of disk.");
+  radius.addEventListener("change", showNeed);
+  showNeed();
+
+  const add = h("button.primary", { onclick: async () => {
+    add.disabled = true;
+    setText(add, "Adding Chunky...");
+    await ask({ action: "add" }, running ? "Chunky added. Restart the server so it loads." : "Chunky added");
+    add.disabled = false;
+    setText(add, "Add Chunky");
+  } }, "Add Chunky");
+  const start = h("button.primary", { onclick: () => ask({ action: "start", radius: +radius.value }, "Preparing the world") }, "Start");
+  const pause = h("button", { onclick: () => ask({ action: "pause" }) }, "Pause");
+  const resume = h("button", { onclick: () => ask({ action: "continue" }) }, "Continue");
+  const cancel = h("button", { onclick: () => ask({ action: "cancel" }, "Stopped preparing. What's done so far stays.") }, "Cancel");
+  const bar = h("progress", { max: 100, value: 0 }), state = h("p"), note = h("p.hint");
+  const addPart = h("div", {}, h("p.hint", {}, "Chunky does the work. It comes from Modrinth and stays on the Mods tab, where you can remove it."), h("div.row", {}, add));
+  const startPart = h("div", {}, h("label", {}, h("span", {}, "How far"), radius), need, h("div.row", {}, start));
+  const runPart = h("div", {}, state, bar, h("div.row", {}, pause, resume, cancel));
+  const nodes = [h("p.hint", {}, "Generates the land around spawn ahead of time, so exploring a new world doesn't make the server lag."), addPart, runPart, startPart, note];
+  let running = false;
+  const update = s => {
+    const p = s.prepare;
+    if (!p) return null;
+    running = s.status === "running";
+    const busy = p.state === "starting" || p.state === "running" || p.state === "paused";
+    addPart.hidden = p.added;
+    startPart.hidden = !p.added || busy;
+    runPart.hidden = !busy;
+    start.disabled = !running || p.pending;
+    setText(note, p.added && p.pending ? "Restart the server so Chunky loads." : p.added && !running ? "Start the server first. The world is prepared while it runs." : "");
+    bar.value = p.percent || 0;
+    pause.hidden = p.state === "paused";
+    resume.hidden = p.state !== "paused";
+    // Chunky says h:mm:ss.
+    const [hh, mm] = (p.eta || "").split(":").map(Number);
+    const left = !p.eta ? "" : hh ? ", about " + hh + " h " + mm + " min left" : mm ? ", about " + mm + " min left" : ", under a minute left";
+    const done = (p.chunks || 0).toLocaleString() + " chunks";
+    setText(state, p.state === "starting" ? "Starting..." : p.state === "paused" ? "Paused at " + Math.floor(p.percent || 0) + "% (" + done + ")."
+      : "Preparing: " + Math.floor(p.percent || 0) + "% (" + done + ")" + left + ".");
+    if (!p.added) return ["Not added"];
+    if (p.state === "running" || p.state === "starting") return [Math.floor(p.percent || 0) + "% done" + left, "on"];
+    if (p.state === "paused") return ["Paused at " + Math.floor(p.percent || 0) + "%", "warn"];
+    if (p.state === "done") return ["Done, " + done, "on"];
+    return ["Ready"];
+  };
+  return { nodes, update };
+}
+
 // ---- Settings -------------------------------------------------------------
 
 function settingsTab(body, server) {
@@ -700,6 +764,7 @@ function settingsTab(body, server) {
       "Their names start with a dot, so add them to the whitelist as .Name. They can join at home, through your router, over Tailscale or through BasaltOS Relay, which gives them a port of their own."));
 
   const mv = mapVoiceSections(server);
+  const prep = server.prepare ? prepareSection(server) : null;
 
   // Who can join
   const pubState = h("p.hint");
@@ -755,6 +820,7 @@ function settingsTab(body, server) {
     const title = sec.firstChild.textContent, kids = [...sec.childNodes].slice(1);
     return setting(title, sec.querySelector("input") ? { edit: kids } : {});
   });
+  const prepRow = prep && setting("Prepare the world", { label: "Open", edit: prep.nodes });
   const portsRow = setting("Extra ports", { edit: [
     h("p.hint", {}, "Some plugins listen on a port of their own. It stays closed to other computers until you open it here."),
     found, rows, perr, vm,
@@ -789,7 +855,7 @@ function settingsTab(body, server) {
   const deletePanel = h("section.panel.dangerzone", {}, h("div", {}, h("h2", {}, "Delete this server"),
     h("p.hint", {}, "Its world, settings and " + (addonWord[server.kind] || "file") + "s go. A last backup is kept first.")), del);
   body.append(h("div.panelcols", {},
-    h("div", {}, rowsPanel("Joining", portRow, reachRow, bedRow), rowsPanel("Extras", ...mvRows, portsRow), rowsPanel("Version", verRow, packRow, copyRow)),
+    h("div", {}, rowsPanel("Joining", portRow, reachRow, bedRow), rowsPanel("Extras", ...mvRows, prepRow, portsRow), rowsPanel("Version", verRow, packRow, copyRow)),
     h("div", {}, gameSection(server), rowsPanel("Running", memRow, crashRow, dailyRow, schedRow, backupRow), deletePanel)));
 
   let ready = false;
@@ -813,6 +879,7 @@ function settingsTab(body, server) {
       row.set(...onOff(!!v, v ? "On, port " + v.port : "On"));
       row.relabel(v ? "Change" : "Turn on");
     });
+    if (prepRow) { const v = prep.update(s); if (v) { prepRow.set(...v); prepRow.relabel(s.prepare.added ? "Open" : "Set up"); } }
     const waiting = found.childElementCount;
     portsRow.set(waiting ? "A plugin is waiting for a port" : s.ports.length ? s.ports.map(p => p.port + " " + (p.proto === "both" ? "TCP and UDP" : p.proto.toUpperCase())).join(", ") : "None", waiting ? "warn" : "");
     verRow.set((kinds[s.kind] || s.kind) + " " + s.version);
