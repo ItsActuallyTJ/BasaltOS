@@ -48,13 +48,15 @@ async function serverPage(id, tab, rest) {
     const s = o.servers.find(x => x.id === id);
     if (!s) { mayLeave = async () => true; location.hash = "#/"; return; }
     setText(kind, kinds[s.kind] + " " + s.version + ", " + s.build + (["alpha", "beta"].includes(s.channel) ? " (" + s.channel + ")" : ""));
-    setText(state, stateText(s) + (s.status === "running" && s.players && s.players.names.length ? ": " + s.players.names.join(", ") : ""));
-    state.className = "state " + s.status;
+    setText(state, stateText(s) + (s.status === "running" && s.players && s.players.names.length ? ": " + s.players.names.join(", ") : "") + (s.sleeping ? ". It wakes when someone joins." : ""));
+    state.className = "state " + (s.sleeping ? "sleeping" : s.status);
     notice.hidden = !s.message;
     setText(notice, s.message || "");
     changed.hidden = !s.changed;
     startB.hidden = !["stopped", "crashed"].includes(s.status);
-    stopB.hidden = !["running", "starting"].includes(s.status);
+    setText(startB, s.sleeping ? "Wake" : "Start");
+    // Stop on a sleeping server stops it answering too.
+    stopB.hidden = !["running", "starting"].includes(s.status) && !s.sleeping;
     againB.hidden = s.status !== "running";
     mapB.hidden = !(s.map && s.mapReady && s.status === "running");
     if (s.map) mapB.href = "http://" + location.hostname + ":" + s.map.port + "/";
@@ -835,6 +837,17 @@ function settingsTab(body, server) {
     h("span.hint", {}, "Players get warnings in chat 15, 5 and 1 minute before. The time is in your time zone."))) });
   sched.querySelector("h2")?.remove();
   const schedRow = setting("Scheduled messages", { edit: sched });
+  // Sleep when nobody's on: minutes, saved as soon as it's chosen.
+  const sleepPick = h("select", { "aria-label": "Sleep after" }, [[0, "Never"], [5, "5 minutes"], [10, "10 minutes"], [15, "15 minutes"], [30, "30 minutes"], [60, "1 hour"]]
+    .map(([v, t]) => h("option", { value: v, selected: v === (server.sleepMinutes || 0) }, t)));
+  sleepPick.addEventListener("change", async () => {
+    const v = +sleepPick.value;
+    try { await api("PUT", path + "/sleep", { minutes: v }); toast(v ? "It sleeps after " + sleepPick.selectedOptions[0].textContent + " with nobody on" : "It no longer sleeps"); }
+    catch (x) { toast(x.message); }
+  });
+  const sleepRow = setting("Sleep when nobody's on", { edit: [h("label", {}, h("span", {}, "Sleep after"), sleepPick),
+    h("p.hint", {}, "The server stops once nobody has been on that long, so its memory is free for others. It still shows in players' server lists, and joining wakes it in about a minute."),
+    h("p.hint.bedrocknote", { hidden: !server.bedrock }, "Bedrock players can't wake it. A Java player has to join first.")] });
   const backupRow = setting("Backups", { label: "Back up now", onclick: async () => { try { await api("POST", "/backups/run", { server: server.id }); toast("Backing up " + server.name); } catch (x) { toast(x.message); } } });
   // A copy to try a modpack update or a risky change on, then delete.
   const copyRow = setting("Try changes on a copy", { label: "Make a copy", onclick: () => {
@@ -856,7 +869,7 @@ function settingsTab(body, server) {
     h("p.hint", {}, "Its world, settings and " + (addonWord[server.kind] || "file") + "s go. A last backup is kept first.")), del);
   body.append(h("div.panelcols", {},
     h("div", {}, rowsPanel("Joining", portRow, reachRow, bedRow), rowsPanel("Extras", ...mvRows, prepRow, portsRow), rowsPanel("Version", verRow, packRow, copyRow)),
-    h("div", {}, gameSection(server), rowsPanel("Running", memRow, crashRow, dailyRow, schedRow, backupRow), deletePanel)));
+    h("div", {}, gameSection(server), rowsPanel("Running", memRow, crashRow, dailyRow, sleepRow, schedRow, backupRow), deletePanel)));
 
   let ready = false;
   return (s, sys) => {
@@ -885,6 +898,8 @@ function settingsTab(body, server) {
     verRow.set((kinds[s.kind] || s.kind) + " " + s.version);
     if (packRow) packRow.set(s.previous && s.previous.pack ? "Updated " + new Date(s.previous.at).toLocaleDateString() : "From the pack's server files");
     crashRow.set(...onOff(s.crashRestart));
+    sleepRow.set(...(s.sleeping ? ["Sleeping now", "on"] : s.sleepMinutes ? ["After " + (s.sleepMinutes === 60 ? "1 hour" : s.sleepMinutes + " min")] : ["Never"]));
+    sleepRow.querySelector(".bedrocknote").hidden = !s.bedrock;
     dailyRow.set(...onOff(!!s.restartAt, s.restartAt));
     const planned = (s.schedule || []).length;
     schedRow.set(planned ? planned + " scheduled" : "None");
